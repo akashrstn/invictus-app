@@ -27,13 +27,17 @@ jobs:
 
   build:
     needs: privacy
-    runs-on: macos-26
+    # macos-26 runners were not being assigned on 1 Dec 2026 (capacity); macos-15 also carries Xcode 26.
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: Tools
         run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          test -n "$XC" || { ls /Applications | grep -i xcode; echo "no Xcode 26 on this image"; exit 1; }
+          sudo xcode-select -s "$XC"
           xcodebuild -version
           xcodebuild -showsdks | grep -i ios || true
           command -v xcodegen || brew install xcodegen
