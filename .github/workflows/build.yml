@@ -1,0 +1,103 @@
+name: build
+
+# Only the owner's pushes and manual runs. Never pull_request_target; forks get no secrets.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: 0.0.${{ github.run_number }}
+  BUNDLE_ID: io.github.akashrstn.invictus
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Privacy check
+        run: bash scripts/privacy-check.sh
+
+  build:
+    needs: privacy
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios || true
+          command -v xcodegen || brew install xcodegen
+          xcodegen --version
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Unit tests (simulator)
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=sorted((k for k in d if 'iOS' in k), reverse=True)
+          for k in ios:
+              for dev in d[k]:
+                  if dev['name'].startswith('iPhone'):
+                      print(dev['udid']); sys.exit(0)
+          sys.exit('no iPhone simulator found')")
+          echo "simulator $UDID"
+          xcodebuild test -project Invictus.xcodeproj -scheme Invictus \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Invictus.xcodeproj -scheme Invictus -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/Invictus.xcarchive \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
+
+      - name: Package ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Invictus.xcarchive/Products/Applications/Invictus.app Payload/
+          zip -qry Invictus.ipa Payload
+          plutil -p Payload/Invictus.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion"
+          test "$(plutil -extract CFBundleIdentifier raw Payload/Invictus.app/Info.plist)" = "$BUNDLE_ID"
+          ls -l Invictus.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Invictus-ipa
+          path: Invictus.ipa
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Invictus-ipa
+      - name: Write the SideStore source
+        run: python3 scripts/make-source.py "$VERSION" Invictus.ipa "$GITHUB_REPOSITORY" > source.json && python3 -m json.tool source.json
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" Invictus.ipa source.json \
+            --title "Invictus $VERSION" --notes "Unsigned build $VERSION for SideStore. Built from $GITHUB_SHA." --latest
