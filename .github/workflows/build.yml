@@ -27,8 +27,8 @@ jobs:
 
   build:
     needs: privacy
-    # macos-26 runners were not being assigned on 1 Dec 2026 (capacity); macos-15 also carries Xcode 26.
-    runs-on: macos-15
+    # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
