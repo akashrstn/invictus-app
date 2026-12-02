@@ -79,9 +79,12 @@ jobs:
           [ "$st" = 0 ] || { context build/build.log; exit 1; }
           xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
             -only-testing:InvictusTests CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
+          echo "unit tests: xcodebuild exit $st"
           show < build/test.log || true
+          echo "---- end of the unit test log ----"; tail -n 40 build/test.log
           [ "$st" = 0 ] || { context build/test.log; exit 1; }
           # UI tests: one more try only when the runner itself failed to start (not on a failing test).
+          echo "unit tests passed; UI tests next"
           for try in 1 2; do
             if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
                 -only-testing:InvictusUITests CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1; then
