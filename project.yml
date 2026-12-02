@@ -26,7 +26,13 @@ targets:
   InvictusTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - Tests
+      # Folder reference: the JSON files are copied into the test bundle under "Fixtures/",
+      # and a new file there is picked up without editing this list.
+      - path: Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Invictus
     settings:
