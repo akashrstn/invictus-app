@@ -24,13 +24,19 @@ targets:
   Invictus:
     type: application
     platform: iOS
-    # Shared/ is compiled into the widget extension too (the Live Activity's attributes).
+    # Shared/ is compiled into the widget extension too (Live Activity attributes, widget snapshot).
     sources: [Sources, Shared]
     dependencies:
       - package: Sentry
         product: Sentry
       # An app extension: XcodeGen embeds it in Invictus.app/PlugIns.
       - target: InvictusWidget
+    # The App Group the widget reads its snapshot from. CI builds unsigned, so it is not
+    # enforced there; SideStore signs it (unverified on a free Apple ID: the app works without it).
+    entitlements:
+      path: Config/Invictus.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.akashrstn.invictus]
     settings:
       base:
         # Fixed on purpose: a free Apple ID allows 10 new App IDs a week.
@@ -48,6 +54,10 @@ targets:
       - path: Widget
         excludes: ["Info.plist", "*.entitlements"]
       - Shared
+    entitlements:
+      path: Widget/InvictusWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.akashrstn.invictus]
     settings:
       base:
         # Fixed on purpose, like the app's: a free Apple ID allows 10 new App IDs a week.
