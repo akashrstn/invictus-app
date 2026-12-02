@@ -11,7 +11,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal"
     },
@@ -25,7 +26,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal"
     },
@@ -39,7 +41,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal"
     },
@@ -53,7 +56,8 @@
         "timer_or_gym_running": true,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal"
     },
@@ -67,7 +71,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "night_locked"
     },
@@ -81,7 +86,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "night_locked"
     },
@@ -95,7 +101,8 @@
         "timer_or_gym_running": false,
         "sunday": true,
         "week_done": true,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "night_locked"
     },
@@ -109,7 +116,8 @@
         "timer_or_gym_running": false,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "week_then_night"
     },
@@ -123,7 +131,8 @@
         "timer_or_gym_running": false,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "week_then_night"
     },
@@ -137,7 +146,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal_tomorrow_shown"
     },
@@ -151,7 +161,8 @@
         "timer_or_gym_running": true,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal_tomorrow_shown"
     },
@@ -165,7 +176,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal_morning_planning"
     },
@@ -179,7 +191,8 @@
         "timer_or_gym_running": false,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "normal_morning_planning"
     },
@@ -193,7 +206,8 @@
         "timer_or_gym_running": true,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "running_only"
     },
@@ -207,7 +221,8 @@
         "timer_or_gym_running": true,
         "sunday": true,
         "week_done": false,
-        "plan_for_today": true
+        "plan_for_today": true,
+        "online": true
       },
       "expect": "running_only"
     },
@@ -221,7 +236,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": false
+        "plan_for_today": false,
+        "online": true
       },
       "expect": "morning_planning"
     },
@@ -235,7 +251,8 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": false
+        "plan_for_today": false,
+        "online": true
       },
       "expect": "morning_planning"
     },
@@ -249,7 +266,338 @@
         "timer_or_gym_running": false,
         "sunday": false,
         "week_done": false,
-        "plan_for_today": false
+        "plan_for_today": false,
+        "online": true
+      },
+      "expect": "morning_planning"
+    },
+    {
+      "name": "22:00 with tomorrow planned",
+      "row": 4,
+      "inputs": {
+        "time": "22:00",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal_tomorrow_shown"
+    },
+    {
+      "name": "03:59 with tomorrow planned",
+      "row": 4,
+      "inputs": {
+        "time": "03:59",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal_tomorrow_shown"
+    },
+    {
+      "name": "21:59 with tomorrow already planned is still daytime",
+      "row": 1,
+      "inputs": {
+        "time": "21:59",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "04:00 lifts the night even with skip and timer",
+      "row": 1,
+      "inputs": {
+        "time": "04:00",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": true,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "midnight, nothing planned",
+      "row": 2,
+      "inputs": {
+        "time": "00:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "night ignores whether today had a plan",
+      "row": 2,
+      "inputs": {
+        "time": "23:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false,
+        "online": true
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "timer still running at 03:59",
+      "row": 6,
+      "inputs": {
+        "time": "03:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": true,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "running_only"
+    },
+    {
+      "name": "skip logged and timer running: skip wins",
+      "row": 5,
+      "inputs": {
+        "time": "22:40",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": true,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal_morning_planning"
+    },
+    {
+      "name": "Sunday night, week done, gym running",
+      "row": 6,
+      "inputs": {
+        "time": "22:20",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": true,
+        "sunday": true,
+        "week_done": true,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "running_only"
+    },
+    {
+      "name": "Sunday 21:59, week not done, still daytime",
+      "row": 1,
+      "inputs": {
+        "time": "21:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "small hours of Monday after Sunday, week not done",
+      "row": 3,
+      "inputs": {
+        "time": "03:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": true
+      },
+      "expect": "week_then_night"
+    },
+    {
+      "name": "daytime, no plan for today, tomorrow already planned",
+      "row": 7,
+      "inputs": {
+        "time": "15:00",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false,
+        "online": true
+      },
+      "expect": "morning_planning"
+    },
+    {
+      "name": "offline daytime with a plan",
+      "row": 1,
+      "inputs": {
+        "time": "12:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "offline night, nothing planned, still locked",
+      "row": 2,
+      "inputs": {
+        "time": "23:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "offline at 22:00, still locked",
+      "row": 2,
+      "inputs": {
+        "time": "22:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "offline at 03:59, still locked",
+      "row": 2,
+      "inputs": {
+        "time": "03:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "offline Sunday night, week not done",
+      "row": 3,
+      "inputs": {
+        "time": "22:45",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "week_then_night"
+    },
+    {
+      "name": "offline Sunday night, week done",
+      "row": 2,
+      "inputs": {
+        "time": "22:45",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": true,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "offline with tomorrow's plan already cached",
+      "row": 4,
+      "inputs": {
+        "time": "23:10",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "normal_tomorrow_shown"
+    },
+    {
+      "name": "offline after Not tonight was queued",
+      "row": 5,
+      "inputs": {
+        "time": "22:30",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "normal_morning_planning"
+    },
+    {
+      "name": "offline with a timer running",
+      "row": 6,
+      "inputs": {
+        "time": "23:15",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": true,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true,
+        "online": false
+      },
+      "expect": "running_only"
+    },
+    {
+      "name": "offline at 04:00 with no plan for today",
+      "row": 7,
+      "inputs": {
+        "time": "04:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false,
+        "online": false
       },
       "expect": "morning_planning"
     }
