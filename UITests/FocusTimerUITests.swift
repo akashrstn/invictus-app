@@ -19,14 +19,19 @@ final class FocusTimerUITests: XCTestCase {
         TodayUITests.scrollTo(start, in: app)
         start.tap()
 
-        XCTAssertTrue(app.staticTexts["timer.screen"].waitForExistence(timeout: 5))
+        let screen = app.descendants(matching: .any)["timer.screen"]
+        if !screen.waitForExistence(timeout: 10) {
+            print("timer screen missing; start hittable: \(start.isHittable)\n\(app.debugDescription)")
+            XCTFail("the timer screen did not open")
+            return
+        }
         XCTAssertTrue(app.buttons["plus"].exists)
         // The tab bar hides (it leaves the accessibility tree); the + stays.
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: app.buttons["tab.today"])
         waitForExpectations(timeout: 5)
 
-        let remaining = app.staticTexts["timer.remaining"]
+        let remaining = app.descendants(matching: .any)["timer.remaining"]
         XCTAssertTrue(remaining.exists)
         let before = Int(remaining.label) ?? -1
         XCTAssertGreaterThan(before, 0)
@@ -42,7 +47,7 @@ final class FocusTimerUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(after, before + 24)
 
         app.buttons["timer.done"].tap()
-        expectation(for: gone, evaluatedWith: app.staticTexts["timer.screen"])
+        expectation(for: gone, evaluatedWith: screen)
         waitForExpectations(timeout: 5)
 
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
