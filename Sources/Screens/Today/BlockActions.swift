@@ -54,6 +54,18 @@ final class BlockActions {
         return true
     }
 
+    /// Queues any other action (the focus timer's start, extend and stop) the same way.
+    @discardableResult
+    func perform(draft: ActionDraft) -> Bool {
+        do {
+            try queue.enqueue(draft)
+        } catch {
+            return false
+        }
+        afterQueue()
+        return true
+    }
+
     func done(_ id: String) { perform(.done(id)) }
     func notDone(_ id: String) { perform(.notDone(id)) }
     func notNeeded(_ id: String) { perform(.notNeeded(id)) }

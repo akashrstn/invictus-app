@@ -147,13 +147,13 @@ struct TodayView: View {
         guard let engine = model.engine else { return BlockCardActions() }
         let actions = BlockActions(engine: engine)
         return BlockCardActions(
-            start: { id in actions.start(id) },
+            // Start and Open timer both open the focus timer (Start also marks the block started).
+            start: { id in model.startTimer(blockId: id) },
             done: { id in actions.done(id) },
             undo: { id in actions.notDone(id) },
             notNeeded: { id in actions.notNeeded(id) },
             replan: { actions.replanFromNow(day: dayKey) },
-            // The focus timer arrives later; opening it starts the block.
-            openTimer: { id in actions.start(id) }
+            openTimer: { id in model.startTimer(blockId: id) }
         )
     }
 

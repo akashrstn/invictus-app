@@ -19,6 +19,9 @@ final class AppModel {
     /// The server this phone pairs with, as saved; kept after unpairing so only a code is needed.
     private(set) var serverAddress: String? = nil
 
+    /// The focus timer, one at a time; kept across launches.
+    let focus: FocusTimerController
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?
@@ -31,6 +34,9 @@ final class AppModel {
         self.signatureClock = signatureClock
         self.notifications = (options.fixtureServer || options.isUnitTestHost)
             ? nil : NotificationScheduler(center: SystemNotificationCenter())
+        // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
+        self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
+                                          systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -117,17 +123,25 @@ final class AppModel {
         await engine?.syncNow(force: true)
     }
 
-    /// The "Start timer" button on a block's notification: queues start_timer (the timer screen
-    /// comes later).
+    /// Start or Open timer on a block, and the "Start timer" button on its notification: marks a
+    /// planned block started, then shows the focus timer for it (start_timer is queued once).
     func startTimer(blockId: String) {
-        engine?.perform(.startTimer(id: UUID().uuidString.lowercased(), blockId: blockId))
+        guard let block = (try? container.mainContext.fetch(FetchDescriptor<Block>()))?
+            .first(where: { $0.id == blockId }) else { return }
+        if block.state == Block.statePlanned {
+            focus.actions?.start(blockId)
+        }
+        focus.start(block: block)
     }
 
-    /// After every successful sync: the pending notifications are rebuilt from the cached blocks.
+    /// After every successful sync: the pending notifications are rebuilt from the cached blocks
+    /// (and the focus timer's end notification put back).
     private func syncFinished() {
-        guard let notifications else { return }
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
-        notifications.schedule(blocks: blocks, now: Date())
+        if let notifications {
+            notifications.schedule(blocks: blocks, now: Date())
+            focus.rescheduleEnd()
+        }
     }
 
     // MARK: - Engine
@@ -143,6 +157,7 @@ final class AppModel {
         let made = SyncEngine(container: container, api: api)
         made.onSynced = { [weak self] in self?.syncFinished() }
         engine = made
+        focus.actions = BlockActions(engine: made)
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -152,5 +167,6 @@ final class AppModel {
         engine?.sceneBecameInactive()
         engine?.stopNetworkMonitor()
         engine = nil
+        focus.actions = nil
     }
 }

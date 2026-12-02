@@ -1,0 +1,243 @@
+import XCTest
+import SwiftData
+import SwiftUI
+@testable import Invictus
+
+/// The focus timer's state (pure) and the controller's queued actions. Nothing is sent: the
+/// queue is never flushed, and no Live Activity or notification is made here.
+@MainActor
+final class FocusTimerTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func state(planned: Int = 25, extended: Int = 0) -> FocusTimerState {
+        FocusTimerState(id: "t1", blockId: "b1", title: "Module A: read chapter 2",
+                        firstStep: "Open the book at page 31", area: "education", areaHex: "#E8175D",
+                        startedAt: start, plannedMinutes: planned, extendedMinutes: extended)
+    }
+
+    // MARK: - State
+
+    func testStartEndsAfterThePlannedMinutes() {
+        let timer = state(planned: 25)
+        XCTAssertEqual(timer.endsAt, start.addingTimeInterval(25 * 60))
+        XCTAssertEqual(timer.remaining(at: start), 25 * 60, accuracy: 0.001)
+        XCTAssertEqual(timer.minutesLeft(at: start), 25)
+        XCTAssertFalse(timer.isOver(at: start))
+    }
+
+    func testRemainingCountsDownAndNeverGoesBelowZero() {
+        let timer = state(planned: 25)
+        XCTAssertEqual(timer.remaining(at: start.addingTimeInterval(10 * 60)), 15 * 60, accuracy: 0.001)
+        // A part minute counts as one.
+        XCTAssertEqual(timer.minutesLeft(at: start.addingTimeInterval(10 * 60 + 30)), 15)
+        XCTAssertEqual(timer.remaining(at: start.addingTimeInterval(40 * 60)), 0)
+        XCTAssertEqual(timer.minutesLeft(at: start.addingTimeInterval(40 * 60)), 0)
+    }
+
+    func testPlus25ExtendsTheEnd() {
+        var timer = state(planned: 25)
+        let later = start.addingTimeInterval(20 * 60)
+        XCTAssertEqual(timer.minutesLeft(at: later), 5)
+        timer.extend(by: 25)
+        XCTAssertEqual(timer.extendedMinutes, 25)
+        XCTAssertEqual(timer.totalMinutes, 50)
+        XCTAssertEqual(timer.endsAt, start.addingTimeInterval(50 * 60))
+        XCTAssertEqual(timer.minutesLeft(at: later), 30)
+        timer.extend(by: 25)
+        XCTAssertEqual(timer.extendedMinutes, 50)
+        XCTAssertEqual(timer.minutesLeft(at: later), 55)
+    }
+
+    func testOverAtTheEnd() {
+        var timer = state(planned: 25)
+        let end = start.addingTimeInterval(25 * 60)
+        XCTAssertFalse(timer.isOver(at: end.addingTimeInterval(-1)))
+        XCTAssertTrue(timer.isOver(at: end))
+        XCTAssertTrue(timer.isOver(at: end.addingTimeInterval(600)))
+        // +25 after the end makes it run again.
+        timer.extend(by: 25)
+        XCTAssertFalse(timer.isOver(at: end.addingTimeInterval(600)))
+    }
+
+    func testProgressClampsBetweenZeroAndOne() {
+        let timer = state(planned: 20)
+        XCTAssertEqual(timer.progress(at: start.addingTimeInterval(-300)), 0)
+        XCTAssertEqual(timer.progress(at: start), 0)
+        XCTAssertEqual(timer.progress(at: start.addingTimeInterval(5 * 60)), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(timer.progress(at: start.addingTimeInterval(10 * 60)), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(timer.progress(at: start.addingTimeInterval(20 * 60)), 1)
+        XCTAssertEqual(timer.progress(at: start.addingTimeInterval(90 * 60)), 1)
+        XCTAssertEqual(timer.fractionLeft(at: start.addingTimeInterval(5 * 60)), 0.75, accuracy: 0.0001)
+    }
+
+    func testCodableRoundTrip() throws {
+        var timer = state(planned: 90)
+        timer.extend(by: 25)
+        let data = try JSONEncoder().encode(timer)
+        let back = try JSONDecoder().decode(FocusTimerState.self, from: data)
+        XCTAssertEqual(back, timer)
+        XCTAssertEqual(back.endsAt, timer.endsAt)
+    }
+
+    func testPlannedMinutesForABlock() {
+        let blockStart = start
+        let blockEnd = start.addingTimeInterval(90 * 60)
+        // Before the block: its whole length.
+        XCTAssertEqual(FocusTimerState.plannedMinutes(blockStart: blockStart, blockEnd: blockEnd,
+                                                      now: start.addingTimeInterval(-3600)), 90)
+        // During it: what is left of it, a part minute counting as one.
+        XCTAssertEqual(FocusTimerState.plannedMinutes(blockStart: blockStart, blockEnd: blockEnd,
+                                                      now: start.addingTimeInterval(30 * 60 + 20)), 60)
+        // Missed: its whole length again.
+        XCTAssertEqual(FocusTimerState.plannedMinutes(blockStart: blockStart, blockEnd: blockEnd,
+                                                      now: start.addingTimeInterval(5 * 3600)), 90)
+        // No times: 25 minutes.
+        XCTAssertEqual(FocusTimerState.plannedMinutes(blockStart: nil, blockEnd: nil, now: start), 25)
+    }
+
+    func testActivityContentState() {
+        var timer = state(planned: 25)
+        timer.extend(by: 25)
+        let content = timer.activityState
+        XCTAssertEqual(content.endsAt, timer.endsAt)
+        XCTAssertEqual(content.startedAt, start)
+        XCTAssertEqual(content.title, "Module A: read chapter 2")
+        XCTAssertEqual(content.firstStep, "Open the book at page 31")
+        XCTAssertEqual(content.areaHex, "#E8175D")
+        XCTAssertEqual(content.extendedMinutes, 25)
+    }
+
+    func testEndNotificationText() {
+        XCTAssertEqual(FocusTimerController.endBody(title: "Module A: read chapter 2"),
+                       "Time is up for Module A: read chapter 2")
+    }
+
+    // MARK: - Snapshot
+
+    /// The timer 32 minutes into a 90 minute block, light and dark ("timer-light.png", "timer-dark.png").
+    func testTimerSnapshot() {
+        let timer = state(planned: 90)
+        let view = FocusTimerView(state: timer, fixedNow: start.addingTimeInterval(32 * 60))
+        let images = Snapshot.write(view, name: "timer")
+        XCTAssertEqual(images.count, 2)
+    }
+
+    // MARK: - Controller
+
+    private struct Bench {
+        let container: ModelContainer
+        let queue: ActionQueue
+        let controller: FocusTimerController
+        let defaults: UserDefaults
+        let block: Block
+    }
+
+    private func makeBench(now: Date) throws -> Bench {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let block = Block(id: "b1", day: "2027-01-12", startAt: ISOTime.string(from: now.addingTimeInterval(-600)),
+                          endAt: ISOTime.string(from: now.addingTimeInterval(50 * 60)),
+                          title: "Module A: read chapter 2", kind: "study",
+                          firstStep: "Open the book at page 31")
+        container.mainContext.insert(block)
+        try container.mainContext.save()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let queue = ActionQueue(context: container.mainContext, api: api)
+        let suite = "focus-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let controller = FocusTimerController(defaults: defaults, systemFeatures: false, now: { now })
+        controller.actions = BlockActions(queue: queue)
+        return Bench(container: container, queue: queue, controller: controller, defaults: defaults, block: block)
+    }
+
+    private func types(_ queue: ActionQueue) throws -> [String] {
+        try queue.pending().map { $0.type }
+    }
+
+    func testStartQueuesStartTimerAndShowsTheTimer() throws {
+        let now = start
+        let bench = try makeBench(now: now)
+        bench.controller.start(block: bench.block)
+
+        let timer = try XCTUnwrap(bench.controller.timer)
+        XCTAssertTrue(bench.controller.isPresented)
+        XCTAssertEqual(timer.blockId, "b1")
+        XCTAssertEqual(timer.area, "education")
+        XCTAssertEqual(timer.plannedMinutes, 50)
+        let pending = try bench.queue.pending()
+        XCTAssertEqual(pending.map { $0.type }, ["start_timer"])
+        let data = pending[0].dataObject
+        XCTAssertEqual(data["id"] as? String, timer.id)
+        XCTAssertEqual(data["block_id"] as? String, "b1")
+        XCTAssertEqual(data["minutes"] as? Int, 50)
+    }
+
+    func testExtendQueuesExtendTimer() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.extend()
+        XCTAssertEqual(bench.controller.timer?.extendedMinutes, 25)
+        let pending = try bench.queue.pending()
+        XCTAssertEqual(pending.map { $0.type }, ["start_timer", "extend_timer"])
+        XCTAssertEqual(pending[1].dataObject["timer_id"] as? String, bench.controller.timer?.id)
+        XCTAssertEqual(pending[1].dataObject["minutes"] as? Int, 25)
+    }
+
+    func testDoneStopsTheTimerAndTicksTheBlock() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let id = try XCTUnwrap(bench.controller.timer?.id)
+        bench.controller.done()
+
+        XCTAssertNil(bench.controller.timer)
+        XCTAssertFalse(bench.controller.isPresented)
+        let pending = try bench.queue.pending()
+        XCTAssertEqual(pending.map { $0.type }, ["start_timer", "stop_timer", "tick_block"])
+        XCTAssertEqual(pending[1].dataObject["timer_id"] as? String, id)
+        XCTAssertEqual(pending[1].dataObject["outcome"] as? String, "done")
+        XCTAssertEqual(pending[2].dataObject["block_id"] as? String, "b1")
+        XCTAssertEqual(bench.block.state, Block.stateDone)
+    }
+
+    func testNotNeededStopsTheTimerAndMarksTheBlock() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.notNeeded()
+        let pending = try bench.queue.pending()
+        XCTAssertEqual(pending.map { $0.type }, ["start_timer", "stop_timer", "not_needed_block"])
+        XCTAssertEqual(pending[1].dataObject["outcome"] as? String, "not_needed")
+        XCTAssertNil(bench.controller.timer)
+    }
+
+    func testReplanQueuesReplanFromNow() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.replan()
+        XCTAssertEqual(try types(bench.queue), ["start_timer", "stop_timer", "replan_from_now"])
+        XCTAssertEqual(try bench.queue.pending()[2].dataObject["day"] as? String, DayKey.key(for: start))
+        XCTAssertNil(bench.controller.timer)
+    }
+
+    func testTheRunningTimerSurvivesARelaunch() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.extend()
+        let saved = try XCTUnwrap(bench.controller.timer)
+
+        let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { self.start })
+        XCTAssertEqual(relaunched.timer, saved)
+        XCTAssertTrue(relaunched.isPresented)
+
+        bench.controller.done()
+        let afterDone = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { self.start })
+        XCTAssertNil(afterDone.timer)
+    }
+
+    func testALongFinishedTimerIsNotRestored() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let muchLater = start.addingTimeInterval(24 * 3600)
+        let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { muchLater })
+        XCTAssertNil(relaunched.timer)
+    }
+}

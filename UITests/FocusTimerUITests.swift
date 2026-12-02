@@ -1,0 +1,55 @@
+import XCTest
+
+/// The focus timer from the open block: Start shows it (the tab bar hides, the + stays),
+/// +25 min adds 25 minutes, Done closes it and the block shows done on Today.
+final class FocusTimerUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    func testStartExtendAndDone() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launch()
+
+        // The first block not done is open with Start: "block.<id>.start".
+        let start = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.start'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        let blockId = String(start.identifier.dropFirst("block.".count).dropLast(".start".count))
+        TodayUITests.scrollTo(start, in: app)
+        start.tap()
+
+        XCTAssertTrue(app.staticTexts["timer.screen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["plus"].exists)
+        // The tab bar hides (it leaves the accessibility tree); the + stays.
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["tab.today"])
+        waitForExpectations(timeout: 5)
+
+        let remaining = app.staticTexts["timer.remaining"]
+        XCTAssertTrue(remaining.exists)
+        let before = Int(remaining.label) ?? -1
+        XCTAssertGreaterThan(before, 0)
+
+        app.buttons["timer.plus25"].tap()
+        // 25 more minutes (24 if a minute ticked over in between).
+        var after = before
+        for _ in 0..<10 {
+            after = Int(remaining.label) ?? 0
+            if after >= before + 24 { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(after, before + 24)
+
+        app.buttons["timer.done"].tap()
+        expectation(for: gone, evaluatedWith: app.staticTexts["timer.screen"])
+        waitForExpectations(timeout: 5)
+
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
+        let row = app.buttons["block." + blockId]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: row)
+        waitForExpectations(timeout: 10)
+    }
+}
