@@ -23,8 +23,11 @@ final class TabBarState {
 }
 
 /// The app once paired: the current screen, a floating pill tab bar (56 high, 16 off the bottom,
-/// centred) and a floating + one row above it at the right.
+/// centred) and a floating + one row above it at the right. The focus timer covers the screen
+/// while it shows; the tab bar hides then, the + stays.
 struct TabShell: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: AppTab
     @State private var tabBar = TabBarState()
     @State private var showingCapture = false
@@ -38,6 +41,12 @@ struct TabShell: View {
             screen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if model.focus.isShowing, let timer = model.focus.timer {
+                FocusTimerView(state: timer, actions: focusActions)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                    .zIndex(1)
+            }
+
             VStack(alignment: .trailing, spacing: Tokens.Space.s4) {
                 PlusButton { showingCapture = true }
                 FloatingTabBar(selection: $selection)
@@ -49,6 +58,11 @@ struct TabShell: View {
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)
             .ignoresSafeArea(.container, edges: .bottom)
+            .zIndex(2)
+        }
+        .animation(.easeOut(duration: Tokens.Duration.long), value: model.focus.isShowing)
+        .onChange(of: model.focus.isShowing, initial: true) { _, showing in
+            tabBar.isHidden = showing
         }
         .environment(tabBar)
         .sheet(isPresented: $showingCapture) {
@@ -56,6 +70,17 @@ struct TabShell: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var focusActions: FocusTimerActions {
+        let focus = model.focus
+        return FocusTimerActions(
+            extend: { focus.extend() },
+            replan: { focus.replan() },
+            done: { focus.done() },
+            notNeeded: { focus.notNeeded() },
+            close: { focus.close() }
+        )
     }
 
     @ViewBuilder

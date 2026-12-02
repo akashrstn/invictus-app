@@ -12,6 +12,7 @@ struct InvictusApp: App {
         if options.resetState {
             AppStore.wipe()
             Keychain.delete()
+            UserDefaults.standard.removeObject(forKey: FocusTimerController.defaultsKey)
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)

@@ -24,10 +24,13 @@ targets:
   Invictus:
     type: application
     platform: iOS
-    sources: [Sources]
+    # Shared/ is compiled into the widget extension too (the Live Activity's attributes).
+    sources: [Sources, Shared]
     dependencies:
       - package: Sentry
         product: Sentry
+      # An app extension: XcodeGen embeds it in Invictus.app/PlugIns.
+      - target: InvictusWidget
     settings:
       base:
         # Fixed on purpose: a free Apple ID allows 10 new App IDs a week.
@@ -37,6 +40,22 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Invictus
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+  InvictusWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: ["Info.plist", "*.entitlements"]
+      - Shared
+    settings:
+      base:
+        # Fixed on purpose, like the app's: a free Apple ID allows 10 new App IDs a week.
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.widget
+        # NSExtension cannot be set by an INFOPLIST_KEY; the file holds it, the rest is generated.
+        INFOPLIST_FILE: Widget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Invictus
+        SKIP_INSTALL: YES
   InvictusTests:
     type: bundle.unit-test
     platform: iOS
