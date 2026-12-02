@@ -1,25 +1,189 @@
 import SwiftUI
 
-/// Placeholder until the tab shell lands (N3 task 5): Today with the gear to Settings.
+enum AppTab: String, CaseIterable, Identifiable {
+    // Today sits in the centre.
+    case gym, today, money
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .gym: return "Gym"
+        case .today: return "Today"
+        case .money: return "Money"
+        }
+    }
+}
+
+/// Lets a screen hide the tab bar (the focus timer does); the + stays.
+@MainActor
+@Observable
+final class TabBarState {
+    var isHidden = false
+}
+
+/// The app once paired: the current screen, a floating pill tab bar (56 high, 16 off the bottom,
+/// centred) and a floating + one row above it at the right.
 struct TabShell: View {
-    @Environment(AppModel.self) private var model
-    @State private var showingSettings = false
+    @State private var selection: AppTab
+    @State private var tabBar = TabBarState()
+    @State private var showingCapture = false
+
+    init(selection: AppTab = .today) {
+        _selection = State(initialValue: selection)
+    }
 
     var body: some View {
-        VStack(spacing: Tokens.Space.s4) {
-            Button("Today") {}
-                .accessibilityIdentifier("tab.today")
-            Button {
-                showingSettings = true
-            } label: {
-                Image(systemName: "gearshape")
+        ZStack(alignment: .bottom) {
+            screen
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            VStack(alignment: .trailing, spacing: Tokens.Space.s4) {
+                PlusButton { showingCapture = true }
+                FloatingTabBar(selection: $selection)
+                    .frame(maxWidth: .infinity)
+                    .opacity(tabBar.isHidden ? 0 : 1)
+                    .allowsHitTesting(!tabBar.isHidden)
+                    .accessibilityHidden(tabBar.isHidden)
             }
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("gear")
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.bottom, Tokens.Space.s4)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        .sheet(isPresented: $showingSettings) {
-            SettingsScreen()
-                .environment(model)
+        .environment(tabBar)
+        .sheet(isPresented: $showingCapture) {
+            CaptureSheet()
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
         }
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        switch selection {
+        case .gym: GymView()
+        case .today: TodayView()
+        case .money: MoneyView()
+        }
+    }
+}
+
+/// The pill: the current tab is a solid ink pill with a paper label.
+struct FloatingTabBar: View {
+    @Binding var selection: AppTab
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        HStack(spacing: Tokens.Space.s1) {
+            ForEach(AppTab.allCases) { tab in
+                let selected = tab == selection
+                Button {
+                    withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
+                        selection = tab
+                    }
+                } label: {
+                    Text(tab.title)
+                        .font(.system(size: Tokens.Text.md, weight: .semibold, design: .rounded))
+                        .foregroundStyle(selected ? palette.buttonInk : palette.ink)
+                        .padding(.horizontal, Tokens.Space.s5)
+                        .frame(minWidth: 84, minHeight: Tokens.Size.target)
+                        .background {
+                            if selected {
+                                Capsule().fill(palette.button)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tab.\(tab.rawValue)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: Tokens.Size.tabbar)
+        .background(Capsule().fill(palette.paper2))
+        .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+    }
+}
+
+/// The floating +: opens capture. Stays when the tab bar hides.
+struct PlusButton: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(palette.buttonInk)
+                .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+                .background(Circle().fill(palette.button))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("plus")
+    }
+}
+
+/// What + will capture. Disabled until capture arrives.
+struct CaptureSheet: View {
+    @Environment(\.colorScheme) private var scheme
+
+    private struct Row: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+    }
+
+    private let rows = [
+        Row(id: "capture.thought", title: "Thought", symbol: "text.bubble"),
+        Row(id: "capture.task", title: "Task", symbol: "checkmark.circle"),
+        Row(id: "capture.photo", title: "Screenshot or photo", symbol: "photo"),
+    ]
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+            Text("Add")
+                .font(.display(Tokens.Text.xl))
+                .foregroundStyle(palette.ink)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("screen.capture")
+            VStack(spacing: Tokens.Space.s2) {
+                ForEach(rows) { row in
+                    Button {} label: {
+                        HStack(spacing: Tokens.Space.s3) {
+                            Image(systemName: row.symbol)
+                                .frame(width: 24)
+                            Text(row.title)
+                            Spacer()
+                        }
+                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .frame(minHeight: Tokens.Size.control)
+                        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(true)
+                    .opacity(Tokens.Alpha.disabled)
+                    .accessibilityIdentifier(row.id)
+                }
+            }
+            Text("Capture comes in a later update")
+                .font(.system(size: Tokens.Text.sm))
+                .foregroundStyle(palette.muted)
+            Spacer(minLength: 0)
+        }
+        .padding(Tokens.Space.s4)
+        .padding(.top, Tokens.Space.s4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.paper.ignoresSafeArea())
     }
 }
