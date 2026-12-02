@@ -1,0 +1,598 @@
+import Foundation
+
+/// An in-process stand-in for the server, holding invented data only. It answers the same
+/// paths with the same JSON shapes: pair, pair/request, sync and actions under /app/v1.
+/// The app uses it when launched with `-fixtureServer`; unit tests use it directly.
+///
+/// Requests reach it through `FixtureURLProtocol`, registered on the session that
+/// `makeSession()` returns, so nothing touches the network. All state sits behind one lock.
+final class FixtureServer: @unchecked Sendable {
+    /// The one the app uses with `-fixtureServer`.
+    static let shared = FixtureServer()
+
+    /// A session that talks to the shared fixture server.
+    static func session() -> URLSession { shared.makeSession() }
+
+    static let pairingCode = "12345678"
+
+    /// Each server has its own made-up host, so tests can run several side by side.
+    let baseURL: URL
+    private let host: String
+
+    private let lock = NSLock()
+    private let clock: () -> Date
+
+    // State, all guarded by `lock`.
+    private var tables: [String: [[String: Any]]] = [:]
+    private var deadlines: [[String: Any]] = []
+    private var seq = 0
+    private var log: [(seq: Int, table: String, id: String)] = []
+    private var seenActionIds = Set<String>()
+    private var tokens = Set<String>()
+    private var issued = 0
+    private var pairTriesLeft = 5
+    private var offline = false
+    private var offlineAfterSync = false
+    private var failActions = false
+    private var requests = 0
+    private var actionRequests = 0
+    private var syncRequests = 0
+    private var applied = 0
+    private var today = ""
+
+    private static let tableNames = [
+        "plans", "blocks", "small_tasks", "inbox_picks", "plan_skips", "deadline_ticks",
+        "settings", "completed_cards", "stuck", "timer_sessions",
+    ]
+
+    init(now: @escaping () -> Date = { Date() }) {
+        self.clock = now
+        let number = FixtureServer.nextNumber()
+        self.host = "fixture-\(number).invalid"
+        self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
+        for name in FixtureServer.tableNames { tables[name] = [] }
+        seed()
+        FixtureServer.register(self)
+    }
+
+    deinit {
+        FixtureServer.unregister(host: host)
+    }
+
+    func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FixtureURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    // MARK: - Registry (host name to server)
+
+    private struct Entry {
+        weak var server: FixtureServer?
+    }
+
+    private static let registryLock = NSLock()
+    private static var registry: [String: Entry] = [:]
+    private static var counter = 0
+
+    private static func nextNumber() -> Int {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        counter += 1
+        return counter
+    }
+
+    private static func register(_ server: FixtureServer) {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        registry[server.host] = Entry(server: server)
+    }
+
+    private static func unregister(host: String) {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        registry[host] = nil
+    }
+
+    static func server(forHost host: String) -> FixtureServer? {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        return registry[host]?.server
+    }
+
+    // MARK: - Controls for tests and the app
+
+    /// Every request fails with "not connected to the internet" until `goOnline`.
+    func goOffline() { locked { offline = true } }
+    func goOnline() { locked { offline = false } }
+    /// Answers the next sync, then goes offline (`-fixtureOffline`: the UI tests' offline day).
+    func goOfflineAfterFirstSync() { locked { offlineAfterSync = true } }
+
+    /// While true, every action gets the result `error` (the server could not take it just now).
+    func setFailActions(_ fail: Bool) { locked { failActions = fail } }
+
+    /// A token as if the phone had paired, without going through the pairing screen.
+    func issueToken() -> String {
+        locked {
+            issued += 1
+            let token = "fixture-token-\(issued)"
+            tokens.insert(token)
+            return token
+        }
+    }
+
+    /// Every request received, answered or not.
+    var requestCount: Int { locked { requests } }
+    /// Requests to /actions that were answered.
+    var actionRequestCount: Int { locked { actionRequests } }
+    /// Requests to /sync that were answered.
+    var syncRequestCount: Int { locked { syncRequests } }
+    /// Actions that got the result `applied`.
+    var appliedCount: Int { locked { applied } }
+    var marker: Int { locked { seq } }
+    var todayKey: String { locked { today } }
+
+    /// Today's block ids, in time order.
+    var todayBlockIds: [String] {
+        locked { todayBlocksLocked().compactMap { $0["id"] as? String } }
+    }
+
+    func blockState(id: String) -> String? {
+        locked { row(in: "blocks", id: id)?["state"] as? String }
+    }
+
+    func blockId(titled title: String) -> String? {
+        locked { todayBlocksLocked().first { ($0["title"] as? String) == title }?["id"] as? String }
+    }
+
+    func smallTaskState(id: String) -> String? {
+        locked { row(in: "small_tasks", id: id)?["state"] as? String }
+    }
+
+    func settingValue(key: String) -> String? {
+        locked { row(in: "settings", id: key)?["value"] as? String }
+    }
+
+    func deadlineTicked(key: String) -> Bool? {
+        locked { deadlines.first { ($0["key"] as? String) == key }?["ticked"] as? Bool }
+    }
+
+    func timerRow(id: String) -> [String: Any]? {
+        locked { row(in: "timer_sessions", id: id) }
+    }
+
+    /// Replaces today's plan: the same day with new block ids, as a replan does.
+    /// Blocks already done stay done; the rest go back to planned. Returns the new ids.
+    @discardableResult
+    func replaceTodayPlan() -> [String] {
+        locked { replacePlanLocked(day: today) }
+    }
+
+    // MARK: - Handling a request
+
+    enum Answer {
+        case response(status: Int, body: Data)
+        case failure(URLError)
+    }
+
+    func handle(_ request: URLRequest, body: Data) -> Answer {
+        lock.lock()
+        defer { lock.unlock() }
+        requests += 1
+        if offline { return .failure(URLError(.notConnectedToInternet)) }
+
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+
+        switch (method, path) {
+        case ("POST", "/app/v1/pair"):
+            return pairLocked(json)
+        case ("POST", "/app/v1/pair/request"):
+            pairTriesLeft = 5
+            return answer(202, ["sent": true])
+        case ("GET", "/app/v1/sync"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            syncRequests += 1
+            let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let since = Int(query.first { $0.name == "since" }?.value ?? "") ?? 0
+            let reply = answer(200, syncLocked(since: since))
+            if offlineAfterSync {
+                offlineAfterSync = false
+                offline = true
+            }
+            return reply
+        case ("POST", "/app/v1/actions"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            actionRequests += 1
+            let actions = json["actions"] as? [[String: Any]] ?? []
+            var results: [[String: Any]] = []
+            for action in actions {
+                results.append(actLocked(action))
+            }
+            return answer(200, ["results": results])
+        default:
+            return answer(404, ["error": "not found"])
+        }
+    }
+
+    private func answer(_ status: Int, _ object: [String: Any]) -> Answer {
+        var body = object
+        body["server_time"] = stamp()
+        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        return .response(status: status, body: data)
+    }
+
+    private func authorisedLocked(_ request: URLRequest) -> Bool {
+        guard let header = request.value(forHTTPHeaderField: "Authorization"),
+              header.hasPrefix("Bearer ") else { return false }
+        return tokens.contains(String(header.dropFirst("Bearer ".count)))
+    }
+
+    private func pairLocked(_ json: [String: Any]) -> Answer {
+        guard pairTriesLeft > 0, (json["code"] as? String) == FixtureServer.pairingCode else {
+            pairTriesLeft = max(0, pairTriesLeft - 1)
+            return answer(403, ["error": "pairing refused"])
+        }
+        issued += 1
+        let token = "fixture-token-\(issued)"
+        tokens.insert(token)
+        return answer(200, ["device_id": "fixture-device-\(issued)", "token": token])
+    }
+
+    // MARK: - Sync
+
+    private func syncLocked(since: Int) -> [String: Any] {
+        let full = since <= 0 || since > seq
+        var changed: [String: Any] = [:]
+        var gone: [String: Any] = [:]
+        if full {
+            for name in FixtureServer.tableNames {
+                changed[name] = tables[name] ?? []
+            }
+        } else {
+            for name in FixtureServer.tableNames {
+                var ids: [String] = []
+                for entry in log where entry.seq > since && entry.table == name {
+                    if !ids.contains(entry.id) { ids.append(entry.id) }
+                }
+                var rows: [[String: Any]] = []
+                var missing: [String] = []
+                for id in ids {
+                    if let found = row(in: name, id: id) {
+                        rows.append(found)
+                    } else {
+                        missing.append(id)
+                    }
+                }
+                if !rows.isEmpty { changed[name] = rows }
+                if !missing.isEmpty { gone[name] = missing }
+            }
+        }
+        let lockState: [String: Any] = [:]
+        return [
+            "since": since, "marker": seq, "full": full,
+            "changed": changed, "gone": gone, "lock": lockState,
+            // Fixture-only feed: the real server does not send deadlines yet.
+            "deadlines": deadlines,
+        ]
+    }
+
+    // MARK: - Actions
+
+    private func actLocked(_ action: [String: Any]) -> [String: Any] {
+        guard let id = action["id"] as? String, let type = action["type"] as? String else {
+            return ["id": action["id"] as? String ?? "", "result": "error", "reason": "bad action"]
+        }
+        if seenActionIds.contains(id) { return ["id": id, "result": "duplicate"] }
+        if failActions { return ["id": id, "result": "error", "reason": "try again"] }
+        let data = action["data"] as? [String: Any] ?? [:]
+
+        // Returns nil when applied, or the reason it was dropped.
+        let dropped: String?
+        switch type {
+        case "tick_block": dropped = setBlockState(data, to: "done")
+        case "untick_block": dropped = setBlockState(data, to: "planned")
+        case "not_needed_block": dropped = setBlockState(data, to: "not_needed")
+        case "start_block": dropped = setBlockState(data, to: "started")
+        case "replan_from_now":
+            _ = replacePlanLocked(day: data["day"] as? String ?? today)
+            dropped = nil
+        case "add_small_task":
+            if let taskId = data["id"] as? String {
+                if row(in: "small_tasks", id: taskId) == nil {
+                    var task: [String: Any] = [
+                        "id": taskId, "title": data["title"] as? String ?? "",
+                        "area": data["area"] as? String ?? "Free time", "created_day": today,
+                        "state": "open", "carried_days": 0, "source": "app",
+                    ]
+                    if let module = data["module"] as? String { task["module"] = module }
+                    put(task, in: "small_tasks")
+                }
+                dropped = nil
+            } else {
+                dropped = "no task id"
+            }
+        case "tick_small_task": dropped = setSmallTaskState(data, to: "done")
+        case "drop_small_task": dropped = setSmallTaskState(data, to: "dropped")
+        case "tick_deadline": dropped = setDeadline(data, ticked: true)
+        case "untick_deadline": dropped = setDeadline(data, ticked: false)
+        case "set_setting":
+            if let key = data["key"] as? String {
+                var setting: [String: Any] = ["key": key]
+                if let value = data["value"] { setting["value"] = value }
+                put(setting, in: "settings")
+                dropped = nil
+            } else {
+                dropped = "no setting key"
+            }
+        case "start_timer":
+            if let timerId = data["id"] as? String {
+                var timer: [String: Any] = [
+                    "id": timerId, "started_at": stamp(), "extended_minutes": 0, "state": "running",
+                ]
+                if let blockId = data["block_id"] as? String { timer["block_id"] = blockId }
+                if let minutes = data["minutes"] as? Int { timer["minutes"] = minutes }
+                put(timer, in: "timer_sessions")
+                dropped = nil
+            } else {
+                dropped = "no timer id"
+            }
+        case "extend_timer":
+            if let timerId = data["timer_id"] as? String, var timer = row(in: "timer_sessions", id: timerId) {
+                let extra = data["minutes"] as? Int ?? 0
+                timer["extended_minutes"] = (timer["extended_minutes"] as? Int ?? 0) + extra
+                put(timer, in: "timer_sessions")
+                dropped = nil
+            } else {
+                dropped = "timer not found"
+            }
+        case "stop_timer":
+            if let timerId = data["timer_id"] as? String, var timer = row(in: "timer_sessions", id: timerId) {
+                timer["ended_at"] = stamp()
+                timer["state"] = data["outcome"] as? String ?? "stopped"
+                put(timer, in: "timer_sessions")
+                dropped = nil
+            } else {
+                dropped = "timer not found"
+            }
+        default:
+            dropped = "unknown action"
+        }
+
+        // Applied or dropped, the answer is final: the same id again is a duplicate.
+        seenActionIds.insert(id)
+        if let reason = dropped {
+            return ["id": id, "result": "dropped", "reason": reason]
+        }
+        applied += 1
+        return ["id": id, "result": "applied"]
+    }
+
+    private func setBlockState(_ data: [String: Any], to state: String) -> String? {
+        guard let id = data["block_id"] as? String, var block = row(in: "blocks", id: id) else {
+            return "block replaced"
+        }
+        block["state"] = state
+        put(block, in: "blocks")
+        return nil
+    }
+
+    private func setSmallTaskState(_ data: [String: Any], to state: String) -> String? {
+        guard let id = data["task_id"] as? String, var task = row(in: "small_tasks", id: id) else {
+            return "task not found"
+        }
+        task["state"] = state
+        put(task, in: "small_tasks")
+        return nil
+    }
+
+    private func setDeadline(_ data: [String: Any], ticked: Bool) -> String? {
+        guard let key = data["deadline_key"] as? String,
+              let index = deadlines.firstIndex(where: { ($0["key"] as? String) == key }) else {
+            return "deadline not found"
+        }
+        deadlines[index]["ticked"] = ticked
+        var tick = row(in: "deadline_ticks", id: key) ?? ["deadline_key": key]
+        tick[ticked ? "ticked_at" : "unticked_at"] = stamp()
+        put(tick, in: "deadline_ticks")
+        return nil
+    }
+
+    // MARK: - Tables and the change log
+
+    private static func idKey(for table: String) -> String {
+        switch table {
+        case "settings": return "key"
+        case "deadline_ticks": return "deadline_key"
+        default: return "id"
+        }
+    }
+
+    private func row(in table: String, id: String) -> [String: Any]? {
+        let key = FixtureServer.idKey(for: table)
+        return tables[table]?.first { ($0[key] as? String) == id }
+    }
+
+    /// Inserts or replaces a row and records the change under a new marker.
+    private func put(_ row: [String: Any], in table: String) {
+        let key = FixtureServer.idKey(for: table)
+        guard let id = row[key] as? String else { return }
+        var stamped = row
+        if table != "deadline_ticks" { stamped["changed_at"] = stamp() }
+        var rows = tables[table] ?? []
+        if let index = rows.firstIndex(where: { ($0[key] as? String) == id }) {
+            rows[index] = stamped
+        } else {
+            rows.append(stamped)
+        }
+        tables[table] = rows
+        seq += 1
+        log.append((seq: seq, table: table, id: id))
+    }
+
+    private func remove(id: String, from table: String) {
+        let key = FixtureServer.idKey(for: table)
+        var rows = tables[table] ?? []
+        rows.removeAll { ($0[key] as? String) == id }
+        tables[table] = rows
+        seq += 1
+        log.append((seq: seq, table: table, id: id))
+    }
+
+    private func todayBlocksLocked() -> [[String: Any]] {
+        let rows = (tables["blocks"] ?? []).filter { ($0["day"] as? String) == today }
+        return rows.sorted { ($0["start_at"] as? String ?? "") < ($1["start_at"] as? String ?? "") }
+    }
+
+    private func stamp() -> String {
+        ISOTime.string(from: clock())
+    }
+
+    private func locked<T>(_ work: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return work()
+    }
+
+    // MARK: - Invented data
+
+    private struct SeedBlock {
+        let start: (Int, Int)
+        let end: (Int, Int)
+        let title: String
+        let kind: String
+        let state: String
+        var chunkId: String? = nil
+        var linkType: String = "none"
+        var link: String? = nil
+        var firstStep: String? = nil
+    }
+
+    /// An invented day, the same shape as Fixtures/day.json, placed on today's date.
+    private static let seedBlocks: [SeedBlock] = [
+        SeedBlock(start: (7, 0), end: (7, 30), title: "Porridge", kind: "health", state: "done",
+                  linkType: "recipe", link: "Porridge"),
+        SeedBlock(start: (8, 0), end: (9, 30), title: "Module A: read chapter 2", kind: "study", state: "planned",
+                  chunkId: "a-02", firstStep: "Open the book at page 31 and read the first heading"),
+        SeedBlock(start: (10, 0), end: (15, 0), title: "Shift at Example Cafe", kind: "fixed", state: "planned"),
+        SeedBlock(start: (15, 15), end: (15, 45), title: "Rice and beans", kind: "health", state: "planned",
+                  linkType: "recipe", link: "Rice and beans"),
+        SeedBlock(start: (17, 0), end: (18, 0), title: "Gym: upper body", kind: "health", state: "planned",
+                  linkType: "split", link: "Upper body A"),
+        SeedBlock(start: (18, 30), end: (19, 0), title: "Laundry and tidy up", kind: "life", state: "planned",
+                  linkType: "routine", link: "Evening reset", firstStep: "Put the dark wash on"),
+        SeedBlock(start: (20, 0), end: (21, 30), title: "Free evening", kind: "free", state: "planned"),
+    ]
+
+    private func seed() {
+        today = DayKey.key(for: clock())
+        _ = addPlan(day: today, keepStates: [:])
+
+        put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000101", "title": "Return the library book",
+             "area": "Education", "created_day": DayKey.key(today, addingDays: -5), "state": "open",
+             "carried_days": 5, "source": "app"], in: "small_tasks")
+        put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000102", "title": "Restring the old guitar",
+             "area": "Interests", "created_day": today, "state": "open",
+             "carried_days": 0, "source": "app"], in: "small_tasks")
+
+        deadlines = [
+            ["key": "module-a-cw1", "title": "Module A coursework 1",
+             "due": DayKey.key(today, addingDays: 2), "ticked": false],
+            ["key": "module-b-quiz", "title": "Module B quiz",
+             "due": DayKey.key(today, addingDays: 9), "ticked": false],
+        ]
+    }
+
+    /// Adds a plan for the day with fresh block ids. `keepStates` maps a title to the state to carry over.
+    private func addPlan(day: String, keepStates: [String: String]) -> [String] {
+        let planId = UUID().uuidString.lowercased()
+        put(["id": planId, "day": day, "source_file": "fixture", "state": "active",
+             "reasons": "", "received_at": stamp()], in: "plans")
+        var ids: [String] = []
+        for seedBlock in FixtureServer.seedBlocks {
+            let id = UUID().uuidString.lowercased()
+            let start = DayKey.date(day: day, hour: seedBlock.start.0, minute: seedBlock.start.1) ?? clock()
+            let end = DayKey.date(day: day, hour: seedBlock.end.0, minute: seedBlock.end.1) ?? clock()
+            var block: [String: Any] = [
+                "id": id, "plan_id": planId, "day": day,
+                "start_at": ISOTime.string(from: start), "end_at": ISOTime.string(from: end),
+                "title": seedBlock.title, "kind": seedBlock.kind, "link_type": seedBlock.linkType,
+                "state": keepStates[seedBlock.title] ?? seedBlock.state,
+            ]
+            if let chunkId = seedBlock.chunkId { block["chunk_id"] = chunkId }
+            if let link = seedBlock.link { block["link"] = link }
+            if let firstStep = seedBlock.firstStep { block["first_step"] = firstStep }
+            put(block, in: "blocks")
+            ids.append(id)
+        }
+        return ids
+    }
+
+    private func replacePlanLocked(day: String) -> [String] {
+        var keep: [String: String] = [:]
+        let old = (tables["blocks"] ?? []).filter { ($0["day"] as? String) == day }
+        for block in old {
+            guard let id = block["id"] as? String else { continue }
+            if let title = block["title"] as? String, (block["state"] as? String) == "done" {
+                keep[title] = "done"
+            } else if let title = block["title"] as? String {
+                keep[title] = "planned"
+            }
+            remove(id: id, from: "blocks")
+        }
+        for plan in (tables["plans"] ?? []) where (plan["day"] as? String) == day {
+            var replaced = plan
+            replaced["state"] = "replaced"
+            put(replaced, in: "plans")
+        }
+        return addPlan(day: day, keepStates: keep)
+    }
+}
+
+/// Routes a session's requests to the fixture server whose host they name.
+final class FixtureURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let host = url.host,
+              let server = FixtureServer.server(forHost: host) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        switch server.handle(request, body: FixtureURLProtocol.body(of: request)) {
+        case .failure(let error):
+            client?.urlProtocol(self, didFailWithError: error)
+        case .response(let status, let body):
+            let headers = ["Content-Type": "application/json"]
+            guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                 headerFields: headers) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {}
+
+    /// A session hands the body to a URLProtocol as a stream, not as `httpBody`.
+    private static func body(of request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(contentsOf: buffer[0..<count])
+        }
+        return data
+    }
+}

@@ -1,0 +1,34 @@
+import Foundation
+import SwiftData
+
+/// One row: where the cache stands against the server. The device token is never kept here;
+/// it belongs in the Keychain.
+@Model
+final class SyncState {
+    @Attribute(.unique) var id: String
+    /// The server's change marker from the last sync; sent back as `since`.
+    var marker: Int
+    var lastSyncedAt: Date?
+    var serverURL: String?
+    var deviceId: String?
+
+    init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
+        self.id = SyncState.singleId
+        self.marker = marker
+        self.lastSyncedAt = lastSyncedAt
+        self.serverURL = serverURL
+        self.deviceId = deviceId
+    }
+}
+
+extension SyncState {
+    static let singleId = "sync"
+
+    /// The single row, made on first use.
+    static func current(in context: ModelContext) throws -> SyncState {
+        if let found = try context.fetch(FetchDescriptor<SyncState>()).first { return found }
+        let made = SyncState()
+        context.insert(made)
+        return made
+    }
+}

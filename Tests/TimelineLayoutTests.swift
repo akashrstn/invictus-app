@@ -1,0 +1,172 @@
+import XCTest
+import SwiftData
+@testable import Invictus
+
+/// The pure maths behind Today: where each block sits on the rail, where "now" falls,
+/// which block is current and which is opened with Start, and which deadlines are due.
+@MainActor
+final class TimelineLayoutTests: XCTestCase {
+    private let day = "2027-01-12"
+
+    private func at(_ hour: Int, _ minute: Int = 0) -> Date {
+        DayKey.date(day: day, hour: hour, minute: minute) ?? Date.distantPast
+    }
+
+    private func item(_ id: String, _ from: (Int, Int), _ to: (Int, Int), finished: Bool = false) -> TimelineLayout.Item {
+        TimelineLayout.Item(id: id, start: at(from.0, from.1), end: at(to.0, to.1), finished: finished)
+    }
+
+    /// The fixture day's first three blocks.
+    private var morning: [TimelineLayout.Item] {
+        [
+            item("porridge", (7, 0), (7, 30), finished: true),
+            item("module-a", (8, 0), (9, 30)),
+            item("shift", (10, 0), (15, 0)),
+        ]
+    }
+
+    // MARK: - Slots
+
+    func testBlocksSitAtTrueScaleAndNeverUnder44() {
+        let layout = TimelineLayout(items: morning, dayStart: at(7))
+        XCTAssertEqual(layout.slots.map(\.id), ["porridge", "module-a", "shift"])
+        // 30 minutes is 33 points at 1.1 a minute: raised to 44.
+        XCTAssertEqual(layout.slots[0].y, 0, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[0].height, 44, accuracy: 0.001)
+        // 08:00 is 60 minutes after the start of the rail.
+        XCTAssertEqual(layout.slots[1].y, 66, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[1].height, 99, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[2].y, 198, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[2].height, 330, accuracy: 0.001)
+    }
+
+    func testScaleAndMinimumAreParameters() {
+        let layout = TimelineLayout(items: morning, dayStart: at(7), scale: 2, minHeight: 80)
+        XCTAssertEqual(layout.slots[0].height, 80, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[1].y, 120, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[1].height, 180, accuracy: 0.001)
+    }
+
+    func testARaisedBlockPushesTheNextOneDown() {
+        let items = [item("rice", (15, 15), (15, 45)), item("walk", (15, 45), (16, 0))]
+        let layout = TimelineLayout(items: items, dayStart: at(15))
+        XCTAssertEqual(layout.slots[0].y, 16.5, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[0].height, 44, accuracy: 0.001)
+        // True place 49.5, but the first one now ends at 60.5: the next starts after the spacing.
+        XCTAssertEqual(layout.slots[1].y, 60.5 + TimelineLayout.defaultSpacing, accuracy: 0.001)
+        XCTAssertEqual(layout.slots[1].height, 44, accuracy: 0.001)
+    }
+
+    func testGapsAndTail() {
+        let layout = TimelineLayout(items: morning, dayStart: at(7))
+        XCTAssertEqual(layout.gapHeight(before: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(layout.gapHeight(before: 1), 22, accuracy: 0.001)
+        XCTAssertEqual(layout.gapHeight(before: 2), 33, accuracy: 0.001)
+        // The rail runs to the next whole hour after the last block: 15:00 is already whole.
+        XCTAssertEqual(layout.railEnd, at(15))
+        XCTAssertEqual(layout.tailHeight, 0, accuracy: 0.001)
+        XCTAssertEqual(layout.totalHeight, 528, accuracy: 0.001)
+    }
+
+    // MARK: - Positions on the rail
+
+    func testPositionsInBlocksGapsAndOutside() {
+        let layout = TimelineLayout(items: morning, dayStart: at(7))
+        XCTAssertEqual(layout.position(of: at(8, 30)), TimelineLayout.Mark(segment: .block(1), offset: 33))
+        // 07:45 is halfway through the gap 07:30 to 08:00, which is 22 points high.
+        XCTAssertEqual(layout.position(of: at(7, 45)), TimelineLayout.Mark(segment: .gap(before: 1), offset: 11))
+        XCTAssertEqual(layout.position(of: at(7, 0)), TimelineLayout.Mark(segment: .block(0), offset: 0))
+        XCTAssertNil(layout.position(of: at(6, 59)))
+        XCTAssertNil(layout.position(of: at(16, 0)))
+    }
+
+    func testHourMarksRunTheLengthOfTheRail() {
+        let layout = TimelineLayout(items: morning, dayStart: at(7))
+        let marks = layout.hourMarks()
+        XCTAssertEqual(marks.map(\.label), ["07:00", "08:00", "09:00", "10:00", "11:00", "12:00",
+                                            "13:00", "14:00", "15:00"])
+        XCTAssertEqual(marks[1].mark, TimelineLayout.Mark(segment: .block(1), offset: 0))
+        XCTAssertEqual(marks[2].mark, TimelineLayout.Mark(segment: .block(1), offset: 66))
+    }
+
+    func testRailStartAndEndAreWholeHoursInLondon() {
+        XCTAssertEqual(TimelineLayout.railStart(firstStart: at(7, 20), day: day), at(7))
+        XCTAssertEqual(TimelineLayout.railStart(firstStart: nil, day: day), at(4))
+        XCTAssertEqual(TimelineLayout.railEnd(lastEnd: at(21, 30)), at(22))
+        XCTAssertEqual(TimelineLayout.railEnd(lastEnd: at(22)), at(22))
+        // Summer time: 07:20 in London is 06:20 UTC; the hour is still London's.
+        let summer = DayKey.date(day: "2027-07-12", hour: 7, minute: 20) ?? Date()
+        XCTAssertEqual(TimelineLayout.railStart(firstStart: summer, day: "2027-07-12"),
+                       DayKey.date(day: "2027-07-12", hour: 7, minute: 0))
+        XCTAssertEqual(TimelineLayout.clock(summer), "07:20")
+    }
+
+    // MARK: - Current and first open
+
+    func testCurrentBlockAndTheNextOneToStart() {
+        let items = morning
+        XCTAssertEqual(TimelineLayout.currentIndex(items, now: at(8, 20)), 1)
+        XCTAssertEqual(TimelineLayout.firstOpenIndex(items, now: at(8, 20)), 2)
+    }
+
+    func testBeforeTheDayStartsTheFirstNotDoneBlockIsOpen() {
+        XCTAssertNil(TimelineLayout.currentIndex(morning, now: at(6)))
+        XCTAssertEqual(TimelineLayout.firstOpenIndex(morning, now: at(6)), 1)
+    }
+
+    func testAFinishedBlockIsNeverCurrent() {
+        XCTAssertNil(TimelineLayout.currentIndex(morning, now: at(7, 10)))
+        XCTAssertEqual(TimelineLayout.firstOpenIndex(morning, now: at(7, 10)), 1)
+    }
+
+    func testLateInTheDayTheFirstMissedBlockIsOffered() {
+        XCTAssertNil(TimelineLayout.currentIndex(morning, now: at(23)))
+        XCTAssertEqual(TimelineLayout.firstOpenIndex(morning, now: at(23)), 1)
+    }
+
+    func testAllFinishedOpensNothing() {
+        let done = morning.map { TimelineLayout.Item(id: $0.id, start: $0.start, end: $0.end, finished: true) }
+        XCTAssertNil(TimelineLayout.currentIndex(done, now: at(8, 20)))
+        XCTAssertNil(TimelineLayout.firstOpenIndex(done, now: at(8, 20)))
+    }
+
+    func testMinutesLeftAndUntil() {
+        let block = morning[1]
+        XCTAssertEqual(TimelineLayout.minutesLeft(block, now: at(8, 20)), 70)
+        XCTAssertEqual(TimelineLayout.minutesLeft(block, now: at(9, 29)), 1)
+        XCTAssertEqual(TimelineLayout.clock(block.end), "09:30")
+    }
+
+    func testFirstStepLineFrom45Minutes() {
+        XCTAssertFalse(TimelineLayout.showsStep(minutes: 44))
+        XCTAssertTrue(TimelineLayout.showsStep(minutes: 45))
+        XCTAssertTrue(TimelineLayout.showsStep(minutes: 90))
+    }
+
+    // MARK: - Due, and the foot line
+
+    func testDueListsTheNextThreeDaysOnly() {
+        let deadlines = [
+            Deadline(key: "later", title: "Module B quiz", due: "2027-01-16"),
+            Deadline(key: "in-three", title: "Module C essay", due: "2027-01-15"),
+            Deadline(key: "today", title: "Module A coursework 1", due: "2027-01-12"),
+            Deadline(key: "past", title: "Module D lab", due: "2027-01-11"),
+            Deadline(key: "ticked", title: "Module E reading", due: "2027-01-13", ticked: true),
+        ]
+        let due = TimelineLayout.dueSoon(deadlines, today: day)
+        XCTAssertEqual(due.map(\.key), ["today", "ticked", "in-three"])
+    }
+
+    func testDueLabels() {
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-12", today: day), "Due today")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-13", today: day), "Due tomorrow")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-15", today: day), "Due in 3 days")
+    }
+
+    func testFootLine() {
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 2, stuck: 2), "2 small tasks, 2 things stuck")
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 1, stuck: 0), "1 small task")
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 0, stuck: 1), "1 thing stuck")
+        XCTAssertNil(TimelineLayout.footerLine(smallTasks: 0, stuck: 0))
+    }
+}

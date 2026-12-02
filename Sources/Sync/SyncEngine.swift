@@ -1,0 +1,312 @@
+import Foundation
+import Network
+import Observation
+import SwiftData
+
+/// Keeps the cache in step with the server. `syncNow` sends the queued actions first, then asks
+/// for what changed since the saved marker. It runs when the app comes to the front, when the
+/// network comes back, and every 5 minutes while the app is in front.
+@MainActor
+@Observable
+final class SyncEngine {
+    static let interval: TimeInterval = 300
+
+    /// True after a request got no answer; false again after one that did.
+    private(set) var isOffline = false
+    private(set) var lastSyncedAt: Date?
+    /// True after a 401: the phone has to be paired again.
+    private(set) var needsPairing = false
+    private(set) var isSyncing = false
+
+    let queue: ActionQueue
+
+    /// One line for the screen when the server dropped an action. The screen clears it.
+    var notice: String? {
+        get { queue.notice }
+        set { queue.notice = newValue }
+    }
+
+    private let context: ModelContext
+    /// Kept so the store outlives its context: a context whose container is gone crashes.
+    private let container: ModelContainer
+    private let api: APIClient
+    private let now: () -> Date
+    @ObservationIgnored private var monitor: NWPathMonitor?
+    @ObservationIgnored private var pathWasSatisfied = true
+    @ObservationIgnored private var timerTask: Task<Void, Never>?
+    /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
+    @ObservationIgnored var onSynced: (@MainActor () -> Void)?
+
+    init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { Date() }) {
+        let context = container.mainContext
+        self.context = context
+        self.container = container
+        self.api = api
+        self.now = now
+        self.queue = ActionQueue(context: context, api: api, now: now)
+        self.lastSyncedAt = (try? context.fetch(FetchDescriptor<SyncState>()))?.first?.lastSyncedAt
+    }
+
+    // MARK: - Sync
+
+    /// Flushes the queue, then pulls changes. Never throws: the outcome is in `isOffline`,
+    /// `needsPairing`, `lastSyncedAt` and `notice`.
+    func syncNow(force: Bool = false) async {
+        if isSyncing { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        do {
+            try await queue.flush(force: force)
+            let state = try SyncState.current(in: context)
+            let response = try await api.sync(since: state.marker)
+            try apply(response)
+            isOffline = false
+            needsPairing = false
+            onSynced?()
+        } catch {
+            switch error as? APIError {
+            case .some(.offline): isOffline = true
+            case .some(.unauthorised): needsPairing = true
+            default: break
+            }
+        }
+    }
+
+    /// Queues an action (the cache shows it at once) and tries to send it.
+    func perform(_ draft: ActionDraft) {
+        do {
+            try queue.enqueue(draft)
+        } catch {
+            return
+        }
+        Task { await self.syncNow() }
+    }
+
+    /// Writes a sync answer into the cache and saves the new marker.
+    func apply(_ response: SyncResponse) throws {
+        let full = response.full ?? false
+        let changed = response.changed
+        let gone = response.gone
+
+        // Blocks
+        do {
+            let rows = changed?.blocks ?? []
+            var cached: [String: Block] = [:]
+            for item in try context.fetch(FetchDescriptor<Block>()) { cached[item.id] = item }
+            var incoming = Set<String>()
+            for row in rows {
+                incoming.insert(row.id)
+                if let item = cached[row.id] {
+                    SyncEngine.fill(item, from: row)
+                } else {
+                    let item = Block(id: row.id, day: row.day ?? "", startAt: row.startAt ?? "",
+                                     endAt: row.endAt ?? "", title: row.title ?? "", kind: row.kind ?? "fixed")
+                    SyncEngine.fill(item, from: row)
+                    context.insert(item)
+                    cached[row.id] = item
+                }
+            }
+            let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.blocks ?? []).map { $0.text })
+            for id in remove {
+                if let item = cached[id] { context.delete(item) }
+            }
+        }
+
+        // Small tasks
+        do {
+            let rows = changed?.smallTasks ?? []
+            var cached: [String: SmallTask] = [:]
+            for item in try context.fetch(FetchDescriptor<SmallTask>()) { cached[item.id] = item }
+            var incoming = Set<String>()
+            for row in rows {
+                incoming.insert(row.id)
+                let item: SmallTask
+                if let found = cached[row.id] {
+                    item = found
+                } else {
+                    item = SmallTask(id: row.id, title: row.title ?? "", area: row.area ?? "")
+                    context.insert(item)
+                    cached[row.id] = item
+                }
+                item.title = row.title ?? item.title
+                item.area = row.area ?? item.area
+                item.module = row.module
+                item.createdDay = row.createdDay ?? item.createdDay
+                item.state = row.state ?? item.state
+                item.carriedDays = row.carriedDays ?? item.carriedDays
+                item.source = row.source
+                item.changedAt = row.changedAt
+            }
+            // A task made on the phone and still queued is not on the server yet: it stays.
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetSmallTask, createdOnly: true)
+            let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.smallTasks ?? []).map { $0.text })
+            for id in remove.subtracting(mine) {
+                if let item = cached[id] { context.delete(item) }
+            }
+        }
+
+        // Inbox picks
+        do {
+            let rows = changed?.inboxPicks ?? []
+            var cached: [String: Pick] = [:]
+            for item in try context.fetch(FetchDescriptor<Pick>()) { cached[item.id] = item }
+            var incoming = Set<String>()
+            for row in rows {
+                incoming.insert(row.id)
+                let item: Pick
+                if let found = cached[row.id] {
+                    item = found
+                } else {
+                    item = Pick(id: row.id)
+                    context.insert(item)
+                    cached[row.id] = item
+                }
+                item.day = row.day
+                item.title = row.title
+                item.area = row.area
+                item.state = row.state
+                item.changedAt = row.changedAt
+            }
+            let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.inboxPicks ?? []).map { $0.text })
+            for id in remove {
+                if let item = cached[id] { context.delete(item) }
+            }
+        }
+
+        // Settings
+        do {
+            let rows = changed?.settings ?? []
+            var cached: [String: Setting] = [:]
+            for item in try context.fetch(FetchDescriptor<Setting>()) { cached[item.key] = item }
+            var incoming = Set<String>()
+            for row in rows {
+                incoming.insert(row.key)
+                let value = row.value?.text ?? ""
+                if let item = cached[row.key] {
+                    item.value = value
+                    item.changedAt = row.changedAt
+                } else {
+                    let item = Setting(key: row.key, value: value, changedAt: row.changedAt)
+                    context.insert(item)
+                    cached[row.key] = item
+                }
+            }
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetSetting, createdOnly: false)
+            let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.settings ?? []).map { $0.text })
+            for key in remove.subtracting(mine) {
+                if let item = cached[key] { context.delete(item) }
+            }
+        }
+
+        // Deadlines: the optional feed holds the whole list when it is there.
+        do {
+            var cached: [String: Deadline] = [:]
+            for item in try context.fetch(FetchDescriptor<Deadline>()) { cached[item.key] = item }
+            if let rows = response.deadlines {
+                var incoming = Set<String>()
+                for row in rows {
+                    incoming.insert(row.key)
+                    if let item = cached[row.key] {
+                        item.title = row.title
+                        item.due = row.due
+                        item.ticked = row.ticked
+                    } else {
+                        let item = Deadline(key: row.key, title: row.title, due: row.due, ticked: row.ticked)
+                        context.insert(item)
+                        cached[row.key] = item
+                    }
+                }
+                for key in Set(cached.keys).subtracting(incoming) {
+                    if let item = cached[key] {
+                        context.delete(item)
+                        cached[key] = nil
+                    }
+                }
+            } else {
+                // No feed (the real server today): ticks still move the deadlines already cached.
+                for tick in changed?.deadlineTicks ?? [] {
+                    cached[tick.deadlineKey]?.ticked = tick.isTicked
+                }
+                for key in (gone?.deadlineTicks ?? []).map({ $0.text }) {
+                    cached[key]?.ticked = false
+                }
+            }
+        }
+
+        let moment = now()
+        let state = try SyncState.current(in: context)
+        state.marker = response.marker
+        state.lastSyncedAt = moment
+        state.serverURL = api.baseURL.absoluteString
+        // Fresh server rows went in above; what is still queued goes back on top of them.
+        try queue.reapplyOptimistic()
+        try context.save()
+        lastSyncedAt = moment
+    }
+
+    private static func fill(_ item: Block, from row: BlockRow) {
+        item.planId = row.planId ?? item.planId
+        item.day = row.day ?? item.day
+        item.startAt = row.startAt ?? item.startAt
+        item.endAt = row.endAt ?? item.endAt
+        item.title = row.title ?? item.title
+        item.kind = row.kind ?? item.kind
+        item.chunkId = row.chunkId
+        item.linkType = row.linkType ?? "none"
+        item.link = row.link
+        item.state = row.state ?? item.state
+        item.firstStep = row.firstStep
+        item.changedAt = row.changedAt
+    }
+
+    // MARK: - Triggers
+
+    /// Call when scenePhase becomes active: syncs now and every 5 minutes while in front.
+    func sceneBecameActive() {
+        timerTask?.cancel()
+        timerTask = Task { [weak self] in
+            await self?.syncNow(force: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(SyncEngine.interval * 1_000_000_000))
+                if Task.isCancelled { return }
+                await self?.syncNow()
+            }
+        }
+    }
+
+    /// Call when scenePhase leaves active: stops the 5 minute timer.
+    func sceneBecameInactive() {
+        timerTask?.cancel()
+        timerTask = nil
+    }
+
+    /// Watches the network; when it comes back, the queue is flushed and a sync runs.
+    func startNetworkMonitor() {
+        guard monitor == nil else { return }
+        let watcher = NWPathMonitor()
+        watcher.pathUpdateHandler = { [weak self] path in
+            let satisfied = (path.status == .satisfied)
+            Task { @MainActor in
+                self?.networkChanged(satisfied: satisfied)
+            }
+        }
+        watcher.start(queue: DispatchQueue(label: "sync.network-monitor"))
+        monitor = watcher
+    }
+
+    func stopNetworkMonitor() {
+        monitor?.cancel()
+        monitor = nil
+    }
+
+    /// The network came or went. Coming back flushes the queue at once, backoff or not.
+    func networkChanged(satisfied: Bool) {
+        let returned = satisfied && !pathWasSatisfied
+        pathWasSatisfied = satisfied
+        if !satisfied {
+            isOffline = true
+        } else if returned {
+            Task { await self.syncNow(force: true) }
+        }
+    }
+}
