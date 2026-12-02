@@ -32,6 +32,8 @@ final class SyncEngine {
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var pathWasSatisfied = true
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
+    @ObservationIgnored var onSynced: (@MainActor () -> Void)?
 
     init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { Date() }) {
         let context = container.mainContext
@@ -57,6 +59,7 @@ final class SyncEngine {
             try apply(response)
             isOffline = false
             needsPairing = false
+            onSynced?()
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true

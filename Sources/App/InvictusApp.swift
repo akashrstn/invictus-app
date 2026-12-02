@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct InvictusApp: App {
@@ -13,7 +14,14 @@ struct InvictusApp: App {
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)
-        _model = State(initialValue: AppModel(container: container, options: options, tokens: tokens))
+        let model = AppModel(container: container, options: options, tokens: tokens)
+        _model = State(initialValue: model)
+
+        // The "Start timer" button on a block's notification; set before launch finishes so a
+        // tap that opened the app is not missed.
+        let responder = NotificationResponder.shared
+        responder.onStartTimer = { [weak model] blockId in model?.startTimer(blockId: blockId) }
+        UNUserNotificationCenter.current().delegate = responder
     }
 
     var body: some Scene {

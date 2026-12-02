@@ -1,0 +1,187 @@
+import XCTest
+import UserNotifications
+import SwiftData
+@testable import Invictus
+
+// Local notifications: the plan is a pure function of the cached blocks and the time.
+// 2027-01-12 08:00 UTC is 08:00 in London (GMT in January).
+
+private final class FakeCenter: NotificationCenterClient {
+    var calls: [String] = []
+    var requests: [UNNotificationRequest] = []
+    var categories: Set<UNNotificationCategory> = []
+    var authorizationOptions: [UNAuthorizationOptions] = []
+
+    func removeAllPending() { calls.append("removeAll") }
+    func add(_ request: UNNotificationRequest) {
+        calls.append("add")
+        requests.append(request)
+    }
+    func setCategories(_ categories: Set<UNNotificationCategory>) {
+        calls.append("categories")
+        self.categories = categories
+    }
+    func requestAuthorization(options: UNAuthorizationOptions) {
+        calls.append("authorize")
+        authorizationOptions.append(options)
+    }
+}
+
+@MainActor
+final class NotificationPlanTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_799_740_800)
+    private let calendar = DayKey.calendar
+
+    /// A planned block starting `minutes` after `now`, 30 minutes long.
+    private func block(_ index: Int, startsIn minutes: Int, firstStep: String? = nil,
+                       state: String = Block.statePlanned) -> Block {
+        let start = now.addingTimeInterval(TimeInterval(minutes * 60))
+        return Block(id: "b\(index)", day: "2027-01-12", startAt: ISOTime.string(from: start),
+                     endAt: ISOTime.string(from: start.addingTimeInterval(1800)),
+                     title: "Block \(index)", kind: "study", state: state, firstStep: firstStep)
+    }
+
+    private func blockNotifications(_ plan: [PlannedNotification]) -> [PlannedNotification] {
+        plan.filter { $0.category == NotificationPlan.blockCategory }
+    }
+
+    private func dailies(_ plan: [PlannedNotification]) -> [PlannedNotification] {
+        plan.filter {
+            if case .daily = $0.when { return true }
+            return false
+        }
+    }
+
+    func testNoBlocksGivesTheTwoDailyOnes() {
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar)
+        XCTAssertEqual(plan.count, 2)
+        let morning = plan.first { $0.id == NotificationPlan.morningId }
+        let evening = plan.first { $0.id == NotificationPlan.eveningId }
+        XCTAssertEqual(morning?.when, .daily(hour: 6, minute: 0))
+        XCTAssertEqual(morning?.title, "Good morning")
+        XCTAssertEqual(morning?.body, "Your day is ready.")
+        XCTAssertEqual(evening?.when, .daily(hour: 22, minute: 0))
+        XCTAssertEqual(evening?.body, "Time to plan tomorrow.")
+        XCTAssertNil(morning?.blockId)
+    }
+
+    func testTenBlocksGiveTwelveWithFireDatesAndBodies() {
+        // Starts at 08:10, 08:40, 09:10 ... ; even ones carry a first step.
+        let blocks = (0..<10).map { i in
+            block(i, startsIn: 10 + i * 30, firstStep: i % 2 == 0 ? "Open the notes for \(i)" : nil)
+        }
+        let plan = NotificationPlan.make(blocks: blocks.reversed(), now: now, calendar: calendar)
+        XCTAssertEqual(plan.count, 12)
+        XCTAssertEqual(dailies(plan).count, 2)
+
+        let forBlocks = blockNotifications(plan)
+        XCTAssertEqual(forBlocks.count, 10)
+        XCTAssertEqual(forBlocks.compactMap { $0.blockId }, (0..<10).map { "b\($0)" }, "nearest first")
+        for (i, item) in forBlocks.enumerated() {
+            let fire = now.addingTimeInterval(TimeInterval((10 + i * 30 - 5) * 60))
+            XCTAssertEqual(item.when, .at(fire), "block \(i) fires 5 minutes before it starts")
+            XCTAssertEqual(item.title, "Block \(i)")
+            if i % 2 == 0 {
+                XCTAssertEqual(item.body, "Open the notes for \(i)")
+            }
+        }
+        XCTAssertEqual(forBlocks[1].body, "Starts at 08:40")
+        XCTAssertEqual(forBlocks[3].body, "Starts at 09:40")
+    }
+
+    func testEightyBlocksAreCappedAtSixtyFourNearestFirst() {
+        let blocks = (0..<80).map { block($0, startsIn: 10 + $0 * 15) }
+        let plan = NotificationPlan.make(blocks: blocks.shuffled(), now: now, calendar: calendar)
+        XCTAssertEqual(plan.count, 64)
+        XCTAssertEqual(NotificationPlan.limit, 64)
+        XCTAssertEqual(dailies(plan).count, 2, "the daily ones are always kept")
+        let ids = blockNotifications(plan).compactMap { $0.blockId }
+        XCTAssertEqual(ids, (0..<62).map { "b\($0)" })
+    }
+
+    func testDonePastAndSoonBlocksAreSkipped() {
+        let blocks = [
+            block(0, startsIn: 30),
+            block(1, startsIn: 30, state: Block.stateDone),
+            block(2, startsIn: 30, state: Block.stateNotNeeded),
+            block(3, startsIn: -60),
+            block(4, startsIn: 3),
+            block(5, startsIn: 5),
+            Block(id: "b6", day: "2027-01-12", startAt: "soon", endAt: "", title: "Unreadable", kind: "free"),
+        ]
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar)
+        XCTAssertEqual(blockNotifications(plan).map { $0.blockId }, ["b0"])
+        XCTAssertEqual(plan.count, 3)
+    }
+
+    func testRequestsCarryTheCategoryAndBlockId() throws {
+        let plan = NotificationPlan.make(blocks: [block(0, startsIn: 30, firstStep: "Open the notes")],
+                                         now: now, calendar: calendar)
+        let item = try XCTUnwrap(blockNotifications(plan).first)
+        let request = NotificationScheduler.request(for: item, now: now)
+        XCTAssertEqual(request.identifier, item.id)
+        XCTAssertEqual(request.content.title, "Block 0")
+        XCTAssertEqual(request.content.body, "Open the notes")
+        XCTAssertEqual(request.content.categoryIdentifier, "BLOCK")
+        XCTAssertEqual(request.content.userInfo["block_id"] as? String, "b0")
+        let trigger = try XCTUnwrap(request.trigger as? UNTimeIntervalNotificationTrigger)
+        XCTAssertEqual(trigger.timeInterval, 25 * 60, accuracy: 0.5)
+        XCTAssertFalse(trigger.repeats)
+
+        let morning = try XCTUnwrap(plan.first { $0.id == NotificationPlan.morningId })
+        let daily = try XCTUnwrap(NotificationScheduler.request(for: morning, now: now).trigger as? UNCalendarNotificationTrigger)
+        XCTAssertTrue(daily.repeats)
+        XCTAssertEqual(daily.dateComponents.hour, 6)
+        XCTAssertEqual(daily.dateComponents.minute, 0)
+    }
+
+    func testSchedulerRemovesThenAddsAndAsksOnce() {
+        let center = FakeCenter()
+        let scheduler = NotificationScheduler(center: center, calendar: calendar)
+        let blocks = (0..<3).map { block($0, startsIn: 10 + $0 * 30) }
+
+        scheduler.schedule(blocks: blocks, now: now)
+        XCTAssertEqual(center.calls.filter { $0 == "authorize" }.count, 1)
+        let removeAt = center.calls.firstIndex(of: "removeAll")
+        let firstAdd = center.calls.firstIndex(of: "add")
+        XCTAssertNotNil(removeAt)
+        XCTAssertNotNil(firstAdd)
+        XCTAssertLessThan(removeAt ?? 99, firstAdd ?? -1, "removes everything before adding")
+        XCTAssertEqual(center.requests.count, 5)
+        let actions = center.categories.first { $0.identifier == "BLOCK" }?.actions.map { $0.identifier }
+        XCTAssertEqual(actions, ["START_TIMER"])
+        XCTAssertEqual(center.categories.first?.actions.first?.title, "Start timer")
+
+        scheduler.schedule(blocks: [], now: now)
+        XCTAssertEqual(center.calls.filter { $0 == "authorize" }.count, 1, "asks only once")
+        XCTAssertEqual(center.calls.filter { $0 == "removeAll" }.count, 2)
+        XCTAssertEqual(center.requests.count, 7)
+    }
+
+    func testStartTimerResponseNamesTheBlock() {
+        XCTAssertEqual(NotificationResponder.startTimerBlockId(actionIdentifier: "START_TIMER",
+                                                               userInfo: ["block_id": "b4"]), "b4")
+        XCTAssertNil(NotificationResponder.startTimerBlockId(actionIdentifier: UNNotificationDefaultActionIdentifier,
+                                                             userInfo: ["block_id": "b4"]))
+        XCTAssertNil(NotificationResponder.startTimerBlockId(actionIdentifier: "START_TIMER", userInfo: [:]))
+    }
+
+    func testEngineCallsOnSyncedAfterASuccessfulSync() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api)
+        var calls = 0
+        engine.onSynced = { calls += 1 }
+        await engine.syncNow(force: true)
+        XCTAssertEqual(calls, 1)
+
+        let refused = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { "not-a-token" })
+        let other = SyncEngine(container: try makeContainer(inMemory: true), api: refused)
+        var otherCalls = 0
+        other.onSynced = { otherCalls += 1 }
+        await other.syncNow(force: true)
+        XCTAssertTrue(other.needsPairing)
+        XCTAssertEqual(otherCalls, 0, "a failed sync does not reschedule")
+    }
+}
