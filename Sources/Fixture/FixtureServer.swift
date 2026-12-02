@@ -490,8 +490,8 @@ final class FixtureServer: @unchecked Sendable {
         _ = addPlan(day: today, keepStates: [:])
 
         put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000101", "title": "Return the library book",
-             "area": "Education", "created_day": DayKey.key(today, addingDays: -2), "state": "open",
-             "carried_days": 2, "source": "app"], in: "small_tasks")
+             "area": "Education", "created_day": DayKey.key(today, addingDays: -5), "state": "open",
+             "carried_days": 5, "source": "app"], in: "small_tasks")
         put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000102", "title": "Restring the old guitar",
              "area": "Interests", "created_day": today, "state": "open",
              "carried_days": 0, "source": "app"], in: "small_tasks")

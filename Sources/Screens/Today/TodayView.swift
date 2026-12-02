@@ -46,8 +46,10 @@ struct TodayView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showingSmallTasks) {
-            SmallTasksSheet(tasks: openSmallTasks)
-                .presentationDetents([.medium, .large])
+            SmallTasksView()
+                .environment(model)
+                .modelContainer(model.container)
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
     }

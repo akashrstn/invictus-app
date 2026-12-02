@@ -77,6 +77,16 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "today-morning"))
     }
 
+    /// Small tasks from the fixture: the library book carried 5 days (flagged) and the guitar,
+    /// with a title typed and Education picked, so Add is live.
+    func testSmallTasks() async throws {
+        let model = try await filledModel()
+        let view = SmallTasksView(now: Date(), title: "Buy stamps", area: "Education")
+            .environment(model)
+            .modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "small-tasks"))
+    }
+
     func testGym() async throws {
         let model = try await filledModel()
         let view = TabShell(selection: .gym).environment(model).modelContainer(model.container)
