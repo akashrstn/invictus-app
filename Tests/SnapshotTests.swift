@@ -68,6 +68,15 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "today"))
     }
 
+    /// Today on the fixture day at 08:20 London time: Module A is current, the shift opened with Start.
+    func testTodayMorning() async throws {
+        let model = try await filledModel()
+        let day = DayKey.key(for: Date())
+        let morning = try XCTUnwrap(DayKey.date(day: day, hour: 8, minute: 20))
+        let view = TodayView(now: morning).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "today-morning"))
+    }
+
     func testGym() async throws {
         let model = try await filledModel()
         let view = TabShell(selection: .gym).environment(model).modelContainer(model.container)
