@@ -1,0 +1,20 @@
+{
+  "tasks": [
+    {
+      "id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000101",
+      "title": "Return the library book",
+      "area": "Education",
+      "state": "open",
+      "created_day": "2027-01-10",
+      "carried_days": 2
+    },
+    {
+      "id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000102",
+      "title": "Restring the old guitar",
+      "area": "Interests",
+      "state": "open",
+      "created_day": "2027-01-12",
+      "carried_days": 0
+    }
+  ]
+}

@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "day starts at 04:00 with a plan",
+      "row": 1,
+      "inputs": {
+        "time": "04:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "midday with a plan",
+      "row": 1,
+      "inputs": {
+        "time": "12:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "last minute of the day",
+      "row": 1,
+      "inputs": {
+        "time": "21:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "daytime ignores skip and running timer",
+      "row": 1,
+      "inputs": {
+        "time": "15:00",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": true,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal"
+    },
+    {
+      "name": "night starts at 22:00",
+      "row": 2,
+      "inputs": {
+        "time": "22:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "last minute of the night",
+      "row": 2,
+      "inputs": {
+        "time": "03:59",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "Sunday night with week already done",
+      "row": 2,
+      "inputs": {
+        "time": "23:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": true,
+        "plan_for_today": true
+      },
+      "expect": "night_locked"
+    },
+    {
+      "name": "Sunday night, week not done",
+      "row": 3,
+      "inputs": {
+        "time": "23:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "week_then_night"
+    },
+    {
+      "name": "Sunday at 22:00, week not done",
+      "row": 3,
+      "inputs": {
+        "time": "22:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "week_then_night"
+    },
+    {
+      "name": "night with tomorrow planned",
+      "row": 4,
+      "inputs": {
+        "time": "22:30",
+        "plan_for_target_day": true,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal_tomorrow_shown"
+    },
+    {
+      "name": "tomorrow planned wins over skip, timer and week",
+      "row": 4,
+      "inputs": {
+        "time": "02:00",
+        "plan_for_target_day": true,
+        "skip_logged": true,
+        "timer_or_gym_running": true,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal_tomorrow_shown"
+    },
+    {
+      "name": "night with skip logged",
+      "row": 5,
+      "inputs": {
+        "time": "23:30",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal_morning_planning"
+    },
+    {
+      "name": "skip logged on a Sunday night",
+      "row": 5,
+      "inputs": {
+        "time": "03:00",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": false,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "normal_morning_planning"
+    },
+    {
+      "name": "timer running at night",
+      "row": 6,
+      "inputs": {
+        "time": "22:15",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": true,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "running_only"
+    },
+    {
+      "name": "gym running on a Sunday night",
+      "row": 6,
+      "inputs": {
+        "time": "01:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": true,
+        "sunday": true,
+        "week_done": false,
+        "plan_for_today": true
+      },
+      "expect": "running_only"
+    },
+    {
+      "name": "04:00 with no plan for today",
+      "row": 7,
+      "inputs": {
+        "time": "04:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false
+      },
+      "expect": "morning_planning"
+    },
+    {
+      "name": "morning with no plan for today",
+      "row": 7,
+      "inputs": {
+        "time": "09:00",
+        "plan_for_target_day": false,
+        "skip_logged": false,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false
+      },
+      "expect": "morning_planning"
+    },
+    {
+      "name": "evening with no plan for today",
+      "row": 7,
+      "inputs": {
+        "time": "21:59",
+        "plan_for_target_day": false,
+        "skip_logged": true,
+        "timer_or_gym_running": false,
+        "sunday": false,
+        "week_done": false,
+        "plan_for_today": false
+      },
+      "expect": "morning_planning"
+    }
+  ]
+}
