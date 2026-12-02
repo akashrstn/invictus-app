@@ -115,6 +115,9 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Invictus.xcarchive/Products/Applications/Invictus.app Payload/
+          # The widget extension (home screen widget and the focus timer's Live Activity) is embedded.
+          ls -l Payload/Invictus.app/PlugIns
+          test -d Payload/Invictus.app/PlugIns/InvictusWidget.appex || { echo "InvictusWidget.appex missing"; exit 1; }
           zip -qry Invictus.ipa Payload
           plutil -p Payload/Invictus.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion"
           test "$(plutil -extract CFBundleIdentifier raw Payload/Invictus.app/Info.plist)" = "$BUNDLE_ID"

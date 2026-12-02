@@ -142,6 +142,10 @@ final class AppModel {
             notifications.schedule(blocks: blocks, now: Date())
             focus.rescheduleEnd()
         }
+        // The home screen widget's current and next block (not when hosting unit tests).
+        if !options.isUnitTestHost {
+            WidgetSync.write(blocks: blocks, now: Date())
+        }
     }
 
     // MARK: - Engine
