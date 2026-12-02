@@ -8,6 +8,7 @@ struct InvictusApp: App {
 
     init() {
         let options = LaunchOptions.current
+        CrashReporting.start(options: options)
         if options.resetState {
             AppStore.wipe()
             Keychain.delete()

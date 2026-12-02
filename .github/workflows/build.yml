@@ -84,11 +84,15 @@ jobs:
           if-no-files-found: ignore
 
       - name: Archive (unsigned)
+        # The DSN reaches only this step, from a secret, and is never printed. Empty: no Sentry.
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
           xcodebuild archive -project Invictus.xcodeproj -scheme Invictus -configuration Release \
             -destination "generic/platform=iOS" -archivePath build/Invictus.xcarchive \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SENTRY_DSN="${SENTRY_DSN}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
 
       - name: Package ipa

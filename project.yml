@@ -4,6 +4,11 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+packages:
+  # Crash traces only (task 11): the one third-party package.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: "8.40.0"
 settings:
   base:
     # Swift 5 language mode: the code is only compiled on the Mac runners, so strict Swift 6
@@ -13,15 +18,22 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     GENERATE_INFOPLIST_FILE: YES
     TARGETED_DEVICE_FAMILY: "1"
+    # Filled only by CI's archive step from a secret; empty means Sentry never starts.
+    SENTRY_DSN: ""
 targets:
   Invictus:
     type: application
     platform: iOS
     sources: [Sources]
+    dependencies:
+      - package: Sentry
+        product: Sentry
     settings:
       base:
         # Fixed on purpose: a free Apple ID allows 10 new App IDs a week.
         PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus
+        # Only the custom keys (SentryDSN); the generated Info.plist adds the rest and merges this.
+        INFOPLIST_FILE: Config/Invictus-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Invictus
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -42,6 +54,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Invictus
+      - package: Sentry
+        product: Sentry
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.tests
