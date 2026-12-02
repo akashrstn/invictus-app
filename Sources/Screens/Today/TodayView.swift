@@ -1,31 +1,92 @@
 import SwiftUI
 import SwiftData
 
-/// Today. For now the header (the date and the gear), the search stub that pulls down from the
-/// top, and one quiet line; the day itself fills in next (N3 task 6).
+/// Today: one layout for the morning and the rest of the day. The date (with the gear), a
+/// banner on a special date, the timeline (a thin rail at true scale with a now marker, the
+/// day's blocks beside it), "Due" for the next 3 days, and a quiet line that opens Small tasks.
+/// With no blocks for today it shows the planning sheet stub instead of the timeline.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var blocks: [Block]
+    @Query private var deadlines: [Deadline]
+    @Query private var smallTasks: [SmallTask]
+    @Query private var settings: [Setting]
 
     @State private var showingSettings = false
     @State private var showingSearch = false
+    @State private var showingSmallTasks = false
+    /// Blocks tapped open or shut, against what is open by default.
+    @State private var toggled: Set<String> = []
+
+    /// A fixed moment for snapshots; nil follows the clock.
+    private let fixedNow: Date?
+
+    init(now: Date? = nil) {
+        self.fixedNow = now
+    }
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
     var body: some View {
-        let now = Date()
+        Group {
+            if let fixedNow {
+                page(now: fixedNow)
+            } else {
+                TimelineView(.everyMinute) { context in
+                    page(now: context.date)
+                }
+            }
+        }
+        .background(palette.paper.ignoresSafeArea())
+        .sheet(isPresented: $showingSettings) {
+            SettingsScreen()
+                .environment(model)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showingSmallTasks) {
+            SmallTasksSheet(tasks: openSmallTasks)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func page(now: Date) -> some View {
         let dayKey = DayKey.key(for: now)
-        ScreenScroll {
-            VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+        let today = todayBlocks(dayKey: dayKey)
+        let due = TimelineLayout.dueSoon(deadlines, today: dayKey)
+        let footer = TimelineLayout.footerLine(smallTasks: openSmallTasks.count, stuck: 0)
+        return ScreenScroll {
+            VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
                     SearchStub()
                 }
                 header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
-                Text(summary(dayKey: dayKey))
-                    .font(.system(size: Tokens.Text.md))
-                    .foregroundStyle(palette.muted)
-                    .accessibilityIdentifier("today.summary")
+                if let banner = bannerText(dayKey: dayKey) {
+                    BannerCard(text: banner)
+                }
+                if today.isEmpty {
+                    PlanningStub()
+                } else {
+                    timeline(today, dayKey: dayKey, now: now)
+                }
+                if !due.isEmpty {
+                    DueSection(deadlines: due, today: dayKey) { deadline in
+                        model.engine?.perform(deadline.ticked ? .untickDeadline(deadline.key) : .tickDeadline(deadline.key))
+                    }
+                }
+                if let footer {
+                    Button { showingSmallTasks = true } label: {
+                        Text(footer)
+                            .font(.system(size: Tokens.Text.sm))
+                            .foregroundStyle(palette.muted)
+                            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.footer")
+                }
             }
             .padding(Tokens.Space.s4)
             .padding(.top, Tokens.Space.s3)
@@ -36,13 +97,9 @@ struct TodayView: View {
             showingSearch = true
             await model.refresh()
         }
-        .background(palette.paper.ignoresSafeArea())
-        .sheet(isPresented: $showingSettings) {
-            SettingsScreen()
-                .environment(model)
-                .presentationDragIndicator(.visible)
-        }
     }
+
+    // MARK: - Pieces
 
     private func header(dayKey: String, warning: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
@@ -57,11 +114,74 @@ struct TodayView: View {
         }
     }
 
-    private func summary(dayKey: String) -> String {
-        let today = blocks.filter { $0.day == dayKey }
-        if today.isEmpty { return "No plan for today yet" }
-        let done = today.filter { $0.isFinished }.count
-        return "\(today.count) blocks today, \(done) done"
+    private func timeline(_ today: [Block], dayKey: String, now: Date) -> some View {
+        let items = today.compactMap { block -> TimelineLayout.Item? in
+            guard let start = block.start, let end = block.end else { return nil }
+            return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
+        }
+        let layout = TimelineLayout(items: items,
+                                    dayStart: TimelineLayout.railStart(firstStart: items.first?.start, day: dayKey))
+        let current = TimelineLayout.currentIndex(items, now: now)
+        let firstOpen = TimelineLayout.firstOpenIndex(items, now: now)
+        let byId = Dictionary(today.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return TimelineColumn(
+            layout: layout,
+            now: now,
+            block: { index in
+                let item = items[index]
+                let role: BlockCard.Role = index == current ? .current : (index == firstOpen ? .firstOpen : .plain)
+                let open = (role != .plain) != toggled.contains(item.id)
+                if let block = byId[item.id] {
+                    BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
+                              now: now, startIsPrimary: current == nil, actions: blockActions(dayKey: dayKey),
+                              onToggle: { toggle(item.id) })
+                }
+            }
+        )
+    }
+
+    private func blockActions(dayKey: String) -> BlockCardActions {
+        let engine = model.engine
+        return BlockCardActions(
+            start: { id in engine?.perform(.startBlock(id)) },
+            done: { id in engine?.perform(.tickBlock(id)) },
+            undo: { id in engine?.perform(.untickBlock(id)) },
+            notNeeded: { id in engine?.perform(.notNeededBlock(id)) },
+            replan: { engine?.perform(.replanFromNow(day: dayKey)) },
+            // The focus timer arrives later; opening it starts the block.
+            openTimer: { id in engine?.perform(.startBlock(id)) }
+        )
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
+            if toggled.contains(id) {
+                toggled.remove(id)
+            } else {
+                toggled.insert(id)
+            }
+        }
+    }
+
+    // MARK: - Data
+
+    private func todayBlocks(dayKey: String) -> [Block] {
+        blocks.filter { $0.day == dayKey }.sorted { lhs, rhs in
+            let left = lhs.start ?? Date.distantFuture
+            let right = rhs.start ?? Date.distantFuture
+            return left == right ? lhs.id < rhs.id : left < right
+        }
+    }
+
+    private var openSmallTasks: [SmallTask] {
+        smallTasks.filter { $0.state == SmallTask.stateOpen }.sorted { $0.title < $1.title }
+    }
+
+    /// A special date's line: the setting "banner.<day key>", when there is one.
+    private func bannerText(dayKey: String) -> String? {
+        let key = "banner." + dayKey
+        guard let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty else { return nil }
+        return value
     }
 
     /// "Wednesday 2 December" for a day key.
