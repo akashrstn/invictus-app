@@ -70,7 +70,8 @@ jobs:
             -resultBundlePath build/Tests.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/test.log \
             | grep -E "error:|warning: .*(never|unused)|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|\*\* BUILD" \
-            | tail -n 400
+            | tail -n 400 \
+            || { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|signing" build/test.log | tail -n 250; exit 1; }
 
       - name: Test log and snapshots
         if: always()
