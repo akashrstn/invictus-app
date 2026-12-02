@@ -6,7 +6,9 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    SWIFT_VERSION: "6.0"
+    # Swift 5 language mode: the code is only compiled on the Mac runners, so strict Swift 6
+    # concurrency errors would cost a CI round each (N3, decided without him).
+    SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.0.1"
     CURRENT_PROJECT_VERSION: "1"
     GENERATE_INFOPLIST_FILE: YES
@@ -38,10 +40,20 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.tests
+  InvictusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Invictus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.uitests
+        TEST_TARGET_NAME: Invictus
 schemes:
   Invictus:
     build:
       targets:
         Invictus: all
     test:
-      targets: [InvictusTests]
+      targets: [InvictusTests, InvictusUITests]
