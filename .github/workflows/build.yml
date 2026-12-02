@@ -102,7 +102,8 @@ jobs:
             if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
               echo "UI test runner failed to start; trying once more"; continue
             fi
-            echo "---- result summary ----"; summary build/UI-$try.xcresult; context build/uitest.log; exit 1
+            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            context build/uitest.log; exit 1
           done
 
       - name: Test log and snapshots
