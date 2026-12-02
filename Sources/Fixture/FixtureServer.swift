@@ -32,6 +32,7 @@ final class FixtureServer: @unchecked Sendable {
     private var issued = 0
     private var pairTriesLeft = 5
     private var offline = false
+    private var offlineAfterSync = false
     private var failActions = false
     private var requests = 0
     private var actionRequests = 0
@@ -104,6 +105,8 @@ final class FixtureServer: @unchecked Sendable {
     /// Every request fails with "not connected to the internet" until `goOnline`.
     func goOffline() { locked { offline = true } }
     func goOnline() { locked { offline = false } }
+    /// Answers the next sync, then goes offline (`-fixtureOffline`: the UI tests' offline day).
+    func goOfflineAfterFirstSync() { locked { offlineAfterSync = true } }
 
     /// While true, every action gets the result `error` (the server could not take it just now).
     func setFailActions(_ fail: Bool) { locked { failActions = fail } }
@@ -193,7 +196,12 @@ final class FixtureServer: @unchecked Sendable {
             syncRequests += 1
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let since = Int(query.first { $0.name == "since" }?.value ?? "") ?? 0
-            return answer(200, syncLocked(since: since))
+            let reply = answer(200, syncLocked(since: since))
+            if offlineAfterSync {
+                offlineAfterSync = false
+                offline = true
+            }
+            return reply
         case ("POST", "/app/v1/actions"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             actionRequests += 1

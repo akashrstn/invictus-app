@@ -63,16 +63,16 @@ final class TodayUITests: XCTestCase {
 
         let rows = TodayUITests.blockRows(in: app)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
-        // Porridge is done, so it is never open by default.
+        // Porridge is done, so it is never open by default; opened, it offers the way back.
         let porridge = rows.matching(NSPredicate(format: "label == 'Porridge'")).firstMatch
         XCTAssertTrue(porridge.exists)
         let id = porridge.identifier
-        XCTAssertFalse(app.buttons[id + ".start"].exists)
+        XCTAssertFalse(app.buttons[id + ".undo"].exists)
         porridge.tap()
-        XCTAssertTrue(app.buttons[id + ".start"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[id + ".undo"].waitForExistence(timeout: 5))
         porridge.tap()
         let closed = NSPredicate(format: "exists == false")
-        expectation(for: closed, evaluatedWith: app.buttons[id + ".start"])
+        expectation(for: closed, evaluatedWith: app.buttons[id + ".undo"])
         waitForExpectations(timeout: 5)
     }
 }

@@ -37,7 +37,7 @@ struct BlockCardActions {
 /// One block on the timeline: an area-coloured rounded rectangle, at least as tall as its slot.
 /// Collapsed it shows one title line (and the first step when 45 minutes or longer); tapping
 /// the title opens it in place. The current block shows the time left and Open timer;
-/// any other opened block shows Start and Replan.
+/// any other opened block shows Start; both also offer Done, Not needed and Replan from now.
 struct BlockCard: View {
     enum Role {
         case plain, firstOpen, current
@@ -58,6 +58,7 @@ struct BlockCard: View {
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var ink: Color { block.area.ink(palette) }
     private var isDone: Bool { block.state == Block.stateDone }
+    private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -151,26 +152,41 @@ struct BlockCard: View {
         }
     }
 
+    /// Current: Open timer and Done, then Not needed and Replan from now. Another open block:
+    /// Start and Done, then Not needed and Replan from now. A finished block: the way back.
     @ViewBuilder
     private var buttons: some View {
-        if role == .current {
-            HStack(spacing: Tokens.Space.s2) {
-                Button("Open timer") { actions.openTimer(block.id) }
-                    .buttonStyle(PillButtonStyle(primary: true))
-                    .accessibilityIdentifier("block.\(block.id).timer")
-                Button("Done") { actions.done(block.id) }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("block.\(block.id).done")
-            }
+        if block.isFinished {
+            Button(undoTitle) { actions.undo(block.id) }
+                .buttonStyle(PillButtonStyle(primary: false))
+                .accessibilityIdentifier("block.\(block.id).undo")
         } else {
-            HStack(spacing: Tokens.Space.s2) {
-                Button("Start") { actions.start(block.id) }
-                    .buttonStyle(PillButtonStyle(primary: startIsPrimary))
-                    .accessibilityIdentifier("block.\(block.id).start")
-                Button("Replan") { actions.replan() }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("block.\(block.id).replan")
+            VStack(spacing: Tokens.Space.s2) {
+                HStack(spacing: Tokens.Space.s2) {
+                    if role == .current {
+                        Button("Open timer") { actions.openTimer(block.id) }
+                            .buttonStyle(PillButtonStyle(primary: true))
+                            .accessibilityIdentifier("block.\(block.id).timer")
+                    } else {
+                        Button("Start") { actions.start(block.id) }
+                            .buttonStyle(PillButtonStyle(primary: startIsPrimary))
+                            .accessibilityIdentifier("block.\(block.id).start")
+                    }
+                    Button("Done") { actions.done(block.id) }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("block.\(block.id).done")
+                }
+                HStack(spacing: Tokens.Space.s2) {
+                    Button("Not needed") { actions.notNeeded(block.id) }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("block.\(block.id).notneeded")
+                    Button("Replan from now") { actions.replan() }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("block.\(block.id).replan")
+                }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         }
     }
 }
