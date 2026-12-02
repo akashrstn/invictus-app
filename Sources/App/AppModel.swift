@@ -20,6 +20,8 @@ final class AppModel {
     private(set) var serverAddress: String? = nil
 
     @ObservationIgnored private var isActive = false
+    /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
+    private let notifications: NotificationScheduler?
 
     init(container: ModelContainer, options: LaunchOptions, tokens: TokenStore,
          signatureClock: SignatureClock? = SignatureClock.forBundle(.main)) {
@@ -27,6 +29,8 @@ final class AppModel {
         self.options = options
         self.tokens = tokens
         self.signatureClock = signatureClock
+        self.notifications = (options.fixtureServer || options.isUnitTestHost)
+            ? nil : NotificationScheduler(center: SystemNotificationCenter())
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -113,6 +117,19 @@ final class AppModel {
         await engine?.syncNow(force: true)
     }
 
+    /// The "Start timer" button on a block's notification: queues start_timer (the timer screen
+    /// comes later).
+    func startTimer(blockId: String) {
+        engine?.perform(.startTimer(id: UUID().uuidString.lowercased(), blockId: blockId))
+    }
+
+    /// After every successful sync: the pending notifications are rebuilt from the cached blocks.
+    private func syncFinished() {
+        guard let notifications else { return }
+        let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
+        notifications.schedule(blocks: blocks, now: Date())
+    }
+
     // MARK: - Engine
 
     private func makeSession() -> URLSession {
@@ -124,6 +141,7 @@ final class AppModel {
         let store = tokens
         let api = APIClient(baseURL: url, session: makeSession(), token: { store.token })
         let made = SyncEngine(container: container, api: api)
+        made.onSynced = { [weak self] in self?.syncFinished() }
         engine = made
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
