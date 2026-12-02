@@ -1,0 +1,345 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// An action about to be queued: its type and its `data` object.
+struct ActionDraft {
+    let type: String
+    let data: [String: Any]
+
+    static func tickBlock(_ id: String) -> ActionDraft { ActionDraft(type: "tick_block", data: ["block_id": id]) }
+    static func untickBlock(_ id: String) -> ActionDraft { ActionDraft(type: "untick_block", data: ["block_id": id]) }
+    static func notNeededBlock(_ id: String) -> ActionDraft { ActionDraft(type: "not_needed_block", data: ["block_id": id]) }
+    static func startBlock(_ id: String) -> ActionDraft { ActionDraft(type: "start_block", data: ["block_id": id]) }
+    static func replanFromNow(day: String) -> ActionDraft { ActionDraft(type: "replan_from_now", data: ["day": day]) }
+
+    static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["id": id, "title": title, "area": area]
+        if let module { data["module"] = module }
+        return ActionDraft(type: "add_small_task", data: data)
+    }
+    static func tickSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_small_task", data: ["task_id": id]) }
+    static func dropSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "drop_small_task", data: ["task_id": id]) }
+
+    static func tickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "tick_deadline", data: ["deadline_key": key]) }
+    static func untickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "untick_deadline", data: ["deadline_key": key]) }
+    static func setSetting(key: String, value: String) -> ActionDraft {
+        ActionDraft(type: "set_setting", data: ["key": key, "value": value])
+    }
+
+    static func startTimer(id: String, blockId: String? = nil, minutes: Int? = nil) -> ActionDraft {
+        var data: [String: Any] = ["id": id]
+        if let blockId { data["block_id"] = blockId }
+        if let minutes { data["minutes"] = minutes }
+        return ActionDraft(type: "start_timer", data: data)
+    }
+    static func extendTimer(id: String, minutes: Int) -> ActionDraft {
+        ActionDraft(type: "extend_timer", data: ["timer_id": id, "minutes": minutes])
+    }
+    static func stopTimer(id: String, outcome: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["timer_id": id]
+        if let outcome { data["outcome"] = outcome }
+        return ActionDraft(type: "stop_timer", data: data)
+    }
+}
+
+/// The offline action queue. An action is saved and shown as done the moment it is made
+/// (the optimistic change); `flush` sends the oldest due actions, 50 a request, until none are
+/// left. `applied` and `duplicate` remove the action. `dropped` undoes the optimistic change and
+/// sets the one-line `notice`. A failed request or an `error` result keeps the action and backs
+/// off: 2 s, 4 s, 8 s and so on, up to 5 minutes.
+@MainActor
+@Observable
+final class ActionQueue {
+    static let batchSize = 50
+
+    /// One line for the screen when the server dropped something. The screen clears it.
+    var notice: String?
+    /// How many actions are waiting. Kept in step with the store.
+    private(set) var pendingCount = 0
+
+    private let context: ModelContext
+    private let api: APIClient
+    private let now: () -> Date
+    @ObservationIgnored private var nextOrder = 0
+    @ObservationIgnored private var isFlushing = false
+
+    init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { Date() }) {
+        self.context = context
+        self.api = api
+        self.now = now
+        let waiting = (try? context.fetch(FetchDescriptor<QueuedAction>())) ?? []
+        self.nextOrder = (waiting.map { $0.order }.max() ?? 0) + 1
+        self.pendingCount = waiting.count
+    }
+
+    /// The wait before try number `attempts + 1`: 2 s doubling each time, never over 5 minutes.
+    nonisolated static func backoff(attempts: Int) -> TimeInterval {
+        let steps = min(max(attempts, 1) - 1, 20)
+        return min(2 * pow(2, Double(steps)), 300)
+    }
+
+    /// Everything waiting, oldest first.
+    func pending() throws -> [QueuedAction] {
+        try context.fetch(FetchDescriptor<QueuedAction>()).sorted { $0.order < $1.order }
+    }
+
+    /// The rows that queued actions point at, so a sync does not delete what the phone just made.
+    func queuedTargetIds(kind: String, createdOnly: Bool) throws -> Set<String> {
+        var ids = Set<String>()
+        for action in try pending() where action.targetKind == kind {
+            if createdOnly && !action.createdTarget { continue }
+            if let id = action.targetId { ids.insert(id) }
+        }
+        return ids
+    }
+
+    // MARK: - Enqueue
+
+    /// Saves the action and applies its optimistic change to the cache. Nothing is sent here.
+    @discardableResult
+    func enqueue(_ draft: ActionDraft) throws -> QueuedAction {
+        let moment = now()
+        let json = try JSONSerialization.data(withJSONObject: draft.data)
+        let action = QueuedAction(id: UUID().uuidString.lowercased(), type: draft.type,
+                                  atISO: ISOTime.string(from: moment), dataJSON: json,
+                                  createdAt: moment, order: nextOrder)
+        nextOrder += 1
+        describeTarget(of: action, data: draft.data)
+        context.insert(action)
+        try applyOptimistic(action)
+        try context.save()
+        pendingCount += 1
+        return action
+    }
+
+    /// Works out which cached row the action changes and what it sets there.
+    private func describeTarget(of action: QueuedAction, data: [String: Any]) {
+        switch action.type {
+        case "tick_block", "untick_block", "not_needed_block", "start_block":
+            action.targetKind = QueuedAction.targetBlock
+            action.targetId = data["block_id"] as? String
+            switch action.type {
+            case "tick_block": action.optimisticValue = Block.stateDone
+            case "untick_block": action.optimisticValue = Block.statePlanned
+            case "not_needed_block": action.optimisticValue = Block.stateNotNeeded
+            default: action.optimisticValue = Block.stateStarted
+            }
+        case "add_small_task":
+            action.targetKind = QueuedAction.targetSmallTask
+            action.targetId = data["id"] as? String
+            action.targetTitle = data["title"] as? String
+            action.optimisticValue = SmallTask.stateOpen
+            action.createdTarget = true
+        case "tick_small_task", "drop_small_task":
+            action.targetKind = QueuedAction.targetSmallTask
+            action.targetId = data["task_id"] as? String
+            action.optimisticValue = action.type == "tick_small_task" ? SmallTask.stateDone : SmallTask.stateDropped
+        case "tick_deadline", "untick_deadline":
+            action.targetKind = QueuedAction.targetDeadline
+            action.targetId = data["deadline_key"] as? String
+            action.optimisticValue = action.type == "tick_deadline" ? "true" : "false"
+        case "set_setting":
+            action.targetKind = QueuedAction.targetSetting
+            action.targetId = data["key"] as? String
+            action.targetTitle = data["key"] as? String
+            action.optimisticValue = data["value"] as? String
+        default:
+            action.targetKind = QueuedAction.targetNone
+        }
+    }
+
+    // MARK: - Optimistic changes
+
+    private func block(_ id: String) throws -> Block? {
+        try context.fetch(FetchDescriptor<Block>()).first { $0.id == id }
+    }
+    private func smallTask(_ id: String) throws -> SmallTask? {
+        try context.fetch(FetchDescriptor<SmallTask>()).first { $0.id == id }
+    }
+    private func deadline(_ key: String) throws -> Deadline? {
+        try context.fetch(FetchDescriptor<Deadline>()).first { $0.key == key }
+    }
+    private func setting(_ key: String) throws -> Setting? {
+        try context.fetch(FetchDescriptor<Setting>()).first { $0.key == key }
+    }
+
+    /// Makes the cache show the action as done, remembering what was there before.
+    /// Does nothing when the row is not in the cache (for example after the plan was replaced).
+    private func applyOptimistic(_ action: QueuedAction) throws {
+        guard let id = action.targetId, let value = action.optimisticValue else { return }
+        switch action.targetKind {
+        case QueuedAction.targetBlock:
+            guard let row = try block(id) else { return }
+            action.targetTitle = row.title
+            action.previousValue = row.state
+            row.state = value
+        case QueuedAction.targetSmallTask:
+            if let row = try smallTask(id) {
+                if action.createdTarget { return }
+                action.targetTitle = row.title
+                action.previousValue = row.state
+                row.state = value
+            } else if action.createdTarget {
+                let data = action.dataObject
+                context.insert(SmallTask(id: id, title: data["title"] as? String ?? "",
+                                         area: data["area"] as? String ?? "",
+                                         module: data["module"] as? String,
+                                         createdDay: DayKey.key(for: action.createdAt),
+                                         state: value, source: "app"))
+            }
+        case QueuedAction.targetDeadline:
+            guard let row = try deadline(id) else { return }
+            action.targetTitle = row.title
+            action.previousValue = row.ticked ? "true" : "false"
+            row.ticked = (value == "true")
+        case QueuedAction.targetSetting:
+            if let row = try setting(id) {
+                action.previousValue = row.value
+                row.value = value
+            } else {
+                action.previousValue = nil
+                context.insert(Setting(key: id, value: value))
+            }
+        default:
+            return
+        }
+    }
+
+    /// Undoes the optimistic change of a dropped action, if the cache still shows it.
+    private func revertOptimistic(_ action: QueuedAction) throws {
+        guard let id = action.targetId, let value = action.optimisticValue else { return }
+        switch action.targetKind {
+        case QueuedAction.targetBlock:
+            guard let row = try block(id), row.state == value, let before = action.previousValue else { return }
+            row.state = before
+        case QueuedAction.targetSmallTask:
+            guard let row = try smallTask(id) else { return }
+            if action.createdTarget {
+                context.delete(row)
+            } else if row.state == value, let before = action.previousValue {
+                row.state = before
+            }
+        case QueuedAction.targetDeadline:
+            guard let row = try deadline(id), let before = action.previousValue else { return }
+            if row.ticked == (value == "true") { row.ticked = (before == "true") }
+        case QueuedAction.targetSetting:
+            guard let row = try setting(id), row.value == value else { return }
+            if let before = action.previousValue {
+                row.value = before
+            } else {
+                context.delete(row)
+            }
+        default:
+            return
+        }
+    }
+
+    /// After fresh rows arrived from the server: puts the optimistic changes of everything still
+    /// queued back on top, oldest first, so a queued tick does not flicker back to unticked.
+    /// The caller saves.
+    func reapplyOptimistic() throws {
+        for action in try pending() {
+            try applyOptimistic(action)
+        }
+    }
+
+    // MARK: - Flush
+
+    /// Sends the due actions, oldest first, 50 a request, until none are due.
+    /// `force` ignores the backoff (used when the network comes back or the app is opened).
+    /// Throws `APIError` when a request fails; the actions in it stay queued.
+    func flush(force: Bool = false) async throws {
+        if isFlushing { return }
+        isFlushing = true
+        defer { isFlushing = false }
+
+        var droppedLines: [String] = []
+        // Each action goes out at most once a flush, so a kept one cannot loop.
+        var tried = Set<String>()
+        while true {
+            let moment = now()
+            let due = try pending().filter { action in
+                if tried.contains(action.id) { return false }
+                if force { return true }
+                guard let wait = action.nextTryAt else { return true }
+                return wait <= moment
+            }
+            let batch = Array(due.prefix(ActionQueue.batchSize))
+            if batch.isEmpty { break }
+
+            for action in batch { tried.insert(action.id) }
+            let payloads = batch.map { ActionPayload(id: $0.id, type: $0.type, at: $0.atISO, dataJSON: $0.dataJSON) }
+            let results: [ActionResult]
+            do {
+                results = try await api.send(actions: payloads)
+            } catch {
+                // A 401 is not the action's fault: keep the queue as it is until the phone is paired again.
+                if (error as? APIError) != .unauthorised {
+                    for action in batch { postpone(action) }
+                }
+                try context.save()
+                publish(droppedLines)
+                throw error
+            }
+
+            var resultById: [String: ActionResult] = [:]
+            for result in results { resultById[result.id] = result }
+            for action in batch {
+                let outcome = resultById[action.id]?.result ?? "error"
+                switch outcome {
+                case "applied", "duplicate":
+                    context.delete(action)
+                case "dropped":
+                    try revertOptimistic(action)
+                    droppedLines.append(ActionQueue.noticeLine(for: action, reason: resultById[action.id]?.reason))
+                    context.delete(action)
+                default:
+                    // `error`, or no result at all: try again later with the same id.
+                    postpone(action)
+                }
+            }
+            try context.save()
+            pendingCount = try pending().count
+        }
+        publish(droppedLines)
+    }
+
+    private func postpone(_ action: QueuedAction) {
+        action.attempts += 1
+        action.nextTryAt = now().addingTimeInterval(ActionQueue.backoff(attempts: action.attempts))
+    }
+
+    private func publish(_ lines: [String]) {
+        guard let first = lines.first else { return }
+        notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
+    }
+
+    /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"
+    nonisolated static func noticeLine(type: String, title: String?, reason: String?) -> String {
+        let what: String
+        switch type {
+        case "tick_block", "tick_small_task", "tick_deadline": what = "A tick"
+        case "untick_block", "untick_deadline": what = "An untick"
+        case "not_needed_block": what = "A not needed mark"
+        case "start_block": what = "A start"
+        case "replan_from_now": what = "A replan"
+        case "add_small_task": what = "A new small task"
+        case "drop_small_task": what = "A dropped small task"
+        case "set_setting": what = "A setting change"
+        case "start_timer", "extend_timer", "stop_timer": what = "A timer change"
+        default: what = "A change"
+        }
+        var line = what
+        if let title, !title.isEmpty {
+            line += type == "add_small_task" ? " '\(title)'" : " on '\(title)'"
+        }
+        line += " didn't count"
+        if let reason, !reason.isEmpty { line += ": " + reason }
+        return line.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    private static func noticeLine(for action: QueuedAction, reason: String?) -> String {
+        noticeLine(type: action.type, title: action.targetTitle, reason: reason)
+    }
+}
