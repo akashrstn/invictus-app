@@ -71,7 +71,7 @@ jobs:
           export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
           DEST="platform=iOS Simulator,id=$UDID"
           show() { grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | tail -n 400; }
-          context() { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit" "$1" | tail -n 250; }
+          context() { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit" "$1" | tail -n 150; echo "---- last lines of $1 ----"; tail -n 120 "$1"; }
           xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/build.log | show || { context build/build.log; exit 1; }
           xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
