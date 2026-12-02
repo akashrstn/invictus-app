@@ -26,9 +26,10 @@ final class FocusTimerUITests: XCTestCase {
             return
         }
         XCTAssertTrue(app.buttons["plus"].exists)
-        // The tab bar hides (it leaves the accessibility tree); the + stays.
+        // The tab bar hides (faded out and not tappable); the + stays.
         let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: app.buttons["tab.today"])
+        let tab = app.buttons["tab.today"]
+        expectation(for: NSPredicate(format: "exists == false OR hittable == false"), evaluatedWith: tab)
         waitForExpectations(timeout: 5)
 
         let remaining = app.descendants(matching: .any)["timer.remaining"]
