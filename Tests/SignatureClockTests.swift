@@ -1,0 +1,102 @@
+import XCTest
+@testable import Invictus
+
+/// The 7-day app signature: days left (whole days, rounded up, never below 0), the warning
+/// from day 5 (2 days or fewer left), the "By Fri 4 Dec" label, and where the expiry comes from.
+final class SignatureClockTests: XCTestCase {
+    private let day: TimeInterval = 86_400
+    /// Fri 4 Dec 2026, 10:00 UTC.
+    private let expiry = Date(timeIntervalSince1970: 1_796_378_400)
+
+    private var clock: SignatureClock { SignatureClock(expiry: expiry) }
+
+    func testTheFixedExpiryIsAFridayMorning() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .weekday], from: expiry)
+        XCTAssertEqual(parts.year, 2026)
+        XCTAssertEqual(parts.month, 12)
+        XCTAssertEqual(parts.day, 4)
+        XCTAssertEqual(parts.hour, 10)
+        XCTAssertEqual(parts.weekday, 6) // Friday
+    }
+
+    func testSevenDaysLeftJustAfterInstalling() {
+        let now = expiry.addingTimeInterval(-7 * day)
+        XCTAssertEqual(clock.daysLeft(now: now), 7)
+        XCTAssertFalse(clock.isWarning(now: now))
+    }
+
+    func testFiveDaysLeft() {
+        let now = expiry.addingTimeInterval(-5 * day)
+        XCTAssertEqual(clock.daysLeft(now: now), 5)
+        XCTAssertFalse(clock.isWarning(now: now))
+    }
+
+    func testThreeDaysLeftIsNotYetAWarning() {
+        let now = expiry.addingTimeInterval(-3 * day)
+        XCTAssertEqual(clock.daysLeft(now: now), 3)
+        XCTAssertFalse(clock.isWarning(now: now))
+    }
+
+    func testTwoDaysLeftIsAWarning() {
+        let now = expiry.addingTimeInterval(-2 * day)
+        XCTAssertEqual(clock.daysLeft(now: now), 2)
+        XCTAssertTrue(clock.isWarning(now: now))
+    }
+
+    func testPartDaysRoundUp() {
+        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-1.5 * day)), 2)
+        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-2.01 * day)), 3)
+        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-60)), 1)
+    }
+
+    func testZeroDaysLeftAtExpiry() {
+        XCTAssertEqual(clock.daysLeft(now: expiry), 0)
+        XCTAssertTrue(clock.isWarning(now: expiry))
+    }
+
+    func testPastExpiryStaysAtZero() {
+        let now = expiry.addingTimeInterval(3 * day)
+        XCTAssertEqual(clock.daysLeft(now: now), 0)
+        XCTAssertTrue(clock.isWarning(now: now))
+    }
+
+    func testStripShowsTheDaysLeftOutOfSeven() {
+        XCTAssertEqual(clock.strip(now: expiry.addingTimeInterval(-7 * day)), Array(repeating: true, count: 7))
+        XCTAssertEqual(clock.strip(now: expiry.addingTimeInterval(-2 * day)),
+                       [false, false, false, false, false, true, true])
+        XCTAssertEqual(clock.strip(now: expiry), Array(repeating: false, count: 7))
+        // A longer profile (a paid account) still draws seven.
+        XCTAssertEqual(clock.strip(now: expiry.addingTimeInterval(-30 * day)).count, 7)
+    }
+
+    func testByLabel() {
+        let utc = TimeZone(identifier: "UTC") ?? .gmt
+        XCTAssertEqual(clock.byLabel(timeZone: utc), "By Fri 4 Dec")
+    }
+
+    func testExpiryIsReadFromAProvisioningProfile() throws {
+        let plist: [String: Any] = ["Name": "Example profile", "ExpirationDate": expiry]
+        let xml = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        // A real profile is the plist wrapped in a signature: bytes before and after it.
+        var profile = Data([0x30, 0x82, 0x0F, 0x00, 0xFF, 0x01])
+        profile.append(xml)
+        profile.append(Data([0x00, 0xA0, 0x82, 0xFF]))
+        XCTAssertEqual(SignatureClock.expiry(fromProvision: profile), expiry)
+    }
+
+    func testAProfileWithoutAPlistGivesNothing() {
+        XCTAssertNil(SignatureClock.expiry(fromProvision: Data("not a profile".utf8)))
+    }
+
+    func testFallbackIsSevenDaysAfterTheExecutableWasWritten() {
+        let written = expiry.addingTimeInterval(-7 * day)
+        XCTAssertEqual(SignatureClock.fallback(executableDate: written).expiry, expiry)
+    }
+
+    func testTheAppBundleGivesAClock() {
+        // On the simulator there is no profile: the executable's date plus 7 days.
+        XCTAssertNotNil(SignatureClock.forBundle(.main))
+    }
+}

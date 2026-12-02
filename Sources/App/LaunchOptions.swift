@@ -1,0 +1,71 @@
+import Foundation
+import SwiftData
+
+/// What the app was launched with. UI tests pass `-fixtureServer` (invented data, no network),
+/// `-resetState` (wipe the store and the Keychain item first) and `-unpaired` (start on pairing
+/// even in fixture mode).
+struct LaunchOptions: Equatable {
+    var fixtureServer: Bool
+    var resetState: Bool
+    var unpaired: Bool
+    /// The app is only hosting unit tests: in-memory store, no Keychain.
+    var isUnitTestHost: Bool
+
+    init(arguments: [String], environment: [String: String]) {
+        fixtureServer = arguments.contains("-fixtureServer")
+        resetState = arguments.contains("-resetState")
+        unpaired = arguments.contains("-unpaired")
+        isUnitTestHost = environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    static var current: LaunchOptions {
+        LaunchOptions(arguments: ProcessInfo.processInfo.arguments,
+                      environment: ProcessInfo.processInfo.environment)
+    }
+}
+
+/// The store file on disk.
+enum AppStore {
+    static var url: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return support.appendingPathComponent("Invictus.store")
+    }
+
+    /// Deletes the store and its side files.
+    static func wipe() {
+        let path = url.path
+        for suffix in ["", "-shm", "-wal"] {
+            try? FileManager.default.removeItem(atPath: path + suffix)
+        }
+    }
+
+    /// On disk normally; in memory when hosting unit tests, or if the file cannot be opened.
+    static func makeContainer(options: LaunchOptions) -> ModelContainer {
+        if !options.isUnitTestHost {
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                return try AppSchema.makeContainer(url: url)
+            } catch {
+                // Fall through to memory: the app still opens, and the next sync fills it.
+            }
+        }
+        do {
+            return try AppSchema.makeContainer(inMemory: true)
+        } catch {
+            fatalError("Could not make even an in-memory store: \(error)")
+        }
+    }
+}
+
+enum AppInfo {
+    /// "0.0.7 (7)": CFBundleShortVersionString and the build.
+    static func versionText(info: [String: Any]?) -> String {
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }
+
+    static var version: String { versionText(info: Bundle.main.infoDictionary) }
+}
