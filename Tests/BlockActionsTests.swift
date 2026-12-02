@@ -16,7 +16,7 @@ final class BlockActionsTests: XCTestCase {
         let actions: BlockActions
         let counter: Counter
 
-        var context: ModelContext { container.mainContext }
+        @MainActor var context: ModelContext { container.mainContext }
     }
 
     private final class Counter {
