@@ -3,14 +3,20 @@ name: build
 # Only the owner's pushes and manual runs. Never pull_request_target; forks get no secrets.
 on:
   push:
-    branches: [main]
+    # Working branches build and test too; only main publishes a release (the release job checks).
+    branches: [main, 'claude/**']
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Debug run: one test (e.g. InvictusUITests/FocusTimerUITests); skips the other tests and the archive"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:
@@ -24,12 +30,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Privacy check
         run: bash scripts/privacy-check.sh
+      - name: Design tokens up to date
+        run: python3 scripts/make-tokens.py --check
 
   build:
     needs: privacy
     # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +55,18 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Unit tests (simulator)
+      # Build products and the Sentry package from the last run, so a run only rebuilds what changed.
+      - name: Restore build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/DD
+          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-
+
+      - name: Unit and UI tests (simulator)
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c "
@@ -59,28 +79,104 @@ jobs:
                       print(dev['udid']); sys.exit(0)
           sys.exit('no iPhone simulator found')")
           echo "simulator $UDID"
-          xcodebuild test -project Invictus.xcodeproj -scheme Invictus \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO | tail -n 40
+          mkdir -p build/snapshots
+          # Boot first and wait: a cold simulator on these runners made the UI test runner time out
+          # ("Timed out waiting for AX loaded notification").
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
+          DEST="platform=iOS Simulator,id=$UDID"
+          # Lines are cut short and stripped to printable text: a very long log line once cut the step off.
+          clean() { tr -cd '\11\12\40-\176' | cut -c1-400 | sed 's/::/: :/g'; }
+          show() { grep -E "error:|Test Case .*failed|Test Case .*UITests.*passed|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | clean | tail -n 300; }
+          context() { echo "---- failure context ----"; grep -nE -A8 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|Fatal error|Assertion failed" "$1" | clean | tail -n 200; echo "---- last lines of $1 ----"; tail -n 80 "$1" | clean; }
+          # No -e from here: every failure is checked by hand, so the reports below always print.
+          set +e
+          summary() { xcrun xcresulttool get test-results summary --path "$1" 2>&1 | clean | head -n 120; }
+          st=0
+          xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+          show < build/build.log || true
+          [ "$st" = 0 ] || { context build/build.log; exit 1; }
+          if [ -n "$ONLY" ]; then
+            echo "debug run: only $ONLY"
+            xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+              -only-testing:"$ONLY" CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
+            show < build/uitest.log || true
+            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            [ "$st" = 0 ] || { context build/uitest.log; exit 1; }
+            exit 0
+          fi
+          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+            -only-testing:InvictusTests -resultBundlePath build/Unit.xcresult -test-timeouts-enabled YES \
+            CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
+          echo "unit tests: xcodebuild exit $st"
+          show < build/test.log || true
+          echo "---- end of the unit test log ----"; tail -n 40 build/test.log | clean
+          [ "$st" = 0 ] || { echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; exit 1; }
+          # UI tests: one more try only when the runner itself failed to start (not on a failing test).
+          echo "unit tests passed; UI tests next"
+          for try in 1 2; do
+            if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+                -only-testing:InvictusUITests -resultBundlePath build/UI-$try.xcresult \
+                CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1; then
+              show < build/uitest.log || true; break
+            fi
+            show < build/uitest.log || true
+            if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
+              echo "UI test runner failed to start; trying once more"; continue
+            fi
+            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            context build/uitest.log; exit 1
+          done
+
+      # Saved even when a test fails, so the next debug run starts from these build products.
+      - name: Save build cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/DD
+          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Test log and snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: |
+            build/*.log
+            build/snapshots
+          if-no-files-found: ignore
 
       - name: Archive (unsigned)
+        if: inputs.only == ''
+        # The DSN reaches only this step, from a secret, and is never printed. Empty: no Sentry.
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
-          xcodebuild archive -project Invictus.xcodeproj -scheme Invictus -configuration Release \
+          xcodebuild archive -project Invictus.xcodeproj -scheme Invictus -configuration Release -derivedDataPath build/DD \
             -destination "generic/platform=iOS" -archivePath build/Invictus.xcarchive \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SENTRY_DSN="${SENTRY_DSN}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
 
       - name: Package ipa
+        if: inputs.only == ''
         run: |
           mkdir -p Payload
           cp -R build/Invictus.xcarchive/Products/Applications/Invictus.app Payload/
+          # The widget extension (home screen widget and the focus timer's Live Activity) is embedded.
+          ls -l Payload/Invictus.app/PlugIns
+          test -d Payload/Invictus.app/PlugIns/InvictusWidget.appex || { echo "InvictusWidget.appex missing"; exit 1; }
           zip -qry Invictus.ipa Payload
           plutil -p Payload/Invictus.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion"
           test "$(plutil -extract CFBundleIdentifier raw Payload/Invictus.app/Info.plist)" = "$BUNDLE_ID"
           ls -l Invictus.ipa
 
       - uses: actions/upload-artifact@v4
+        if: inputs.only == ''
         with:
           name: Invictus-ipa
           path: Invictus.ipa

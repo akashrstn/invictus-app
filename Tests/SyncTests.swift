@@ -1,0 +1,566 @@
+import XCTest
+import SwiftData
+@testable import Invictus
+
+// The offline tests.
+// These are the tests the night's Built-when list names: the action queue and the sync engine
+// against the in-process fixture server. No test here touches the real network.
+//   1. offline: queue then flush
+//   2. a duplicate action
+//   3. a plan replaced while ticks are queued
+//   4. a relaunch with 3 actions queued
+// and with them: batches of 50, the backoff sequence, `error` results, and the API client's errors.
+
+private final class TestClock {
+    var now: Date
+    init(_ now: Date = Date()) { self.now = now }
+    func advance(_ seconds: TimeInterval) { now = now.addingTimeInterval(seconds) }
+}
+
+@MainActor
+private struct Rig {
+    let server: FixtureServer
+    let container: ModelContainer
+    let api: APIClient
+    let engine: SyncEngine
+    let clock: TestClock
+
+    var queue: ActionQueue { engine.queue }
+    var context: ModelContext { container.mainContext }
+
+    init(server: FixtureServer = FixtureServer(), container: ModelContainer? = nil) throws {
+        let clock = TestClock()
+        let token = server.issueToken()
+        let store = try container ?? makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        self.server = server
+        self.container = store
+        self.api = api
+        self.clock = clock
+        self.engine = SyncEngine(container: store, api: api, now: { clock.now })
+    }
+
+    func blocks() throws -> [Block] {
+        try context.fetch(FetchDescriptor<Block>()).sorted { $0.startAt < $1.startAt }
+    }
+
+    func block(_ id: String) throws -> Block? {
+        try blocks().first { $0.id == id }
+    }
+
+    func block(titled title: String) throws -> Block? {
+        try blocks().first { $0.title == title }
+    }
+
+    func queued() throws -> [QueuedAction] {
+        try queue.pending()
+    }
+}
+
+@MainActor
+final class SyncTests: XCTestCase {
+    private let tickTitles = ["Module A: read chapter 2", "Rice and beans", "Gym: upper body"]
+
+    private func temporaryStoreURL() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sync-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("cache.store")
+    }
+
+    private func blockIds(titled titles: [String], in rig: Rig) throws -> [String] {
+        try titles.map { title in
+            try XCTUnwrap(try rig.block(titled: title)?.id, "no block titled \(title)")
+        }
+    }
+
+    // MARK: - First sync
+
+    func testFirstSyncFillsTheCache() async throws {
+        let rig = try Rig()
+        XCTAssertNil(rig.engine.lastSyncedAt)
+        await rig.engine.syncNow()
+
+        XCTAssertFalse(rig.engine.isOffline)
+        XCTAssertNotNil(rig.engine.lastSyncedAt)
+        let blocks = try rig.blocks()
+        XCTAssertEqual(blocks.map(\.id), rig.server.todayBlockIds)
+        XCTAssertEqual(blocks.count, 7)
+        XCTAssertEqual(blocks.first?.title, "Porridge")
+        XCTAssertEqual(blocks.first?.state, "done")
+        XCTAssertEqual(blocks.first?.area, .neutral)
+        XCTAssertEqual(blocks.first?.minutes, 30)
+        XCTAssertEqual(blocks.first?.day, rig.server.todayKey)
+        XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.area, .education)
+        XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.minutes, 90)
+
+        XCTAssertEqual(try rig.context.fetch(FetchDescriptor<SmallTask>()).count, 2)
+        let deadlines = try rig.context.fetch(FetchDescriptor<Deadline>())
+        XCTAssertEqual(Set(deadlines.map(\.key)), ["module-a-cw1", "module-b-quiz"])
+
+        let state = try SyncState.current(in: rig.context)
+        XCTAssertEqual(state.marker, rig.server.marker)
+        XCTAssertGreaterThan(state.marker, 0)
+    }
+
+    func testSecondSyncAsksOnlyForChanges() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(rig.server.blockId(titled: "Free evening"))
+        // Something else changes a block on the server.
+        let other = APIClient(baseURL: rig.server.baseURL, session: rig.server.makeSession(),
+                              token: { [server = rig.server] in server.issueToken() })
+        let payload = ActionPayload(id: UUID().uuidString.lowercased(), type: "not_needed_block",
+                                    at: ISOTime.string(from: Date()),
+                                    dataJSON: try JSONSerialization.data(withJSONObject: ["block_id": id]))
+        let results = try await other.send(actions: [payload])
+        XCTAssertEqual(results.first?.result, "applied")
+
+        await rig.engine.syncNow()
+        XCTAssertEqual(try rig.block(id)?.state, "not_needed")
+        XCTAssertEqual(try rig.blocks().count, 7)
+        XCTAssertEqual(try SyncState.current(in: rig.context).marker, rig.server.marker)
+    }
+
+    // MARK: - 1. Offline: queue, then flush
+
+    func testOfflineQueueThenFlush() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let ids = try blockIds(titled: tickTitles, in: rig)
+
+        rig.server.goOffline()
+        for id in ids { try rig.queue.enqueue(.tickBlock(id)) }
+
+        // The cache shows the ticks at once; nothing has reached the server.
+        for id in ids {
+            XCTAssertEqual(try rig.block(id)?.state, "done")
+            XCTAssertEqual(rig.server.blockState(id: id), "planned")
+        }
+        XCTAssertEqual(try rig.queued().count, 3)
+        XCTAssertEqual(rig.queue.pendingCount, 3)
+
+        // A sync while offline keeps everything and notes the failure.
+        await rig.engine.syncNow()
+        XCTAssertTrue(rig.engine.isOffline)
+        XCTAssertEqual(try rig.queued().count, 3)
+        XCTAssertEqual(try rig.queued().map(\.attempts), [1, 1, 1])
+        for id in ids { XCTAssertEqual(try rig.block(id)?.state, "done") }
+
+        // Back online, after the 2 s backoff: the queue empties and the server has the ticks.
+        rig.server.goOnline()
+        rig.clock.advance(3)
+        await rig.engine.syncNow()
+        XCTAssertFalse(rig.engine.isOffline)
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(rig.queue.pendingCount, 0)
+        for id in ids {
+            XCTAssertEqual(rig.server.blockState(id: id), "done")
+            XCTAssertEqual(try rig.block(id)?.state, "done")
+        }
+        XCTAssertNil(rig.engine.notice)
+    }
+
+    func testNetworkReturnFlushesWithoutWaitingForTheBackoff() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+
+        rig.server.goOffline()
+        try rig.queue.enqueue(.tickBlock(id))
+        await rig.engine.syncNow()
+        XCTAssertEqual(try rig.queued().first?.attempts, 1)
+
+        // Still inside the backoff: an ordinary sync does not send the action again.
+        rig.server.goOnline()
+        let before = rig.server.actionRequestCount
+        await rig.engine.syncNow()
+        XCTAssertEqual(rig.server.actionRequestCount, before)
+        XCTAssertEqual(try rig.queued().count, 1)
+        XCTAssertEqual(try rig.block(id)?.state, "done", "a queued tick must not flicker back after a sync")
+
+        // The network coming back forces it.
+        await rig.engine.syncNow(force: true)
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(rig.server.blockState(id: id), "done")
+    }
+
+    // MARK: - 2. A duplicate action
+
+    func testDuplicateActionCountsOnce() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+
+        let action = try rig.queue.enqueue(.tickBlock(id))
+        let payload = ActionPayload(id: action.id, type: action.type, at: action.atISO, dataJSON: action.dataJSON)
+
+        // The action reaches the server, but the phone never hears back (say the answer was lost).
+        let first = try await rig.api.send(actions: [payload])
+        XCTAssertEqual(first.map(\.result), ["applied"])
+        XCTAssertEqual(rig.server.appliedCount, 1)
+        XCTAssertEqual(try rig.queued().count, 1)
+
+        // The queue sends it again with the same id: a duplicate, treated as applied.
+        let second = try await rig.api.send(actions: [payload])
+        XCTAssertEqual(second.map(\.result), ["duplicate"])
+        try await rig.queue.flush()
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(rig.server.appliedCount, 1, "the tick must not count twice")
+        XCTAssertEqual(rig.server.blockState(id: id), "done")
+        XCTAssertEqual(try rig.block(id)?.state, "done")
+        XCTAssertNil(rig.queue.notice)
+    }
+
+    // MARK: - 3. A plan replaced while ticks are queued
+
+    func testPlanReplacedWhileTicksQueued() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let oldIds = try blockIds(titled: Array(tickTitles.prefix(2)), in: rig)
+
+        rig.server.goOffline()
+        for id in oldIds { try rig.queue.enqueue(.tickBlock(id)) }
+        for id in oldIds { XCTAssertEqual(try rig.block(id)?.state, "done") }
+
+        // Meanwhile the plan is replaced on the server: the same day, new block ids.
+        let newIds = rig.server.replaceTodayPlan()
+        XCTAssertTrue(Set(newIds).isDisjoint(with: oldIds))
+        rig.server.goOnline()
+
+        // The flush gets `dropped: block replaced`; the optimistic ticks are undone.
+        try await rig.queue.flush()
+        XCTAssertEqual(try rig.queued().count, 0)
+        for id in oldIds { XCTAssertEqual(try rig.block(id)?.state, "planned") }
+        XCTAssertEqual(rig.server.appliedCount, 0)
+
+        // One line of notice, naming the first tick that did not count.
+        let notice = try XCTUnwrap(rig.engine.notice)
+        XCTAssertFalse(notice.contains("\n"))
+        XCTAssertTrue(notice.hasPrefix("A tick on 'Module A: read chapter 2' didn't count: block replaced"), notice)
+        XCTAssertTrue(notice.hasSuffix("(and 1 more)"), notice)
+
+        // After the sync the cache holds the new blocks only.
+        await rig.engine.syncNow()
+        let blocks = try rig.blocks()
+        XCTAssertEqual(blocks.map(\.id), rig.server.todayBlockIds)
+        XCTAssertEqual(Set(blocks.map(\.id)), Set(newIds))
+        XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.state, "planned")
+        XCTAssertEqual(try rig.block(titled: "Porridge")?.state, "done")
+        XCTAssertNotNil(rig.engine.notice, "the notice stays until the screen clears it")
+    }
+
+    func testOneDroppedActionGivesTheExactLine() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+        try rig.queue.enqueue(.tickBlock(id))
+        rig.server.replaceTodayPlan()
+        await rig.engine.syncNow()
+        XCTAssertEqual(rig.engine.notice, "A tick on 'Module A: read chapter 2' didn't count: block replaced")
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(Set(try rig.blocks().map(\.id)), Set(rig.server.todayBlockIds))
+    }
+
+    func testNoticeLines() {
+        XCTAssertEqual(ActionQueue.noticeLine(type: "tick_block", title: "Porridge", reason: "block replaced"),
+                       "A tick on 'Porridge' didn't count: block replaced")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "untick_deadline", title: nil, reason: nil),
+                       "An untick didn't count")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "stop_timer", title: "", reason: "timer not found"),
+                       "A timer change didn't count: timer not found")
+        XCTAssertFalse(ActionQueue.noticeLine(type: "tick_block", title: "two\nlines", reason: "a\nb").contains("\n"))
+    }
+
+    // MARK: - 4. A relaunch with 3 actions queued
+
+    func testRelaunchWithThreeActionsQueued() async throws {
+        let url = try temporaryStoreURL()
+        let server = FixtureServer()
+        var ids: [String] = []
+
+        // First run: sync, go offline, queue 3 ticks, then the app goes away.
+        do {
+            let rig = try Rig(server: server, container: try AppSchema.makeContainer(url: url))
+            await rig.engine.syncNow()
+            ids = try blockIds(titled: tickTitles, in: rig)
+            server.goOffline()
+            for id in ids { try rig.queue.enqueue(.tickBlock(id)) }
+            XCTAssertEqual(try rig.queued().count, 3)
+        }
+
+        // Second run: a new container on the same file, a new engine and queue.
+        let rig = try Rig(server: server, container: try AppSchema.makeContainer(url: url))
+        let queued = try rig.queued()
+        XCTAssertEqual(queued.count, 3)
+        XCTAssertEqual(rig.queue.pendingCount, 3)
+        XCTAssertEqual(queued.map(\.type), ["tick_block", "tick_block", "tick_block"])
+        XCTAssertEqual(queued.compactMap(\.targetId), ids)
+        for id in ids {
+            XCTAssertEqual(try rig.block(id)?.state, "done", "the optimistic tick is still shown")
+            XCTAssertEqual(server.blockState(id: id), "planned")
+        }
+
+        server.goOnline()
+        let before = server.actionRequestCount
+        await rig.engine.syncNow()
+        XCTAssertEqual(server.actionRequestCount, before + 1)
+        XCTAssertEqual(try rig.queued().count, 0)
+        for id in ids { XCTAssertEqual(server.blockState(id: id), "done") }
+        XCTAssertEqual(server.appliedCount, 3)
+
+        // An action queued after the relaunch goes behind the old ones.
+        let next = try rig.queue.enqueue(.untickBlock(ids[0]))
+        XCTAssertGreaterThan(next.order, queued.map(\.order).max() ?? 0)
+    }
+
+    // MARK: - Batches of 50
+
+    func testFlushSendsBatchesOfFifty() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        for number in 0..<120 {
+            try rig.queue.enqueue(.setSetting(key: "fixture_setting_\(number % 4)", value: String(number)))
+        }
+        XCTAssertEqual(try rig.queued().count, 120)
+
+        let before = rig.server.actionRequestCount
+        try await rig.queue.flush()
+        XCTAssertEqual(rig.server.actionRequestCount - before, 3, "120 actions go in 50, 50 and 20")
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(rig.server.appliedCount, 120)
+        // Oldest first: the last value written for each key is the latest one queued.
+        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_3"), "119")
+        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_0"), "116")
+    }
+
+    // MARK: - Backoff
+
+    func testBackoffSequence() {
+        let waits = (1...11).map { ActionQueue.backoff(attempts: $0) }
+        XCTAssertEqual(waits, [2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300])
+        XCTAssertEqual(ActionQueue.backoff(attempts: 0), 2)
+        XCTAssertEqual(ActionQueue.backoff(attempts: 10_000), 300)
+    }
+
+    func testFailedFlushesBackOff() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+        rig.server.goOffline()
+        try rig.queue.enqueue(.tickBlock(id))
+
+        var expectedWait: TimeInterval = 2
+        for attempt in 1...4 {
+            let requestsBefore = rig.server.requestCount
+            do {
+                try await rig.queue.flush()
+                XCTFail("an offline flush must throw")
+            } catch {
+                XCTAssertEqual(error as? APIError, .offline)
+            }
+            XCTAssertEqual(rig.server.requestCount, requestsBefore + 1)
+            let action = try XCTUnwrap(try rig.queued().first)
+            XCTAssertEqual(action.attempts, attempt)
+            XCTAssertEqual(action.nextTryAt, rig.clock.now.addingTimeInterval(expectedWait))
+
+            // Before the wait is over nothing is sent.
+            rig.clock.advance(expectedWait - 1)
+            try await rig.queue.flush()
+            XCTAssertEqual(rig.server.requestCount, requestsBefore + 1)
+
+            rig.clock.advance(1)
+            expectedWait *= 2
+        }
+    }
+
+    func testErrorResultKeepsTheActionAndTheSameId() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+        let action = try rig.queue.enqueue(.tickBlock(id))
+        let actionId = action.id
+
+        rig.server.setFailActions(true)
+        try await rig.queue.flush()
+        XCTAssertEqual(try rig.queued().map(\.id), [actionId])
+        XCTAssertEqual(try rig.queued().first?.attempts, 1)
+        XCTAssertEqual(rig.server.blockState(id: id), "planned")
+        XCTAssertNil(rig.queue.notice)
+
+        // A full sync brings the server's row (still planned); the queued tick goes back on top.
+        try SyncState.current(in: rig.context).marker = 0
+        await rig.engine.syncNow()
+        XCTAssertEqual(try rig.block(id)?.state, "done")
+
+        rig.server.setFailActions(false)
+        rig.clock.advance(5)
+        await rig.engine.syncNow()
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertEqual(rig.server.blockState(id: id), "done")
+    }
+
+    // MARK: - Other optimistic changes
+
+    func testSmallTaskDeadlineAndTimerActions() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+
+        let taskId = UUID().uuidString.lowercased()
+        try rig.queue.enqueue(.addSmallTask(id: taskId, title: "Water the plants", area: "Free time"))
+        try rig.queue.enqueue(.tickSmallTask(taskId))
+        try rig.queue.enqueue(.tickDeadline("module-a-cw1"))
+        let timerId = UUID().uuidString.lowercased()
+        try rig.queue.enqueue(.startTimer(id: timerId, minutes: 25))
+        try rig.queue.enqueue(.extendTimer(id: timerId, minutes: 25))
+        try rig.queue.enqueue(.stopTimer(id: timerId, outcome: "done"))
+
+        let tasks = try rig.context.fetch(FetchDescriptor<SmallTask>())
+        XCTAssertEqual(tasks.first { $0.id == taskId }?.state, "done")
+        let deadlines = try rig.context.fetch(FetchDescriptor<Deadline>())
+        XCTAssertEqual(deadlines.first { $0.key == "module-a-cw1" }?.ticked, true)
+
+        await rig.engine.syncNow()
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertNil(rig.engine.notice)
+        XCTAssertEqual(rig.server.smallTaskState(id: taskId), "done")
+        XCTAssertEqual(rig.server.deadlineTicked(key: "module-a-cw1"), true)
+        XCTAssertEqual(rig.server.timerRow(id: timerId)?["state"] as? String, "done")
+        XCTAssertEqual(rig.server.timerRow(id: timerId)?["extended_minutes"] as? Int, 25)
+
+        let after = try rig.context.fetch(FetchDescriptor<SmallTask>())
+        XCTAssertEqual(after.count, 3)
+        XCTAssertEqual(after.first { $0.id == taskId }?.title, "Water the plants")
+        let ticked = try rig.context.fetch(FetchDescriptor<Deadline>()).first { $0.key == "module-a-cw1" }
+        XCTAssertEqual(ticked?.ticked, true)
+    }
+
+    func testDroppedDeadlineTickIsUndone() async throws {
+        let rig = try Rig()
+        rig.context.insert(Deadline(key: "invented-only-here", title: "Module C essay", due: "2027-01-29"))
+        try rig.context.save()
+        try rig.queue.enqueue(.tickDeadline("invented-only-here"))
+        XCTAssertEqual(try rig.context.fetch(FetchDescriptor<Deadline>()).first?.ticked, true)
+
+        try await rig.queue.flush()
+        XCTAssertEqual(try rig.context.fetch(FetchDescriptor<Deadline>()).first?.ticked, false)
+        XCTAssertEqual(rig.queue.notice, "A tick on 'Module C essay' didn't count: deadline not found")
+    }
+
+    func testReplanFromNowGivesNewBlocks() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let oldIds = Set(try rig.blocks().map(\.id))
+        try rig.queue.enqueue(.replanFromNow(day: rig.server.todayKey))
+        await rig.engine.syncNow()
+        let newIds = Set(try rig.blocks().map(\.id))
+        XCTAssertEqual(newIds.count, 7)
+        XCTAssertTrue(newIds.isDisjoint(with: oldIds))
+        XCTAssertEqual(newIds, Set(rig.server.todayBlockIds))
+    }
+
+    // MARK: - API client
+
+    func testPairing() async throws {
+        let server = FixtureServer()
+        var token: String?
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+
+        do {
+            _ = try await api.pair(code: "00000000", deviceName: "Test phone")
+            XCTFail("a wrong code must be refused")
+        } catch {
+            XCTAssertEqual(error as? APIError, .server(status: 403, message: "pairing refused"))
+        }
+
+        do {
+            _ = try await api.sync(since: 0)
+            XCTFail("sync without a token must be refused")
+        } catch {
+            XCTAssertEqual(error as? APIError, .unauthorised)
+        }
+
+        try await api.requestCode()
+        let paired = try await api.pair(code: FixtureServer.pairingCode, deviceName: "Test phone")
+        XCTAssertFalse(paired.deviceId.isEmpty)
+        token = paired.token
+
+        let response = try await api.sync(since: 0)
+        XCTAssertEqual(response.full, true)
+        XCTAssertEqual(response.changed?.blocks?.count, 7)
+        XCTAssertEqual(response.changed?.smallTasks?.count, 2)
+        XCTAssertEqual(response.deadlines?.count, 2)
+        XCTAssertNotNil(response.serverTime)
+
+        let again = try await api.sync(since: response.marker)
+        XCTAssertEqual(again.full, false)
+        XCTAssertNil(again.changed?.blocks)
+        XCTAssertEqual(again.marker, response.marker)
+    }
+
+    func testOfflineIsItsOwnError() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        server.goOffline()
+        do {
+            _ = try await api.sync(since: 0)
+            XCTFail("an offline request must throw")
+        } catch {
+            XCTAssertEqual(error as? APIError, .offline)
+        }
+    }
+
+    func testUnauthorisedSyncAsksForPairingAndKeepsTheQueue() async throws {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { "not-a-token" })
+        let engine = SyncEngine(container: container, api: api)
+        try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: "1"))
+
+        await engine.syncNow()
+        XCTAssertTrue(engine.needsPairing)
+        XCTAssertFalse(engine.isOffline)
+        let queued = try engine.queue.pending()
+        XCTAssertEqual(queued.count, 1)
+        XCTAssertEqual(queued.first?.attempts, 0)
+        XCTAssertNil(queued.first?.nextTryAt)
+    }
+
+    func testSyncAnswerWithoutTheDeadlinesFeedStillDecodes() throws {
+        // The real server's shape today: no `deadlines` key, ticks in `deadline_ticks`.
+        let json = """
+        {"since": 0, "marker": 12, "full": true, "server_time": "2027-01-12T08:00:00Z",
+         "changed": {"blocks": [{"id": "b1", "plan_id": "p1", "day": "2027-01-12",
+                                  "start_at": "2027-01-12T08:00:00Z", "end_at": "2027-01-12T09:30:00Z",
+                                  "title": "Module A: read chapter 2", "kind": "study", "link_type": "none",
+                                  "state": "planned", "first_step": "Open the book", "changed_at": "x"}],
+                     "settings": [{"key": "wake_time", "value": 7, "changed_at": "x"}],
+                     "deadline_ticks": [{"deadline_key": "module-a-cw1", "ticked_at": "2027-01-12T08:00:00Z"}],
+                     "stuck": [{"id": 3, "what": "fixture"}]},
+         "gone": {}, "lock": {"state": "normal"}}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(SyncResponse.self, from: Data(json.utf8))
+        XCTAssertNil(response.deadlines)
+        XCTAssertEqual(response.marker, 12)
+        XCTAssertEqual(response.changed?.blocks?.first?.firstStep, "Open the book")
+        XCTAssertEqual(response.changed?.settings?.first?.value?.text, "7")
+        XCTAssertEqual(response.changed?.deadlineTicks?.first?.isTicked, true)
+
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let context = container.mainContext
+        context.insert(Deadline(key: "module-a-cw1", title: "Module A coursework 1", due: "2027-01-29"))
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: container, api: api)
+        try engine.apply(response)
+
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Block>()).first?.title, "Module A: read chapter 2")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Setting>()).first?.value, "7")
+        let deadline = try XCTUnwrap(try context.fetch(FetchDescriptor<Deadline>()).first)
+        XCTAssertTrue(deadline.ticked, "a tick row moves a cached deadline")
+        XCTAssertEqual(try SyncState.current(in: context).marker, 12)
+    }
+}

@@ -1,0 +1,76 @@
+import Foundation
+
+/// A running focus timer: when it started, how long it was planned for and how much +25 added.
+/// Pure and Codable: the controller saves it so a relaunch shows the same timer.
+struct FocusTimerState: Codable, Equatable {
+    /// The timer's id, made on the phone: `start_timer` sends it, `extend_timer` and
+    /// `stop_timer` name it as `timer_id`.
+    var id: String
+    var blockId: String?
+    var title: String
+    var firstStep: String?
+    /// The block's area (BlockArea's raw value).
+    var area: String
+    /// The area colour as "#RRGGBB", for the Live Activity.
+    var areaHex: String
+    var startedAt: Date
+    var plannedMinutes: Int
+    var extendedMinutes: Int
+
+    static let extendStep = 25
+    static let defaultMinutes = 25
+
+    var totalMinutes: Int { plannedMinutes + extendedMinutes }
+
+    var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(totalMinutes * 60)) }
+
+    /// Seconds left, never below 0.
+    func remaining(at date: Date) -> TimeInterval {
+        max(0, endsAt.timeIntervalSince(date))
+    }
+
+    /// Whole minutes left, a part minute counting as one.
+    func minutesLeft(at date: Date) -> Int {
+        let seconds = remaining(at: date)
+        if seconds <= 0 { return 0 }
+        return Int((seconds / 60).rounded(.up))
+    }
+
+    /// How much of the time has gone, 0 at the start to 1 at the end, clamped.
+    func progress(at date: Date) -> Double {
+        let total = endsAt.timeIntervalSince(startedAt)
+        guard total > 0 else { return 1 }
+        let gone = date.timeIntervalSince(startedAt) / total
+        return min(1, max(0, gone))
+    }
+
+    /// What the ring shows: the part still left, 1 down to 0.
+    func fractionLeft(at date: Date) -> Double {
+        1 - progress(at: date)
+    }
+
+    func isOver(at date: Date) -> Bool {
+        date >= endsAt
+    }
+
+    mutating func extend(by minutes: Int) {
+        extendedMinutes += max(0, minutes)
+    }
+
+    /// The minutes a timer for a block runs: what is left of the block while it is on, else its
+    /// whole length; 25 when its times cannot be read.
+    static func plannedMinutes(blockStart: Date?, blockEnd: Date?, now: Date) -> Int {
+        guard let blockStart, let blockEnd, blockEnd > blockStart else { return defaultMinutes }
+        if blockStart <= now && now < blockEnd {
+            return max(1, Int((blockEnd.timeIntervalSince(now) / 60).rounded(.up)))
+        }
+        return max(1, Int((blockEnd.timeIntervalSince(blockStart) / 60).rounded()))
+    }
+
+    /// What the Live Activity shows.
+    var activityState: FocusActivityAttributes.ContentState {
+        FocusActivityAttributes.ContentState(startedAt: startedAt, endsAt: endsAt, title: title,
+                                             firstStep: firstStep, areaHex: areaHex,
+                                             extendedMinutes: extendedMinutes)
+    }
+}

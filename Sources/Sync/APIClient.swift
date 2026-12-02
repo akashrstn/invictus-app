@@ -1,0 +1,265 @@
+import Foundation
+
+/// What can go wrong talking to the server.
+enum APIError: Error, Equatable {
+    /// No answer: no network, the server is unreachable, or the request timed out.
+    case offline
+    /// 401: the device token is missing or no longer accepted.
+    case unauthorised
+    /// Any other answer that is not a success, with the server's message when it sent one.
+    case server(status: Int, message: String?)
+    /// A success whose body could not be read.
+    case unreadable
+}
+
+/// The server's API under /app/v1. The session is injectable so tests and the fixture server
+/// can stand in for the network.
+final class APIClient {
+    let baseURL: URL
+    private let session: URLSession
+    private let token: () -> String?
+
+    init(baseURL: URL, session: URLSession = .shared, token: @escaping () -> String?) {
+        self.baseURL = baseURL
+        self.session = session
+        self.token = token
+    }
+
+    /// POST /app/v1/pair. No token needed. A wrong or expired code is `.server(status: 403, ...)`.
+    func pair(code: String, deviceName: String) async throws -> PairResponse {
+        let body: [String: Any] = ["code": code, "device_name": deviceName]
+        let request = try makeRequest("POST", path: "pair", body: body, authorised: false)
+        let data = try await perform(request)
+        return try decode(PairResponse.self, from: data)
+    }
+
+    /// POST /app/v1/pair/request: asks the server to push a new code. No token needed.
+    /// 503 when push is not set up, 429 when asked again within a minute.
+    func requestCode() async throws {
+        let request = try makeRequest("POST", path: "pair/request", body: [:], authorised: false)
+        _ = try await perform(request)
+    }
+
+    /// GET /app/v1/sync?since=<marker>.
+    func sync(since: Int) async throws -> SyncResponse {
+        let request = try makeRequest("GET", path: "sync",
+                                      query: [URLQueryItem(name: "since", value: String(since))])
+        let data = try await perform(request)
+        return try decode(SyncResponse.self, from: data)
+    }
+
+    /// POST /app/v1/actions. One result comes back for each action sent.
+    func send(actions: [ActionPayload]) async throws -> [ActionResult] {
+        let list: [[String: Any]] = actions.map { $0.jsonObject }
+        let request = try makeRequest("POST", path: "actions", body: ["actions": list])
+        let data = try await perform(request)
+        return try decode(ActionsResponse.self, from: data).results
+    }
+
+    // MARK: - Plumbing
+
+    private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
+                             body: [String: Any]? = nil, authorised: Bool = true) throws -> URLRequest {
+        let endpoint = baseURL.appendingPathComponent("app/v1/" + path)
+        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw APIError.unreadable
+        }
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else { throw APIError.unreadable }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if authorised, let bearer = token() {
+            request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        }
+        if let object = body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: object)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        let answer: (Data, URLResponse)
+        do {
+            answer = try await session.data(for: request)
+        } catch {
+            throw APIError.offline
+        }
+        let data = answer.0
+        guard let http = answer.1 as? HTTPURLResponse else { throw APIError.unreadable }
+        switch http.statusCode {
+        case 200..<300:
+            return data
+        case 401:
+            throw APIError.unauthorised
+        default:
+            throw APIError.server(status: http.statusCode, message: APIClient.message(in: data))
+        }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
+    /// The text of an error body: {"error": "..."}, {"detail": "..."} or {"message": "..."}.
+    private static func message(in data: Data) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        for key in ["error", "detail", "message"] {
+            if let text = object[key] as? String { return text }
+        }
+        return nil
+    }
+}
+
+// MARK: - Shapes
+
+struct PairResponse: Decodable, Equatable {
+    let deviceId: String
+    let token: String
+}
+
+/// One action as it goes to the server.
+struct ActionPayload: Equatable {
+    let id: String
+    let type: String
+    let at: String
+    /// The `data` object as JSON.
+    let dataJSON: Data
+
+    var jsonObject: [String: Any] {
+        let data = (try? JSONSerialization.jsonObject(with: dataJSON)) as? [String: Any] ?? [:]
+        return ["id": id, "type": type, "at": at, "data": data]
+    }
+}
+
+struct ActionsResponse: Decodable {
+    let results: [ActionResult]
+}
+
+struct ActionResult: Decodable, Equatable {
+    let id: String
+    /// applied | dropped | duplicate | error
+    let result: String
+    let reason: String?
+}
+
+struct SyncResponse: Decodable {
+    let marker: Int
+    /// True: `changed` is everything; rows not in it are gone.
+    let full: Bool?
+    let changed: SyncTables?
+    let gone: SyncGone?
+    /// Fixture-only feed for now: the whole list of deadlines. The real server does not send it yet.
+    let deadlines: [DeadlineRow]?
+    let serverTime: String?
+}
+
+/// The tables the app caches. Tables it does not use yet are ignored.
+struct SyncTables: Decodable {
+    let blocks: [BlockRow]?
+    let smallTasks: [SmallTaskRow]?
+    let inboxPicks: [PickRow]?
+    let settings: [SettingRow]?
+    let deadlineTicks: [DeadlineTickRow]?
+}
+
+/// Ids of rows that no longer exist, by table.
+struct SyncGone: Decodable {
+    let blocks: [LooseText]?
+    let smallTasks: [LooseText]?
+    let inboxPicks: [LooseText]?
+    let settings: [LooseText]?
+    let deadlineTicks: [LooseText]?
+}
+
+struct BlockRow: Decodable {
+    let id: String
+    let planId: String?
+    let day: String?
+    let startAt: String?
+    let endAt: String?
+    let title: String?
+    let kind: String?
+    let chunkId: String?
+    let linkType: String?
+    let link: String?
+    let state: String?
+    let firstStep: String?
+    let changedAt: String?
+}
+
+struct SmallTaskRow: Decodable {
+    let id: String
+    let title: String?
+    let area: String?
+    let module: String?
+    let createdDay: String?
+    let state: String?
+    let carriedDays: Int?
+    let source: String?
+    let changedAt: String?
+}
+
+struct PickRow: Decodable {
+    let id: String
+    let day: String?
+    let title: String?
+    let area: String?
+    let state: String?
+    let changedAt: String?
+}
+
+struct SettingRow: Decodable {
+    let key: String
+    let value: LooseText?
+    let changedAt: String?
+}
+
+struct DeadlineTickRow: Decodable {
+    let deadlineKey: String
+    let tickedAt: String?
+    let untickedAt: String?
+
+    /// Ticked when the last thing that happened was a tick.
+    var isTicked: Bool {
+        guard let ticked = tickedAt else { return false }
+        guard let unticked = untickedAt else { return true }
+        return ticked >= unticked
+    }
+}
+
+struct DeadlineRow: Decodable {
+    let key: String
+    let title: String
+    let due: String
+    let ticked: Bool
+}
+
+/// A JSON string, number or boolean read as text, so an id or a setting's value can be any of them.
+struct LooseText: Decodable, Equatable {
+    let text: String
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(String.self) {
+            text = value
+        } else if let value = try? container.decode(Int.self) {
+            text = String(value)
+        } else if let value = try? container.decode(Double.self) {
+            text = String(value)
+        } else if let value = try? container.decode(Bool.self) {
+            text = value ? "true" : "false"
+        } else {
+            text = ""
+        }
+    }
+}

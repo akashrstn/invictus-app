@@ -1,0 +1,128 @@
+import XCTest
+import SwiftUI
+import SwiftData
+import UIKit
+@testable import Invictus
+
+/// Renders a view as an iPhone screen (393 x 852 points, scale 2), light and dark.
+/// With SNAPSHOT_DIR set (CI), writes `<name>-light.png` and `<name>-dark.png` there;
+/// without it the images are still rendered, which proves the view renders.
+@MainActor
+enum Snapshot {
+    static let size = CGSize(width: 393, height: 852)
+
+    @discardableResult
+    static func write<V: View>(_ view: V, name: String) -> [UIImage] {
+        var images: [UIImage] = []
+        let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        for (scheme, suffix) in [(ColorScheme.light, "light"), (ColorScheme.dark, "dark")] {
+            let content = view
+                .environment(\.isSnapshot, true)
+                .environment(\.colorScheme, scheme)
+                .frame(width: size.width, height: size.height)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            renderer.proposedSize = ProposedViewSize(size)
+            guard let image = renderer.uiImage else { continue }
+            images.append(image)
+            if let folder, let data = image.pngData() {
+                let directory = URL(fileURLWithPath: folder, isDirectory: true)
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try? data.write(to: directory.appendingPathComponent("\(name)-\(suffix).png"))
+            }
+        }
+        return images
+    }
+}
+
+@MainActor
+final class SnapshotTests: XCTestCase {
+    private let day: TimeInterval = 86_400
+
+    /// A store filled from the fixture server (in-process, no network), and a model on it.
+    private func filledModel() async throws -> AppModel {
+        let container = try makeContainer(inMemory: true)
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: container, api: api)
+        await engine.syncNow()
+        XCTAssertFalse(try container.mainContext.fetch(FetchDescriptor<Block>()).isEmpty)
+        return AppModel(container: container,
+                        options: LaunchOptions(arguments: [], environment: [:]),
+                        tokens: TokenStore(useKeychain: false),
+                        signatureClock: SignatureClock(expiry: Date().addingTimeInterval(1.5 * day)))
+    }
+
+    private func assertRendered(_ images: [UIImage], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(images.count, 2, "light and dark", file: file, line: line)
+        for image in images {
+            XCTAssertEqual(image.size.width, Snapshot.size.width, file: file, line: line)
+            XCTAssertEqual(image.size.height, Snapshot.size.height, file: file, line: line)
+        }
+    }
+
+    func testTabShellToday() async throws {
+        let model = try await filledModel()
+        let view = TabShell(selection: .today).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "today"))
+    }
+
+    /// Today on the fixture day at 08:20 London time: Module A is current, the shift opened with Start.
+    func testTodayMorning() async throws {
+        let model = try await filledModel()
+        let day = DayKey.key(for: Date())
+        let morning = try XCTUnwrap(DayKey.date(day: day, hour: 8, minute: 20))
+        let view = TodayView(now: morning).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "today-morning"))
+    }
+
+    /// Small tasks from the fixture: the library book carried 5 days (flagged) and the guitar,
+    /// with a title typed and Education picked, so Add is live.
+    func testSmallTasks() async throws {
+        let model = try await filledModel()
+        let view = SmallTasksView(now: Date(), title: "Buy stamps", area: "Education")
+            .environment(model)
+            .modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "small-tasks"))
+    }
+
+    func testGym() async throws {
+        let model = try await filledModel()
+        let view = TabShell(selection: .gym).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "gym"))
+    }
+
+    func testMoney() async throws {
+        let model = try await filledModel()
+        let view = TabShell(selection: .money).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "money"))
+    }
+
+    func testPairing() async throws {
+        let model = try await filledModel()
+        let view = PairingView(form: PairingForm(address: "https://example.invalid", code: "123456"))
+            .environment(model)
+        assertRendered(Snapshot.write(view, name: "pairing"))
+    }
+
+    func testSettingsWithTheWarning() {
+        let now = Date()
+        let view = SettingsView(serverAddress: "https://example.invalid",
+                                lastSynced: now.addingTimeInterval(-300),
+                                version: "0.0.1 (1)",
+                                clock: SignatureClock(expiry: now.addingTimeInterval(1.5 * day)),
+                                now: now)
+        assertRendered(Snapshot.write(view, name: "settings"))
+    }
+
+    func testSettingsEarlyInTheWeek() {
+        let now = Date()
+        let view = SettingsView(serverAddress: "https://example.invalid",
+                                lastSynced: now.addingTimeInterval(-60 * 60 * 3),
+                                version: "0.0.1 (1)",
+                                clock: SignatureClock(expiry: now.addingTimeInterval(6 * day)),
+                                now: now)
+        assertRendered(Snapshot.write(view, name: "settings-calm"))
+    }
+}

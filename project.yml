@@ -4,25 +4,68 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+packages:
+  # Crash traces only (task 11): the one third-party package.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: "8.40.0"
 settings:
   base:
-    SWIFT_VERSION: "6.0"
+    # Swift 5 language mode: the code is only compiled on the Mac runners, so strict Swift 6
+    # concurrency errors would cost a CI round each (N3, decided without him).
+    SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.0.1"
     CURRENT_PROJECT_VERSION: "1"
     GENERATE_INFOPLIST_FILE: YES
     TARGETED_DEVICE_FAMILY: "1"
+    # Filled only by CI's archive step from a secret; empty means Sentry never starts.
+    SENTRY_DSN: ""
 targets:
   Invictus:
     type: application
     platform: iOS
-    sources: [Sources]
+    # Shared/ is compiled into the widget extension too (Live Activity attributes, widget snapshot).
+    sources: [Sources, Shared]
+    dependencies:
+      - package: Sentry
+        product: Sentry
+      # An app extension: XcodeGen embeds it in Invictus.app/PlugIns.
+      - target: InvictusWidget
+    # The App Group the widget reads its snapshot from. CI builds unsigned, so it is not
+    # enforced there; SideStore signs it (unverified on a free Apple ID: the app works without it).
+    entitlements:
+      path: Config/Invictus.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.akashrstn.invictus]
     settings:
       base:
         # Fixed on purpose: a free Apple ID allows 10 new App IDs a week.
         PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus
+        # Only the custom keys (SentryDSN); the generated Info.plist adds the rest and merges this.
+        INFOPLIST_FILE: Config/Invictus-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Invictus
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+  InvictusWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: ["Info.plist", "*.entitlements"]
+      - Shared
+    entitlements:
+      path: Widget/InvictusWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.akashrstn.invictus]
+    settings:
+      base:
+        # Fixed on purpose, like the app's: a free Apple ID allows 10 new App IDs a week.
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.widget
+        # NSExtension cannot be set by an INFOPLIST_KEY; the file holds it, the rest is generated.
+        INFOPLIST_FILE: Widget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Invictus
+        SKIP_INSTALL: YES
   InvictusTests:
     type: bundle.unit-test
     platform: iOS
@@ -33,15 +76,32 @@ targets:
       - path: Fixtures
         type: folder
         buildPhase: resources
+      # Folder reference too: tokens.json lands at "Design/tokens.json" in the bundle (TokensTests),
+      # out of reach of the fixtures scan, which looks only at Fixtures/ and the bundle root.
+      - path: Design
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Invictus
+      - package: Sentry
+        product: Sentry
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.tests
+  InvictusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
     dependencies:
       - target: Invictus
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.tests
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.uitests
+        TEST_TARGET_NAME: Invictus
 schemes:
   Invictus:
     build:
       targets:
         Invictus: all
     test:
-      targets: [InvictusTests]
+      targets: [InvictusTests, InvictusUITests]
