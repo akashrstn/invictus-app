@@ -3,7 +3,8 @@ name: build
 # Only the owner's pushes and manual runs. Never pull_request_target; forks get no secrets.
 on:
   push:
-    branches: [main]
+    # Working branches build and test too; only main publishes a release (the release job checks).
+    branches: [main, 'claude/**']
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Unit tests (simulator)
+      - name: Unit and UI tests (simulator)
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c "
@@ -59,9 +60,25 @@ jobs:
                       print(dev['udid']); sys.exit(0)
           sys.exit('no iPhone simulator found')")
           echo "simulator $UDID"
+          mkdir -p build/snapshots
+          # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
           xcodebuild test -project Invictus.xcodeproj -scheme Invictus \
             -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO | tail -n 40
+            -resultBundlePath build/Tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/test.log \
+            | grep -E "error:|warning: .*(never|unused)|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|\*\* BUILD" \
+            | tail -n 400
+
+      - name: Test log and snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: |
+            build/test.log
+            build/snapshots
+          if-no-files-found: ignore
 
       - name: Archive (unsigned)
         run: |
