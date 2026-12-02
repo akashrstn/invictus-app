@@ -70,8 +70,10 @@ jobs:
           # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
           export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
           DEST="platform=iOS Simulator,id=$UDID"
-          show() { grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | tail -n 400; }
-          context() { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit" "$1" | tail -n 150; echo "---- last lines of $1 ----"; tail -n 120 "$1"; }
+          # Lines are cut short and stripped to printable text: a very long log line once cut the step off.
+          clean() { tr -cd '\11\12\40-\176' | cut -c1-400 | sed 's/::/: :/g'; }
+          show() { grep -E "error:|Test Case .*failed|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | clean | tail -n 300; }
+          context() { echo "---- failure context ----"; grep -nE -A8 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|Fatal error|Assertion failed" "$1" | clean | tail -n 200; echo "---- last lines of $1 ----"; tail -n 80 "$1" | clean; }
           st=0
           xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
             CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
@@ -81,7 +83,7 @@ jobs:
             -only-testing:InvictusTests CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
           echo "unit tests: xcodebuild exit $st"
           show < build/test.log || true
-          echo "---- end of the unit test log ----"; tail -n 40 build/test.log
+          echo "---- end of the unit test log ----"; tail -n 40 build/test.log | clean
           [ "$st" = 0 ] || { context build/test.log; exit 1; }
           # UI tests: one more try only when the runner itself failed to start (not on a failing test).
           echo "unit tests passed; UI tests next"
