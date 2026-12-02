@@ -32,7 +32,8 @@ jobs:
     needs: privacy
     # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -83,7 +84,7 @@ jobs:
           show < build/build.log || true
           [ "$st" = 0 ] || { context build/build.log; exit 1; }
           xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
-            -only-testing:InvictusTests -resultBundlePath build/Unit.xcresult \
+            -only-testing:InvictusTests -resultBundlePath build/Unit.xcresult -test-timeouts-enabled YES \
             CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
           echo "unit tests: xcodebuild exit $st"
           show < build/test.log || true

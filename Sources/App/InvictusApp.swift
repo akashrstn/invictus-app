@@ -5,9 +5,13 @@ import UserNotifications
 @main
 struct InvictusApp: App {
     @State private var model: AppModel
+    /// When the app only hosts the unit tests it shows nothing and starts nothing, so it can
+    /// quit as soon as the tests finish.
+    private let isUnitTestHost: Bool
 
     init() {
         let options = LaunchOptions.current
+        isUnitTestHost = options.isUnitTestHost
         CrashReporting.start(options: options)
         if options.resetState {
             AppStore.wipe()
@@ -21,6 +25,7 @@ struct InvictusApp: App {
 
         // The "Start timer" button on a block's notification; set before launch finishes so a
         // tap that opened the app is not missed.
+        if options.isUnitTestHost { return }
         let responder = NotificationResponder.shared
         responder.onStartTimer = { [weak model] blockId in model?.startTimer(blockId: blockId) }
         UNUserNotificationCenter.current().delegate = responder
@@ -28,9 +33,13 @@ struct InvictusApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
-                .modelContainer(model.container)
+            if isUnitTestHost {
+                Color.clear
+            } else {
+                RootView()
+                    .environment(model)
+                    .modelContainer(model.container)
+            }
         }
     }
 }
