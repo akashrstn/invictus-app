@@ -140,16 +140,18 @@ struct TodayView: View {
         )
     }
 
+    /// The block buttons, through BlockActions on the engine's queue.
     private func blockActions(dayKey: String) -> BlockCardActions {
-        let engine = model.engine
+        guard let engine = model.engine else { return BlockCardActions() }
+        let actions = BlockActions(engine: engine)
         return BlockCardActions(
-            start: { id in engine?.perform(.startBlock(id)) },
-            done: { id in engine?.perform(.tickBlock(id)) },
-            undo: { id in engine?.perform(.untickBlock(id)) },
-            notNeeded: { id in engine?.perform(.notNeededBlock(id)) },
-            replan: { engine?.perform(.replanFromNow(day: dayKey)) },
+            start: { id in actions.start(id) },
+            done: { id in actions.done(id) },
+            undo: { id in actions.notDone(id) },
+            notNeeded: { id in actions.notNeeded(id) },
+            replan: { actions.replanFromNow(day: dayKey) },
             // The focus timer arrives later; opening it starts the block.
-            openTimer: { id in engine?.perform(.startBlock(id)) }
+            openTimer: { id in actions.start(id) }
         )
     }
 

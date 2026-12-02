@@ -3,11 +3,12 @@ import SwiftData
 
 /// What the app was launched with. UI tests pass `-fixtureServer` (invented data, no network),
 /// `-resetState` (wipe the store and the Keychain item first) and `-unpaired` (start on pairing
-/// even in fixture mode).
+/// even in fixture mode). `-fixtureOffline` makes the fixture server go offline after its first sync.
 struct LaunchOptions: Equatable {
     var fixtureServer: Bool
     var resetState: Bool
     var unpaired: Bool
+    var fixtureOffline: Bool
     /// The app is only hosting unit tests: in-memory store, no Keychain.
     var isUnitTestHost: Bool
 
@@ -15,6 +16,7 @@ struct LaunchOptions: Equatable {
         fixtureServer = arguments.contains("-fixtureServer")
         resetState = arguments.contains("-resetState")
         unpaired = arguments.contains("-unpaired")
+        fixtureOffline = arguments.contains("-fixtureOffline")
         isUnitTestHost = environment["XCTestConfigurationFilePath"] != nil
     }
 
