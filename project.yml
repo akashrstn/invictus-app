@@ -35,6 +35,11 @@ targets:
       - path: Fixtures
         type: folder
         buildPhase: resources
+      # Folder reference too: tokens.json lands at "Design/tokens.json" in the bundle (TokensTests),
+      # out of reach of the fixtures scan, which looks only at Fixtures/ and the bundle root.
+      - path: Design
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Invictus
     settings:
