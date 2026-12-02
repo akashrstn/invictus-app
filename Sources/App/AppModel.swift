@@ -1,0 +1,137 @@
+import Foundation
+import Observation
+import SwiftData
+import SwiftUI
+import UIKit
+
+/// What the whole app shares: the store, the token, and the sync engine once paired.
+/// The engine is made for one server address, so pairing makes a new one.
+@MainActor
+@Observable
+final class AppModel {
+    let container: ModelContainer
+    let options: LaunchOptions
+    let tokens: TokenStore
+    /// When the app's signature runs out; nil if it cannot be read.
+    let signatureClock: SignatureClock?
+
+    private(set) var engine: SyncEngine? = nil
+    /// The server this phone pairs with, as saved; kept after unpairing so only a code is needed.
+    private(set) var serverAddress: String? = nil
+
+    @ObservationIgnored private var isActive = false
+
+    init(container: ModelContainer, options: LaunchOptions, tokens: TokenStore,
+         signatureClock: SignatureClock? = SignatureClock.forBundle(.main)) {
+        self.container = container
+        self.options = options
+        self.tokens = tokens
+        self.signatureClock = signatureClock
+
+        let context = container.mainContext
+        let state = try? SyncState.current(in: context)
+        if options.fixtureServer && !options.unpaired {
+            // Fixture mode is paired from the start; its tokens live only as long as the process.
+            let fixture = FixtureServer.shared
+            tokens.save(fixture.issueToken())
+            if state?.serverURL != fixture.baseURL.absoluteString { state?.marker = 0 }
+            state?.serverURL = fixture.baseURL.absoluteString
+            if state?.deviceId == nil { state?.deviceId = "fixture-device" }
+        }
+        try? context.save()
+        serverAddress = state?.serverURL
+
+        if tokens.token != nil, let text = serverAddress, let url = URL(string: text) {
+            startEngine(url)
+        }
+    }
+
+    /// Paired, and the server has not turned the token away.
+    var isPaired: Bool {
+        guard let engine else { return false }
+        return !engine.needsPairing
+    }
+
+    var lastSyncedAt: Date? { engine?.lastSyncedAt }
+
+    // MARK: - Pairing
+
+    /// Fixture mode always talks to the fixture server, whatever was typed.
+    func endpoint(for address: String) -> URL? {
+        options.fixtureServer ? FixtureServer.shared.baseURL : ServerAddress.url(from: address)
+    }
+
+    /// POST pair/request: the server pushes a new code to the phone.
+    func requestCode(address: String) async throws {
+        guard let url = endpoint(for: address) else { throw PairingFailure.badAddress }
+        let api = APIClient(baseURL: url, session: makeSession(), token: { nil })
+        try await api.requestCode()
+    }
+
+    /// POST pair; on success the token goes to the Keychain, the address and device id to
+    /// SyncState, and a new engine starts syncing.
+    func pair(address: String, code: String) async throws {
+        guard let url = endpoint(for: address) else { throw PairingFailure.badAddress }
+        let api = APIClient(baseURL: url, session: makeSession(), token: { nil })
+        let answer = try await api.pair(code: code, deviceName: UIDevice.current.name)
+        tokens.save(answer.token)
+
+        let context = container.mainContext
+        let state = try SyncState.current(in: context)
+        // Another server: start from nothing.
+        if state.serverURL != url.absoluteString { state.marker = 0 }
+        state.serverURL = url.absoluteString
+        state.deviceId = answer.deviceId
+        try context.save()
+        startEngine(url)
+    }
+
+    /// Forgets the token. The cache and the address stay.
+    func unpair() {
+        stopEngine()
+        tokens.clear()
+        let context = container.mainContext
+        if let state = try? SyncState.current(in: context) {
+            state.deviceId = nil
+            try? context.save()
+        }
+    }
+
+    // MARK: - Triggers
+
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        isActive = (phase == .active)
+        if isActive {
+            engine?.sceneBecameActive()
+        } else {
+            engine?.sceneBecameInactive()
+        }
+    }
+
+    func refresh() async {
+        await engine?.syncNow(force: true)
+    }
+
+    // MARK: - Engine
+
+    private func makeSession() -> URLSession {
+        options.fixtureServer ? FixtureServer.session() : URLSession.shared
+    }
+
+    private func startEngine(_ url: URL) {
+        stopEngine()
+        let store = tokens
+        let api = APIClient(baseURL: url, session: makeSession(), token: { store.token })
+        let made = SyncEngine(container: container, api: api)
+        engine = made
+        serverAddress = url.absoluteString
+        made.startNetworkMonitor()
+        if isActive { made.sceneBecameActive() }
+    }
+
+    private func stopEngine() {
+        engine?.sceneBecameInactive()
+        engine?.stopNetworkMonitor()
+        engine = nil
+    }
+}
