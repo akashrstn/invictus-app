@@ -27,6 +27,8 @@ final class SyncEngine {
     }
 
     private let context: ModelContext
+    /// Kept so the store outlives its context: a context whose container is gone crashes.
+    private let container: ModelContainer
     private let api: APIClient
     private let now: () -> Date
     @ObservationIgnored private var monitor: NWPathMonitor?
@@ -38,6 +40,7 @@ final class SyncEngine {
     init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { Date() }) {
         let context = container.mainContext
         self.context = context
+        self.container = container
         self.api = api
         self.now = now
         self.queue = ActionQueue(context: context, api: api, now: now)
