@@ -63,15 +63,31 @@ jobs:
           sys.exit('no iPhone simulator found')")
           echo "simulator $UDID"
           mkdir -p build/snapshots
+          # Boot first and wait: a cold simulator on these runners made the UI test runner time out
+          # ("Timed out waiting for AX loaded notification").
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
           # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
           export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
-          xcodebuild test -project Invictus.xcodeproj -scheme Invictus \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            -resultBundlePath build/Tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/test.log \
-            | grep -E "error:|warning: .*(never|unused)|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|\*\* BUILD" \
-            | tail -n 400 \
-            || { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|signing" build/test.log | tail -n 250; exit 1; }
+          DEST="platform=iOS Simulator,id=$UDID"
+          show() { grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | tail -n 400; }
+          context() { echo "---- failure context ----"; grep -nE -A6 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit" "$1" | tail -n 250; }
+          xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/build.log | show || { context build/build.log; exit 1; }
+          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
+            -only-testing:InvictusTests CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/test.log | show || { context build/test.log; exit 1; }
+          # UI tests: one more try only when the runner itself failed to start (not on a failing test).
+          for try in 1 2; do
+            if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" \
+                -only-testing:InvictusUITests CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1; then
+              show < build/uitest.log; break
+            fi
+            show < build/uitest.log
+            if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
+              echo "UI test runner failed to start; trying once more"; continue
+            fi
+            context build/uitest.log; exit 1
+          done
 
       - name: Test log and snapshots
         if: always()
@@ -79,7 +95,7 @@ jobs:
         with:
           name: tests
           path: |
-            build/test.log
+            build/*.log
             build/snapshots
           if-no-files-found: ignore
 
