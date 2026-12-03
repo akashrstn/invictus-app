@@ -1,0 +1,219 @@
+import Foundation
+
+/// His per-block replan (3 Dec 2026), worked out on the phone so the sheet can show the exact
+/// result before one confirm: each missed block gets Now (the next free time from now, in his
+/// order), Later (off today; a board chunk is offered again the next night) or Keep (stays at
+/// its planned time). Blocks he is not asked about never move. The server checks the same
+/// result (`replan_blocks`) and refuses all of it if the day changed meanwhile.
+enum ReplanChoice: String, CaseIterable, Identifiable {
+    case now, later, keep
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .now: return "Now"
+        case .later: return "Later"
+        case .keep: return "Keep"
+        }
+    }
+}
+
+struct ReplanPlanner {
+    /// A block as the planner needs it: pure values, so tests need no store.
+    struct Item: Equatable {
+        var id: String
+        var title: String
+        var start: Date
+        var end: Date
+        var startText: String
+        var endText: String
+        var state: String
+        var isFixed: Bool
+        var onBoard: Bool
+
+        var length: TimeInterval { end.timeIntervalSince(start) }
+        var minutes: Int { Int((length / 60).rounded()) }
+    }
+
+    /// Where a block ends up.
+    enum Destination: Equatable {
+        /// Now: today, at this slot.
+        case slot(start: Date, end: Date)
+        /// Now was chosen but nothing fits before the day ends.
+        case noRoom
+        /// Later: off today; `onBoard` says whether a board chunk comes back the next night.
+        case off(onBoard: Bool)
+        /// Keep: where it was.
+        case stays
+    }
+
+    struct Entry: Equatable, Identifiable {
+        var item: Item
+        var choice: ReplanChoice
+        var destination: Destination
+        var id: String { item.id }
+    }
+
+    /// Slots start on a 5 minute mark.
+    static let step: TimeInterval = 5 * 60
+
+    let items: [Item]
+    let now: Date
+    /// No Now slot may end after this (the app keeps to midnight; the server allows 04:00).
+    let latestEnd: Date
+
+    init(items: [Item], now: Date, latestEnd: Date) {
+        self.items = items.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+        self.now = now
+        self.latestEnd = latestEnd
+    }
+
+    /// The blocks to ask about: planned (not started, not finished), not fixed, and their start
+    /// has passed, so they were missed or are under way without being started. In his order.
+    var affected: [Item] {
+        items.filter { $0.state == Block.statePlanned && !$0.isFixed && $0.start < now }
+    }
+
+    /// The first moment a Now block may start: now, up to the next 5 minute mark.
+    var earliest: Date {
+        let seconds = now.timeIntervalSinceReferenceDate
+        return Date(timeIntervalSinceReferenceDate: (seconds / ReplanPlanner.step).rounded(.up) * ReplanPlanner.step)
+    }
+
+    /// The default: Now for every block, which he can change per block.
+    func defaultChoices() -> [String: ReplanChoice] {
+        Dictionary(uniqueKeysWithValues: affected.map { ($0.id, ReplanChoice.now) })
+    }
+
+    /// What each affected block's choice comes to. Now blocks are placed in order into the free
+    /// time from `earliest`, each after the one before (his order is kept), around everything
+    /// still on the day; a gap too short is skipped, an exact fit is used.
+    func preview(_ choices: [String: ReplanChoice]) -> [Entry] {
+        let asked = affected
+        let leaving = Set(asked.filter { (choices[$0.id] ?? .now) != .keep }.map(\.id))
+        var taken: [(Date, Date)] = items
+            .filter { !leaving.contains($0.id) && ($0.state == Block.statePlanned || $0.state == Block.stateStarted) }
+            .map { ($0.start, $0.end) }
+        var cursor = earliest
+        var entries: [Entry] = []
+        for item in asked {
+            let choice = choices[item.id] ?? .now
+            switch choice {
+            case .keep:
+                entries.append(Entry(item: item, choice: choice, destination: .stays))
+            case .later:
+                entries.append(Entry(item: item, choice: choice, destination: .off(onBoard: item.onBoard)))
+            case .now:
+                if let start = ReplanPlanner.firstFit(length: item.length, from: cursor, taken: taken, latestEnd: latestEnd) {
+                    let end = start.addingTimeInterval(item.length)
+                    taken.append((start, end))
+                    cursor = end
+                    entries.append(Entry(item: item, choice: choice, destination: .slot(start: start, end: end)))
+                } else {
+                    entries.append(Entry(item: item, choice: choice, destination: .noRoom))
+                }
+            }
+        }
+        return entries
+    }
+
+    /// The earliest start at or after `from` where `length` fits without touching `taken`.
+    static func firstFit(length: TimeInterval, from: Date, taken: [(Date, Date)], latestEnd: Date) -> Date? {
+        var start = from
+        var moved = true
+        while moved {
+            moved = false
+            for (s, e) in taken where s < start.addingTimeInterval(length) && e > start {
+                start = e
+                moved = true
+            }
+        }
+        return start.addingTimeInterval(length) <= latestEnd ? start : nil
+    }
+
+    /// Something to send: false while any Now block has no room, or nothing would change.
+    static func canConfirm(_ entries: [Entry]) -> Bool {
+        if entries.contains(where: { $0.destination == .noRoom }) { return false }
+        return entries.contains { $0.choice != .keep }
+    }
+
+    /// The confirm button: "Move 2 blocks", "Take 1 block off today", "Move 1, take 1 off".
+    static func confirmTitle(_ entries: [Entry]) -> String {
+        let moving = entries.filter { $0.choice == .now }.count
+        let off = entries.filter { $0.choice == .later }.count
+        func blocks(_ n: Int) -> String { n == 1 ? "1 block" : "\(n) blocks" }
+        switch (moving, off) {
+        case (0, 0): return "Nothing to change"
+        case (_, 0): return "Move \(blocks(moving))"
+        case (0, _): return "Take \(blocks(off)) off today"
+        default: return "Move \(moving), take \(off) off"
+        }
+    }
+
+    /// The line Today shows after a confirm: "Moved 2 blocks", "Took 1 block off today".
+    static func doneLine(_ entries: [Entry]) -> String {
+        let moving = entries.filter { $0.choice == .now }.count
+        let off = entries.filter { $0.choice == .later }.count
+        func blocks(_ n: Int) -> String { n == 1 ? "1 block" : "\(n) blocks" }
+        switch (moving, off) {
+        case (_, 0): return "Moved \(blocks(moving)). The rest of today stays as it was."
+        case (0, _): return "Took \(blocks(off)) off today."
+        default: return "Moved \(moving) and took \(off) off today."
+        }
+    }
+
+    /// The action's `moves`, in the server's words.
+    static func moves(_ entries: [Entry]) -> [[String: Any]] {
+        entries.map { entry in
+            var move: [String: Any] = [
+                "block_id": entry.item.id, "choice": entry.choice.rawValue,
+                "seen_start_at": entry.item.startText, "seen_end_at": entry.item.endText,
+            ]
+            if case let .slot(start, end) = entry.destination {
+                move["start_at"] = ISOTime.string(from: start)
+                move["end_at"] = ISOTime.string(from: end)
+            }
+            return move
+        }
+    }
+
+    /// "Today 16:15 to 17:05", "No room left today", "Back to its board", "Off today", "Stays at 08:00".
+    static func destinationText(_ entry: Entry) -> String {
+        switch entry.destination {
+        case let .slot(start, end):
+            return "Today \(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
+        case .noRoom:
+            return "No room left today"
+        case .off(let onBoard):
+            return onBoard ? "Back to its board for tomorrow night" : "Off today"
+        case .stays:
+            return "Stays at \(TimelineLayout.clock(entry.item.start))"
+        }
+    }
+
+    /// "50 min", "1 h 30 min".
+    static func lengthText(minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        if h == 0 { return "\(m) min" }
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
+}
+
+extension ReplanPlanner.Item {
+    init?(_ block: Block) {
+        guard let start = block.start, let end = block.end else { return nil }
+        self.init(id: block.id, title: block.title, start: start, end: end,
+                  startText: block.startAt, endText: block.endAt, state: block.state,
+                  isFixed: block.kind == "fixed", onBoard: block.chunkId != nil)
+    }
+}
+
+extension ReplanPlanner {
+    /// The planner for a day's cached blocks, keeping Now slots before midnight.
+    static func forDay(_ blocks: [Block], day: String, now: Date) -> ReplanPlanner {
+        let items = blocks.filter { $0.day == day }.compactMap(Item.init)
+        // Hours before 04:00 belong to the day key, so 00:00 is the midnight that ends it.
+        let midnight = DayKey.date(day: day, hour: 0, minute: 0) ?? now.addingTimeInterval(24 * 3600)
+        return ReplanPlanner(items: items, now: now, latestEnd: max(midnight, now))
+    }
+}

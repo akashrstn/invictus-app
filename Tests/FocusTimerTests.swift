@@ -11,7 +11,7 @@ final class FocusTimerTests: XCTestCase {
 
     private func state(planned: Int = 25, extended: Int = 0) -> FocusTimerState {
         FocusTimerState(id: "t1", blockId: "b1", title: "Module A: read chapter 2",
-                        firstStep: "Open the book at page 31", area: "education", areaHex: "#E8175D",
+                        firstStep: "Open the book at page 31", area: "education", areaHex: "#E3175B",
                         startedAt: start, plannedMinutes: planned, extendedMinutes: extended)
     }
 
@@ -103,7 +103,7 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(content.startedAt, start)
         XCTAssertEqual(content.title, "Module A: read chapter 2")
         XCTAssertEqual(content.firstStep, "Open the book at page 31")
-        XCTAssertEqual(content.areaHex, "#E8175D")
+        XCTAssertEqual(content.areaHex, "#E3175B")
         XCTAssertEqual(content.extendedMinutes, 25)
     }
 
@@ -209,13 +209,15 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertNil(bench.controller.timer)
     }
 
-    func testReplanQueuesReplanFromNow() throws {
+    /// Replan from the timer opens Today's per-block sheet; nothing is queued and the timer runs on.
+    func testReplanOpensTheSheetAndKeepsTheTimer() throws {
         let bench = try makeBench(now: start)
         bench.controller.start(block: bench.block)
         bench.controller.replan()
-        XCTAssertEqual(try types(bench.queue), ["start_timer", "stop_timer", "replan_from_now"])
-        XCTAssertEqual(try bench.queue.pending()[2].dataObject["day"] as? String, DayKey.key(for: start))
-        XCTAssertNil(bench.controller.timer)
+        XCTAssertEqual(try types(bench.queue), ["start_timer"])
+        XCTAssertNotNil(bench.controller.timer)
+        XCTAssertFalse(bench.controller.isShowing)
+        XCTAssertTrue(bench.controller.replanRequested)
     }
 
     func testTheRunningTimerSurvivesARelaunch() throws {
@@ -231,6 +233,20 @@ final class FocusTimerTests: XCTestCase {
         bench.controller.done()
         let afterDone = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { self.start })
         XCTAssertNil(afterDone.timer)
+    }
+
+    /// A timer that ran out while the app was away is kept for Done, but not shown again and
+    /// not counted as running (so it cannot hold the 22:00 lock on "running only").
+    func testAnExpiredTimerIsKeptButNotShownOrRunning() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let saved = try XCTUnwrap(bench.controller.timer)
+        let after = saved.endsAt.addingTimeInterval(30 * 60)
+        let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { after })
+        XCTAssertEqual(relaunched.timer, saved)
+        XCTAssertFalse(relaunched.isShowing)
+        XCTAssertFalse(relaunched.isRunning(at: after))
+        XCTAssertTrue(relaunched.isRunning(at: saved.startedAt.addingTimeInterval(60)))
     }
 
     func testALongFinishedTimerIsNotRestored() throws {

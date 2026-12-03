@@ -28,12 +28,12 @@ struct PairingView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                     Text("Pair this phone")
-                        .font(.display(Tokens.Text.xxxl))
+                        .scaledDisplay(Tokens.Text.xxxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.pairing")
                     Text("Connect to your server once. The phone keeps a token and syncs from then on.")
-                        .font(.system(size: Tokens.Text.md))
+                        .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.muted)
                 }
 
@@ -59,7 +59,7 @@ struct PairingView: View {
                                      @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: Tokens.Space.s3) {
             Text("\(number)")
-                .font(.system(size: Tokens.Text.sm, weight: .bold, design: .rounded))
+                .scaledDisplay(Tokens.Text.sm, weight: .bold, digits: false)
                 .monospacedDigit()
                 .foregroundStyle(palette.ink)
                 .frame(width: 28, height: 28)
@@ -67,7 +67,7 @@ struct PairingView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 Text(title)
-                    .font(.display(Tokens.Text.lg, weight: .bold))
+                    .scaledDisplay(Tokens.Text.lg, weight: .bold, digits: false)
                     .foregroundStyle(palette.ink)
                     .padding(.top, 2)
                 content()
@@ -94,7 +94,7 @@ struct PairingView: View {
                     .accessibilityIdentifier("pair.address")
             }
         }
-        .font(.system(size: Tokens.Text.md))
+        .scaledFont(Tokens.Text.md)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
@@ -128,7 +128,7 @@ struct PairingView: View {
             }
 
             Text(form.hint)
-                .font(.system(size: Tokens.Text.sm))
+                .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("pair.hint")
 
@@ -149,7 +149,7 @@ struct PairingView: View {
         return HStack(spacing: Tokens.Space.s2) {
             ForEach(0..<4, id: \.self) { index in
                 Text(index < characters.count ? String(characters[index]) : " ")
-                    .font(.display(Tokens.Text.xxl, weight: .bold))
+                    .scaledDisplay(Tokens.Text.xxl, weight: .bold, digits: false)
                     .monospacedDigit()
                     .foregroundStyle(palette.ink)
                     .frame(maxWidth: .infinity)
@@ -178,7 +178,7 @@ struct PairingView: View {
 
             if let message {
                 Text(message)
-                    .font(.system(size: Tokens.Text.sm))
+                    .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.ink)
                     .accessibilityIdentifier("pair.message")
             }

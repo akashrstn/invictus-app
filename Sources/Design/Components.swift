@@ -64,7 +64,7 @@ private struct PillButtonBody: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         configuration.label
-            .font(.system(size: Tokens.Text.md, weight: .semibold))
+            .scaledFont(Tokens.Text.md, weight: .semibold)
             .foregroundStyle(primary ? palette.buttonInk : palette.ink)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
             .padding(.horizontal, Tokens.Space.s4)
@@ -83,10 +83,72 @@ struct WarningChip: View {
             Image(systemName: "exclamationmark.circle")
             Text(text)
         }
-        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+        .scaledFont(Tokens.Text.sm, weight: .semibold)
         .foregroundStyle(Tokens.warning)
         .padding(.horizontal, Tokens.Space.s2)
         .padding(.vertical, Tokens.Space.s1)
         .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.chip).stroke(Tokens.warning, lineWidth: 1.5))
+    }
+}
+
+// MARK: - Type that follows the text size setting
+
+/// A token size that grows and shrinks with the person's text size (Dynamic Type), relative to
+/// a text style, so 17 stays 17 at the default size. `display` uses SF Pro Rounded.
+private struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+    let monospacedDigits: Bool
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design, relativeTo style: Font.TextStyle, monospacedDigits: Bool) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+        self.design = design
+        self.monospacedDigits = monospacedDigits
+    }
+
+    func body(content: Content) -> some View {
+        let font = Font.system(size: size, weight: weight, design: design)
+        content.font(monospacedDigits ? font.monospacedDigit() : font)
+    }
+}
+
+extension View {
+    /// Body text at a token size that follows Dynamic Type.
+    func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body,
+                    digits: Bool = false) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: .default, relativeTo: style, monospacedDigits: digits))
+    }
+
+    /// Display type (SF Pro Rounded) at a token size that follows Dynamic Type.
+    func scaledDisplay(_ size: CGFloat, weight: Font.Weight = .heavy, relativeTo style: Font.TextStyle = .title,
+                       digits: Bool = true) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: .rounded, relativeTo: style, monospacedDigits: digits))
+    }
+}
+
+// MARK: - Motion
+
+/// The design's motion (design.md): presses 120 ms, state changes 220 ms, sheets and screen
+/// changes 420 ms, all ease out (0.2, 0, 0, 1). With Reduce Motion everything is a 120 ms fade
+/// and nothing slides or scales.
+enum Motion {
+    static let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0), endControlPoint: UnitPoint(x: 0, y: 1))
+
+    static func press(_ reduce: Bool) -> Animation { .timingCurve(curve, duration: Tokens.Duration.micro) }
+    static func state(_ reduce: Bool) -> Animation {
+        reduce ? .easeOut(duration: Tokens.Duration.micro) : .timingCurve(curve, duration: Tokens.Duration.short)
+    }
+    static func screen(_ reduce: Bool) -> Animation {
+        reduce ? .easeOut(duration: Tokens.Duration.micro) : .timingCurve(curve, duration: Tokens.Duration.long)
+    }
+}
+
+extension Tokens {
+    /// Crimson as text (a warning line, "Time is up"). The crimson itself on the light paper;
+    /// on the dark paper a lighter crimson so body-size text reaches 4.5:1.
+    static func warningText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: "#F06A82") : warning
     }
 }

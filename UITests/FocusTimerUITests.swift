@@ -32,16 +32,17 @@ final class FocusTimerUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false OR hittable == false"), evaluatedWith: tab)
         waitForExpectations(timeout: 5)
 
-        let remaining = app.descendants(matching: .any)["timer.remaining"]
+        // The clock reads its whole minutes left as its value.
+        let remaining = app.descendants(matching: .any)["timer.clock"]
         XCTAssertTrue(remaining.exists)
-        let before = Int(remaining.label) ?? -1
+        let before = Int(remaining.value as? String ?? "") ?? -1
         XCTAssertGreaterThan(before, 0)
 
         app.buttons["timer.plus25"].tap()
         // 25 more minutes (24 if a minute ticked over in between).
         var after = before
         for _ in 0..<10 {
-            after = Int(remaining.label) ?? 0
+            after = Int(remaining.value as? String ?? "") ?? 0
             if after >= before + 24 { break }
             Thread.sleep(forTimeInterval: 0.5)
         }

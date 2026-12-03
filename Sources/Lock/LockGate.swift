@@ -72,7 +72,7 @@ struct LockGate<Content: View>: View {
                 routed(now: fixed)
             } else {
                 TimelineView(.everyMinute) { timeline in
-                    routed(now: timeline.date)
+                    routed(now: AppClock.shifted(timeline.date))
                 }
             }
         }
@@ -91,7 +91,7 @@ struct LockGate<Content: View>: View {
         let target = DayKey.key(today, addingDays: 1)
         let snapshot = caches.first?.snapshot
         var local = LockLocal()
-        local.timerRunning = model.focus.timer != nil
+        local.timerRunning = model.focus.isRunning(at: now)
         for action in queued where action.type == "skip_plan" {
             if let day = action.dataObject["day"] as? String { local.queuedSkipDays.insert(day) }
         }
@@ -143,16 +143,16 @@ struct LockGate<Content: View>: View {
     @ViewBuilder
     private func screen(for route: Route) -> some View {
         switch route.screen {
-        case .normal, .morningPlanning:
-            content
-        case .normalTomorrowShown:
+        case .normal, .morningPlanning, .normalTomorrowShown, .normalMorningPlanning:
+            // One branch with an optional banner, so a route change between these keeps Today
+            // the same view (its scroll position, open blocks and sheets).
             content.safeAreaInset(edge: .top, spacing: 0) {
-                LockBanner(text: tomorrowLine(target: route.target), identifier: "lock.tomorrowShown")
-            }
-        case .normalMorningPlanning:
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                LockBanner(text: "Not tonight. The morning opens on the planning sheet.",
-                           identifier: "lock.skippedBanner")
+                if route.screen == .normalTomorrowShown {
+                    LockBanner(text: tomorrowLine(target: route.target), identifier: "lock.tomorrowShown")
+                } else if route.screen == .normalMorningPlanning {
+                    LockBanner(text: "Not tonight. The morning opens on the planning sheet.",
+                               identifier: "lock.skippedBanner")
+                }
             }
         case .nightLocked:
             night
@@ -171,7 +171,7 @@ struct LockGate<Content: View>: View {
             .accessibilityIdentifier("lock.nightScreen")
             .overlay(alignment: .topTrailing) {
                 Button("Not tonight") { showingNotTonight = true }
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .buttonStyle(.bordered)
                     .padding(.trailing, Tokens.Space.s4)
                     .padding(.top, Tokens.Space.s2)

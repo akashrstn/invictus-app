@@ -13,7 +13,6 @@ struct TodayView: View {
     @Query private var deadlines: [Deadline]
     @Query private var smallTasks: [SmallTask]
     @Query private var settings: [Setting]
-    @Query private var syncStates: [SyncState]
 
     @State private var showingSettings = false
     @State private var showingSearch = false
@@ -23,6 +22,12 @@ struct TodayView: View {
     @State private var toggled: Set<String> = []
     /// Collapse all / Open all: what a block is by default before any single tap.
     @State private var openMode: OpenMode = .auto
+    /// The replan sheet, and his choices in it: kept after a cancel or a refused replan, so
+    /// opening it again shows what he chose (a draft is never lost).
+    @State private var showingReplan = false
+    @State private var replanChoices: [String: ReplanChoice] = [:]
+    /// "Moved 2 blocks" for a few seconds after he confirms.
+    @State private var replannedLine: String?
 
     /// A fixed moment for snapshots; nil follows the clock.
     private let fixedNow: Date?
@@ -56,6 +61,16 @@ struct TodayView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingReplan) {
+            replanSheet
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: model.focus.replanRequested, initial: true) { _, requested in
+            guard requested else { return }
+            model.focus.replanRequested = false
+            openReplan()
+        }
         .fullScreenCover(isPresented: $showingNight) {
             NightView(onClose: { showingNight = false })
                 .environment(model)
@@ -66,6 +81,7 @@ struct TodayView: View {
     private func page(now: Date) -> some View {
         let dayKey = DayKey.key(for: now)
         let today = todayBlocks(dayKey: dayKey)
+        let summary = NowSummary.make(today, now: now)
         let due = TimelineLayout.dueSoon(deadlines, today: dayKey)
         let footer = TimelineLayout.footerLine(smallTasks: openSmallTasks.count, stuck: 0)
         return ScreenScroll {
@@ -74,17 +90,23 @@ struct TodayView: View {
                     SearchStub()
                 }
                 header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
+                status
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
+                }
+                lead(summary, blocks: today, now: now)
+                if !summary.missed.isEmpty {
+                    MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
+                              onReplan: { openReplan() })
                 }
                 if showsNightEntry(now: now) {
                     NightEntryRow { showingNight = true }
                 }
-                if today.isEmpty {
-                    PlanningStub()
-                } else {
-                    openButtons
-                    timeline(today, dayKey: dayKey, now: now)
+                if !today.isEmpty {
+                    VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                        dayHeading
+                        timeline(today, dayKey: dayKey, now: now, featured: summary.featuredId)
+                    }
                 }
                 if !due.isEmpty {
                     DueSection(deadlines: due, today: dayKey) { deadline in
@@ -94,7 +116,7 @@ struct TodayView: View {
                 if let footer {
                     Button { showingSmallTasks = true } label: {
                         Text(footer)
-                            .font(.system(size: Tokens.Text.sm))
+                            .scaledFont(Tokens.Text.sm)
                             .foregroundStyle(palette.muted)
                             .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
                             .contentShape(Rectangle())
@@ -104,14 +126,77 @@ struct TodayView: View {
                 }
             }
             .padding(Tokens.Space.s4)
-            .padding(.top, Tokens.Space.s3)
+            .padding(.top, Tokens.Space.s2)
             // Room for the floating tab bar and the +.
             .padding(.bottom, 160)
         }
         .refreshable {
             showingSearch = true
             await model.refresh()
+            showingSearch = false
         }
+    }
+
+    /// The Now card, or what stands in for it when nothing is on or next.
+    @ViewBuilder
+    private func lead(_ summary: NowSummary, blocks: [Block], now: Date) -> some View {
+        switch summary.lead {
+        case .current(let id), .next(let id):
+            if let block = blocks.first(where: { $0.id == id }) {
+                let isCurrent = summary.lead == .current(id: id)
+                NowCard(block: block, isCurrent: isCurrent, now: now,
+                        onPrimary: { model.startTimer(blockId: block.id) },
+                        onDone: { model.focus.actions?.done(block.id) })
+                    .id(block.id)
+                    .transition(.opacity)
+            }
+        case .dayDone:
+            QuietCard(title: "That's today done", detail: "Nothing left to start. Tomorrow's plan opens from 18:00.",
+                      identifier: "today.dayDone")
+        case .noPlan:
+            PlanningStub()
+        }
+    }
+
+    /// The quiet status line: a dropped change first, then a replan just made, then offline.
+    @ViewBuilder
+    private var status: some View {
+        if let notice = model.engine?.notice {
+            StatusLine(text: notice, symbol: "exclamationmark.circle", identifier: "today.notice", warning: true,
+                       onTap: { withAnimation(Motion.state(reduceMotion)) { model.engine?.notice = nil } })
+                .transition(.opacity)
+        } else if let replannedLine {
+            StatusLine(text: replannedLine, symbol: "checkmark.circle", identifier: "today.replanned")
+                .transition(.opacity)
+        } else if let engine = model.engine, engine.isOffline {
+            let waiting = engine.queue.pendingCount
+            StatusLine(text: waiting == 0 ? "Offline. Showing what the phone last had."
+                       : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.",
+                       symbol: "wifi.slash", identifier: "today.status")
+                .transition(.opacity)
+        }
+    }
+
+    /// "Your day" with Collapse all and Open all, each a full 44 point target.
+    private var dayHeading: some View {
+        HStack(alignment: .center, spacing: Tokens.Space.s2) {
+            Text("Your day")
+                .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
+                .foregroundStyle(palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button("Collapse all") { setOpenMode(.collapsed) }
+                .accessibilityIdentifier("today.collapseAll")
+                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                .contentShape(Rectangle())
+            Button("Open all") { setOpenMode(.open) }
+                .accessibilityIdentifier("today.openAll")
+                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                .contentShape(Rectangle())
+        }
+        .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+        .foregroundStyle(palette.muted)
+        .buttonStyle(.plain)
     }
 
     // MARK: - Pieces
@@ -119,9 +204,9 @@ struct TodayView: View {
     private func header(dayKey: String, warning: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
             Text(TodayView.title(dayKey: dayKey))
-                .font(.display(Tokens.Text.xxxl))
+                .scaledDisplay(Tokens.Text.xxl, digits: false)
                 .foregroundStyle(palette.ink)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.today")
             Spacer(minLength: 0)
@@ -129,7 +214,7 @@ struct TodayView: View {
         }
     }
 
-    private func timeline(_ today: [Block], dayKey: String, now: Date) -> some View {
+    private func timeline(_ today: [Block], dayKey: String, now: Date, featured: String?) -> some View {
         let items = today.compactMap { block -> TimelineLayout.Item? in
             guard let start = block.start, let end = block.end else { return nil }
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
@@ -146,7 +231,7 @@ struct TodayView: View {
                 let item = items[index]
                 let role: BlockCard.Role = index == current ? .current : (index == firstOpen ? .firstOpen : .plain)
                 let open = TodayView.isOpen(role: role, finished: item.finished, mode: openMode,
-                                            tapped: toggled.contains(item.id))
+                                            tapped: toggled.contains(item.id), featured: item.id == featured)
                 if let block = byId[item.id] {
                     BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
                               now: now, startIsPrimary: current == nil, actions: blockActions(dayKey: dayKey),
@@ -166,44 +251,76 @@ struct TodayView: View {
             done: { id in actions.done(id) },
             undo: { id in actions.notDone(id) },
             notNeeded: { id in actions.notNeeded(id) },
-            replan: { actions.replanFromNow(day: dayKey) },
+            replan: { openReplan() },
             openTimer: { id in model.startTimer(blockId: id) }
         )
     }
 
     /// How blocks open: `auto` opens the current and the next open block; `collapsed` only the
-    /// current one; `open` every block not ticked off, and the current one.
+    /// current one; `open` every block not ticked off, and the current one. A block the Now card
+    /// already shows (`featured`) stays shut by default in `auto` and `collapsed`, so its title,
+    /// first step and Start are not on the screen twice.
     enum OpenMode { case auto, collapsed, open }
 
     /// A tap flips a block against its mode's default.
-    static func isOpen(role: BlockCard.Role, finished: Bool, mode: OpenMode, tapped: Bool) -> Bool {
+    static func isOpen(role: BlockCard.Role, finished: Bool, mode: OpenMode, tapped: Bool, featured: Bool = false) -> Bool {
         let byDefault: Bool
         switch mode {
-        case .auto: byDefault = role != .plain
-        case .collapsed: byDefault = role == .current
+        case .auto: byDefault = role != .plain && !featured
+        case .collapsed: byDefault = role == .current && !featured
         case .open: byDefault = role == .current || !finished
         }
         return byDefault != tapped
-    }
-
-    private var openButtons: some View {
-        HStack(spacing: Tokens.Space.s2) {
-            Spacer(minLength: 0)
-            Button("Collapse all") { setOpenMode(.collapsed) }
-                .accessibilityIdentifier("today.collapseAll")
-            Button("Open all") { setOpenMode(.open) }
-                .accessibilityIdentifier("today.openAll")
-        }
-        .font(.system(size: Tokens.Text.sm, weight: .semibold))
-        .foregroundStyle(palette.muted)
-        .buttonStyle(.plain)
-        .frame(minHeight: Tokens.Size.target)
     }
 
     private func setOpenMode(_ mode: OpenMode) {
         withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
             openMode = mode
             toggled = []
+        }
+    }
+
+    // MARK: - Replan
+
+    /// The planner on today's cached blocks at the app's current time.
+    private var replanPlanner: ReplanPlanner {
+        let now = fixedNow ?? AppClock.now()
+        return ReplanPlanner.forDay(blocks, day: DayKey.key(for: now), now: now)
+    }
+
+    /// Opens the sheet, keeping earlier choices for blocks still missed and Now for the rest.
+    private func openReplan() {
+        let planner = replanPlanner
+        var choices = planner.defaultChoices()
+        for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
+        replanChoices = choices
+        showingReplan = true
+    }
+
+    private var replanSheet: some View {
+        let planner = replanPlanner
+        return ReplanSheet(
+            planner: planner,
+            choices: $replanChoices,
+            offline: model.engine?.isOffline ?? false,
+            onConfirm: { entries in confirmReplan(entries, day: DayKey.key(for: planner.now)) },
+            onCancel: { showingReplan = false })
+    }
+
+    /// Queues the replan (it moves the blocks on the phone at once) and closes the sheet. If the
+    /// server refuses it, the queue puts the blocks back and says so; the choices stay for a retry.
+    private func confirmReplan(_ entries: [ReplanPlanner.Entry], day: String) {
+        guard ReplanPlanner.canConfirm(entries), let actions = model.focus.actions else { return }
+        let moves = ReplanPlanner.moves(entries.filter { $0.choice != .keep })
+        guard !moves.isEmpty, actions.perform(draft: .replanBlocks(day: day, moves: moves)) else { return }
+        withAnimation(Motion.state(reduceMotion)) {
+            showingReplan = false
+            replannedLine = ReplanPlanner.doneLine(entries)
+        }
+        replanChoices = [:]
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation(Motion.state(reduceMotion)) { replannedLine = nil }
         }
     }
 
@@ -236,7 +353,8 @@ struct TodayView: View {
     private func bannerText(dayKey: String) -> String? {
         let key = "banner." + dayKey
         if let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty { return value }
-        let night = NightPayload.fromCache(syncStates.first?.nightJSON)
+        // The engine already holds the decoded night feed; no JSON decode on every render.
+        let night = model.engine?.night ?? .empty
         return TodayView.specialBanner(night: night, dayKey: dayKey)
     }
 
@@ -263,13 +381,17 @@ struct TodayView: View {
 
     /// "Wednesday 2 December" for a day key.
     static func title(dayKey: String) -> String {
+        guard let noon = DayKey.date(day: dayKey, hour: 12, minute: 0) else { return dayKey }
+        return titleFormatter.string(from: noon)
+    }
+
+    private static let titleFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.timeZone = DayKey.timeZone
         formatter.dateFormat = "EEEE d MMMM"
-        guard let noon = DayKey.date(day: dayKey, hour: 12, minute: 0) else { return dayKey }
-        return formatter.string(from: noon)
-    }
+        return formatter
+    }()
 }
 
 /// The gear to Settings, with a crimson dot when the app's signature runs out soon.
@@ -282,7 +404,7 @@ struct GearButton: View {
         let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
             Image(systemName: "gearshape")
-                .font(.system(size: 22, weight: .semibold))
+                .scaledFont(22, weight: .semibold)
                 .foregroundStyle(palette.ink)
                 .frame(width: Tokens.Size.target, height: Tokens.Size.target)
                 .overlay(alignment: .topTrailing) {
@@ -312,7 +434,7 @@ struct SearchStub: View {
             Text("Search comes in a later update")
             Spacer()
         }
-        .font(.system(size: Tokens.Text.md))
+        .scaledFont(Tokens.Text.md)
         .foregroundStyle(palette.muted)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.target)

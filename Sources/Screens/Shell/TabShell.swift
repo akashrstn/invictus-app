@@ -42,10 +42,17 @@ struct TabShell: View {
         ZStack(alignment: .bottom) {
             LockGate(state: lock) { screen }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Under the timer, VoiceOver must not walk into Today's blocks.
+                .accessibilityHidden(model.focus.isShowing)
 
             if model.focus.isShowing, let timer = model.focus.timer {
                 FocusTimerView(state: timer, actions: focusActions)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    // From rest: it rises a little and fades in, the way the Now card grows
+                    // into it; with Reduce Motion it only fades.
+                    .transition(reduceMotion ? .opacity
+                                : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
+                                              removal: .offset(y: 20).combined(with: .opacity)))
+                    .accessibilityAddTraits(.isModal)
                     .zIndex(1)
             }
 
@@ -74,10 +81,9 @@ struct TabShell: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .zIndex(2)
         }
-        .animation(reduceMotion ? .easeOut(duration: Tokens.Duration.short) : .spring(response: 0.32, dampingFraction: 0.9),
-                   value: model.focus.isShowing)
+        .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
-            tabBar.isHidden = showing
+            withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
         }
         .environment(tabBar)
         .sheet(isPresented: $showingCapture) {
@@ -139,7 +145,7 @@ struct FloatingTabBar: View {
                     }
                 } label: {
                     Text(tab.title)
-                        .font(.system(size: Tokens.Text.md, weight: .semibold, design: .rounded))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(selected ? palette.buttonInk : palette.ink)
                         .padding(.horizontal, Tokens.Space.s5)
                         .frame(minWidth: 84, minHeight: Tokens.Size.target)
@@ -156,7 +162,11 @@ struct FloatingTabBar: View {
             }
         }
         .padding(.horizontal, 6)
-        .frame(height: Tokens.Size.tabbar)
+        .frame(minHeight: Tokens.Size.tabbar)
+        // The pill stays one row; at the largest text sizes the labels stop growing here.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
         .background(Capsule().fill(palette.paper2))
         .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
@@ -172,7 +182,7 @@ struct PlusButton: View {
         let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 22, weight: .bold))
+                .scaledFont(22, weight: .bold)
                 .foregroundStyle(palette.buttonInk)
                 .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
                 .background(Circle().fill(palette.button))
@@ -205,7 +215,7 @@ struct CaptureSheet: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text("Add")
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.capture")
@@ -218,7 +228,7 @@ struct CaptureSheet: View {
                             Text(row.title)
                             Spacer()
                         }
-                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .padding(.horizontal, Tokens.Space.s4)
                         .frame(minHeight: Tokens.Size.control)
@@ -231,7 +241,7 @@ struct CaptureSheet: View {
                 }
             }
             Text("Capture comes in a later update")
-                .font(.system(size: Tokens.Text.sm))
+                .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
             Spacer(minLength: 0)
         }

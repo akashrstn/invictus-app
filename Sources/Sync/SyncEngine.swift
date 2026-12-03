@@ -58,9 +58,23 @@ final class SyncEngine {
     /// `full` asks for everything (since 0): rows the phone has that the server does not send are
     /// dropped, which clears anything an earlier sync left behind.
     func syncNow(force: Bool = false, full: Bool = false) async {
-        if isSyncing { return }
+        // A tap while a sync runs must not wait for the next trigger (up to 5 minutes): the
+        // running sync goes round once more and sends it.
+        if isSyncing { rerun = true; return }
         isSyncing = true
         defer { isSyncing = false }
+        var first = true
+        repeat {
+            rerun = false
+            // Only the first pass is forced or full; a rerun just sends what was tapped meanwhile.
+            await syncOnce(force: first && force, full: first && full)
+            first = false
+        } while rerun
+    }
+
+    @ObservationIgnored private var rerun = false
+
+    private func syncOnce(force: Bool, full: Bool) async {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)

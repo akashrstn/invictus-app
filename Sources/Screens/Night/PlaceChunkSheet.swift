@@ -34,17 +34,17 @@ struct PlaceChunkSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Place the chunk")
-                        .font(.display(Tokens.Text.xl))
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.place")
                     Text("\(chunk.title), \(chunk.min) min")
-                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.muted)
                 }
                 Spacer(minLength: 0)
                 Button("Cancel", action: onCancel)
-                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
                     .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
                     .accessibilityIdentifier("place.cancel")
@@ -91,16 +91,16 @@ struct PlaceChunkSheet: View {
     private func busyRow(_ item: NightSlots.Busy) -> some View {
         HStack(alignment: .top, spacing: Tokens.Space.s2) {
             Text(NightSlots.clock(item.start))
-                .font(.system(size: Tokens.Text.xs, weight: .medium).monospacedDigit())
+                .scaledFont(Tokens.Text.xs, weight: .medium, digits: true)
                 .foregroundStyle(palette.muted)
                 .frame(width: 40, alignment: .leading)
             HStack {
                 Text(item.title)
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Text(timeLabel(item.start, item.end))
-                    .font(.system(size: Tokens.Text.xs).monospacedDigit())
+                    .scaledFont(Tokens.Text.xs, digits: true)
             }
             .foregroundStyle(item.area.ink(palette))
             .padding(.horizontal, Tokens.Space.s3)
@@ -117,7 +117,7 @@ struct PlaceChunkSheet: View {
         let fits = gap.fits(chunk.min)
         HStack(alignment: .top, spacing: Tokens.Space.s2) {
             Text(NightSlots.clock(gap.start))
-                .font(.system(size: Tokens.Text.xs, weight: .medium).monospacedDigit())
+                .scaledFont(Tokens.Text.xs, weight: .medium, digits: true)
                 .foregroundStyle(palette.muted)
                 .frame(width: 40, alignment: .leading)
             if chosen == gap.start && fits {
@@ -147,10 +147,10 @@ struct PlaceChunkSheet: View {
     private func here(_ gap: NightSlots.Gap) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Here")
-                .font(.system(size: Tokens.Text.xs, weight: .heavy))
+                .scaledFont(Tokens.Text.xs, weight: .heavy)
                 .textCase(.uppercase)
             Text("\(chunk.title), \(timeLabel(gap.start, gap.start + chunk.min))")
-                .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .lineLimit(1)
         }
         .foregroundStyle(palette.ink)
@@ -171,7 +171,7 @@ struct PlaceChunkSheet: View {
                 .stroke(palette.muted, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
             if let label {
                 Text(label)
-                    .font(.system(size: Tokens.Text.sm, weight: .medium))
+                    .scaledFont(Tokens.Text.sm, weight: .medium)
                     .foregroundStyle(palette.muted)
                     .padding(.horizontal, Tokens.Space.s3)
                     .padding(.vertical, Tokens.Space.s1 + 2)

@@ -96,11 +96,10 @@ final class PerfUITests: XCTestCase {
         }
     }
 
-    /// The current block's Open timer (or, on a redesigned Today, the Now card's).
+    /// The current block's Open timer, or the Now card's Start (which becomes Open timer once the
+    /// block is started). The query is read again at each use, so the same element follows.
     static func timerButton(in app: XCUIApplication) -> XCUIElement {
-        let now = app.buttons["now.timer"]
-        if now.exists { return now }
-        return app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.timer'")).firstMatch
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND (identifier ENDSWITH '.timer' OR identifier ENDSWITH '.start')")).firstMatch
     }
 
     /// Replan from the current block until Today shows the result (the fixture server's answer

@@ -51,7 +51,7 @@ struct SmallTasksView: View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 Text("Small tasks")
-                    .font(.display(Tokens.Text.xxl))
+                    .scaledDisplay(Tokens.Text.xxl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen.smalltasks")
@@ -105,7 +105,7 @@ struct SmallTasksView: View {
                     .accessibilityIdentifier("smalltasks.title")
             }
         }
-        .font(.system(size: Tokens.Text.md))
+        .scaledFont(Tokens.Text.md)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
@@ -123,7 +123,7 @@ struct SmallTasksView: View {
             }
         } label: {
             Text(name)
-                .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(selected ? colour.ink(palette) : AreaTag.textColour(colour, palette))
                 .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
@@ -153,7 +153,7 @@ struct SmallTasksView: View {
         let tasks = shown
         if tasks.isEmpty {
             Text("Nothing waiting")
-                .font(.system(size: Tokens.Text.md))
+                .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("smalltasks.empty")
         } else {
@@ -193,7 +193,7 @@ struct SmallTasksView: View {
 
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                 Text(task.title)
-                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
                     .strikethrough(done, color: palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -220,7 +220,7 @@ struct SmallTasksView: View {
     @ViewBuilder
     private func moreMenu(_ task: SmallTask) -> some View {
         let icon = Image(systemName: "ellipsis")
-            .font(.system(size: Tokens.Text.md, weight: .semibold))
+            .scaledFont(Tokens.Text.md, weight: .semibold)
             .foregroundStyle(palette.muted)
             .frame(width: Tokens.Size.target, height: Tokens.Size.target)
             .contentShape(Rectangle())
@@ -271,7 +271,7 @@ struct RoundTick: View {
                 Circle()
                     .fill(palette.ink)
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .scaledFont(11, weight: .bold)
                     .foregroundStyle(palette.paper)
             }
         }
@@ -293,7 +293,7 @@ struct AreaTag: View {
         let palette = Tokens.Palette.for(scheme)
         let colour = SmallTaskRules.colour(of: area)
         Text(area)
-            .font(.system(size: Tokens.Text.xs, weight: .semibold))
+            .scaledFont(Tokens.Text.xs, weight: .semibold)
             .foregroundStyle(AreaTag.textColour(colour, palette))
             .padding(.horizontal, Tokens.Space.s2)
             .padding(.vertical, 3)
