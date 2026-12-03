@@ -80,9 +80,23 @@ struct ReplanPlanner {
         return Date(timeIntervalSinceReferenceDate: (seconds / ReplanPlanner.step).rounded(.up) * ReplanPlanner.step)
     }
 
-    /// The default: Now for every block, which he can change per block.
+    /// Now for every block (the starting point for `suggestedChoices`).
     func defaultChoices() -> [String: ReplanChoice] {
         Dictionary(uniqueKeysWithValues: affected.map { ($0.id, ReplanChoice.now) })
+    }
+
+    /// What the sheet opens on, so accepting it is two taps: Now where it fits, in his order;
+    /// where it does not, Later for a board block (its board offers it again) and Keep for the
+    /// rest. He can change any row; nothing is sent until he confirms.
+    func suggestedChoices() -> [String: ReplanChoice] {
+        var choices = defaultChoices()
+        for item in affected {
+            let entry = preview(choices).first { $0.id == item.id }
+            if entry?.destination == .noRoom {
+                choices[item.id] = item.onBoard ? .later : .keep
+            }
+        }
+        return choices
     }
 
     /// What each affected block's choice comes to. Now blocks are placed in order into the free
@@ -177,17 +191,46 @@ struct ReplanPlanner {
         }
     }
 
-    /// "Today 16:15 to 17:05", "No room left today", "Back to its board", "Off today", "Stays at 08:00".
+    /// "Today 16:15 to 17:05, 50 min", "No room left today", "Back to its board, 90 min",
+    /// "Comes off today, 30 min", "Stays at 08:00". Always the place and the length.
     static func destinationText(_ entry: Entry) -> String {
+        let length = lengthText(minutes: entry.item.minutes)
         switch entry.destination {
         case let .slot(start, end):
-            return "Today \(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
+            return "Today \(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end)), \(length)"
         case .noRoom:
             return "No room left today"
         case .off(let onBoard):
-            return onBoard ? "Back to its board for tomorrow night" : "Off today"
+            return onBoard ? "Back to its board, \(length)" : "Comes off today, \(length)"
         case .stays:
             return "Stays at \(TimelineLayout.clock(entry.item.start))"
+        }
+    }
+
+    /// Why it lands there, in one short line, so a row never surprises him: what it follows,
+    /// an exact fit, a board offering it again, or why Now has no room.
+    func reasonText(_ entry: Entry, in entries: [Entry]) -> String {
+        switch entry.destination {
+        case let .slot(start, end):
+            let leaving = Set(entries.filter { $0.choice != .keep }.map(\.id))
+            var around: [(title: String, start: Date, end: Date)] = items
+                .filter { !leaving.contains($0.id) && $0.state != Block.stateNotNeeded }
+                .map { ($0.title, $0.start, $0.end) }
+            for other in entries where other.id != entry.id {
+                if case let .slot(s, e) = other.destination { around.append((other.item.title, s, e)) }
+            }
+            let before = around.first { $0.end == start }
+            let after = around.first { $0.start == end }
+            if let before, let after { return "Fits exactly between \(before.title) and \(after.title)." }
+            if let before { return "Right after \(before.title)." }
+            if start == earliest { return "Starts at the next free time." }
+            return "The first free time it fits."
+        case .noRoom:
+            return "Needs \(ReplanPlanner.lengthText(minutes: entry.item.minutes)) and no gap that long is left today. Choose Later or Keep."
+        case .off(let onBoard):
+            return onBoard ? "Off today. Its board offers it again tonight." : "Off today. It has no board, so it is not offered again."
+        case .stays:
+            return "Shown as missed. Nothing moves."
         }
     }
 

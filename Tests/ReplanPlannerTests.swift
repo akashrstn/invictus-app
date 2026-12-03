@@ -63,7 +63,12 @@ final class ReplanPlannerTests: XCTestCase {
         XCTAssertEqual(kept[0].destination, .stays)
         XCTAssertEqual(kept[1].destination, .off(onBoard: false))
         XCTAssertEqual(ReplanPlanner.destinationText(kept[0]), "Stays at 08:00")
-        XCTAssertEqual(ReplanPlanner.destinationText(kept[1]), "Off today")
+        XCTAssertEqual(ReplanPlanner.destinationText(kept[1]), "Comes off today, 30 min")
+        XCTAssertEqual(ReplanPlanner.destinationText(entries[0]), "Back to its board, 1 h 30 min")
+        XCTAssertEqual(ReplanPlanner.destinationText(entries[1]), "Today 16:10 to 16:40, 30 min")
+        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Off today. Its board offers it again tonight.")
+        XCTAssertEqual(p.reasonText(entries[1], in: entries), "Starts at the next free time.")
+        XCTAssertEqual(p.reasonText(kept[0], in: kept), "Shown as missed. Nothing moves.")
     }
 
     func testAnExactFitIsUsedAndAShortGapIsSkipped() {
@@ -73,7 +78,24 @@ final class ReplanPlannerTests: XCTestCase {
                      item("a", (12, 30), (13, 0)),
                      item("b", (14, 0), (23, 30))]
         let p = planner(at: time(12, 0), items: items)
-        XCTAssertEqual(p.preview(p.defaultChoices())[0].destination, .slot(start: time(13, 0), end: time(14, 0)))
+        let entries = p.preview(p.defaultChoices())
+        XCTAssertEqual(entries[0].destination, .slot(start: time(13, 0), end: time(14, 0)))
+        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Fits exactly between a and b.")
+    }
+
+    func testSuggestionsUseNowWhereItFitsElseLaterOrKeep() {
+        // Now 12:10: only 12:10-12:30 is free. The 20 min block fits; the 60 min board block
+        // goes Later; the 60 min block with no board stays.
+        let items = [item("short", (9, 0), (9, 20)),
+                     item("board", (9, 30), (10, 30), board: true),
+                     item("plain", (10, 30), (11, 30)),
+                     item("rest", (12, 30), (23, 59))]
+        let p = planner(at: time(12, 10), items: items)
+        let choices = p.suggestedChoices()
+        XCTAssertEqual(choices, ["short": .now, "board": .later, "plain": .keep])
+        let entries = p.preview(choices)
+        XCTAssertTrue(ReplanPlanner.canConfirm(entries))
+        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Starts at the next free time.")
     }
 
     func testNoRoomBlocksConfirmUntilChanged() {

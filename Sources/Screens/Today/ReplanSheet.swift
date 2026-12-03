@@ -22,7 +22,7 @@ struct ReplanSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                        Text("Replan from \(TimelineLayout.clock(planner.earliest))")
+                        Text(entries.count == 1 ? "Replan 1 block" : "Replan \(entries.count) blocks")
                             .scaledDisplay(Tokens.Text.xl)
                             .foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)
@@ -33,7 +33,8 @@ struct ReplanSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(entries) { entry in
-                        ReplanRow(entry: entry, choice: binding(for: entry.id))
+                        ReplanRow(entry: entry, reason: planner.reasonText(entry, in: entries),
+                                  choice: binding(for: entry.id))
                     }
                     if offline {
                         Label("You're offline. This sends when you're back, and nothing moves if the day changed by then.",
@@ -48,7 +49,7 @@ struct ReplanSheet: View {
                 .padding(.top, Tokens.Space.s3)
             }
             VStack(spacing: Tokens.Space.s2) {
-                Button(ReplanPlanner.confirmTitle(entries)) { onConfirm(entries) }
+                Button(confirmTitle(entries)) { onConfirm(entries) }
                     .buttonStyle(PillButtonStyle(primary: true))
                     .disabled(!ReplanPlanner.canConfirm(entries))
                     .accessibilityIdentifier("replan.confirm")
@@ -67,8 +68,12 @@ struct ReplanSheet: View {
     }
 
     private func intro(_ count: Int) -> String {
-        let blocks = count == 1 ? "1 block was" : "\(count) blocks were"
-        return "\(blocks) missed. Choose for each: Now finds the next free time, Later takes it off today, Keep leaves it. Nothing else moves."
+        "It is \(TimelineLayout.clock(planner.now)). Now takes the next free time, Later takes it off today, Keep leaves it. Nothing else moves."
+    }
+
+    private func confirmTitle(_ entries: [ReplanPlanner.Entry]) -> String {
+        let title = ReplanPlanner.confirmTitle(entries)
+        return offline && ReplanPlanner.canConfirm(entries) ? "\(title) when online" : title
     }
 
     private func binding(for id: String) -> Binding<ReplanChoice> {
@@ -79,6 +84,7 @@ struct ReplanSheet: View {
 /// One missed block: its title and old time, three choices, and what the choice comes to.
 struct ReplanRow: View {
     let entry: ReplanPlanner.Entry
+    var reason: String = ""
     @Binding var choice: ReplanChoice
     @Environment(\.colorScheme) private var scheme
 
@@ -99,7 +105,17 @@ struct ReplanRow: View {
 
             ChoicePicker(choice: $choice, id: item.id)
 
-            destination(palette: palette)
+            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                destination(palette: palette)
+                if !reason.isEmpty {
+                    Text(reason)
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                        .foregroundStyle(palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .accessibilityIdentifier("replan.reason.\(item.id)")
+                }
+            }
         }
         .padding(Tokens.Space.s4)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
@@ -110,7 +126,7 @@ struct ReplanRow: View {
     private func destination(palette: Tokens.Palette) -> some View {
         let text = ReplanPlanner.destinationText(entry)
         if entry.destination == .noRoom {
-            WarningChip(text: text + ". Choose Later or Keep")
+            WarningChip(text: text)
                 .accessibilityIdentifier("replan.dest.\(entry.item.id)")
         } else {
             Label {
@@ -139,29 +155,37 @@ struct ReplanRow: View {
     }
 }
 
-/// Now, Later and Keep as three pills: direct, no wheel. The chosen one is the ink pill.
+/// Now, Later and Keep as one three-way switch: direct, no wheel. The chosen one is the ink
+/// thumb, which slides between segments (it jumps with Reduce Motion).
 struct ChoicePicker: View {
     @Binding var choice: ReplanChoice
     let id: String
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumb
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
-            : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
+            ? AnyLayout(VStackLayout(spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 2))
         layout {
             ForEach(ReplanChoice.allCases) { option in
                 let selected = option == choice
                 Button {
-                    choice = option
+                    withAnimation(Motion.state(reduceMotion)) { choice = option }
                 } label: {
                     Text(option.title)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                        .background(Capsule().fill(selected ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target - 6)
+                        .background {
+                            if selected {
+                                Capsule().fill(palette.button)
+                                    .matchedGeometryEffect(id: "thumb", in: thumb)
+                            }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressableStyle())
@@ -169,6 +193,9 @@ struct ChoicePicker: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: Tokens.Size.target / 2, style: .continuous)
+            .fill(palette.ink.opacity(Tokens.Alpha.wash)))
     }
 }
 

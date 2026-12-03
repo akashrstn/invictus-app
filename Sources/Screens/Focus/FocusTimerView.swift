@@ -46,10 +46,6 @@ struct FocusTimerView: View {
                 }
 
                 blockCard
-                    .accessibilityIdentifier("timer.screen")
-
-                FocusClock(state: state, fixedNow: fixedNow, area: area)
-                    .frame(maxWidth: .infinity)
 
                 buttons
             }
@@ -62,10 +58,26 @@ struct FocusTimerView: View {
         .background(palette.paper.ignoresSafeArea())
     }
 
-    /// The block in its area colour: area and end time, title, first step.
+    /// The block in its area colour: area and end time, title, first step, and the clock drawn
+    /// on the same fill in the block's text colour (so the ring always has contrast, and the
+    /// panel reads as Today's Now card grown).
     private var blockCard: some View {
         let ink = area.ink(palette)
-        return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+        return VStack(alignment: .leading, spacing: Tokens.Space.s5) {
+            heading
+                .accessibilityIdentifier("timer.screen")
+            FocusClock(state: state, fixedNow: fixedNow, area: area)
+                .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Tokens.Space.s4)
+        .padding(.bottom, Tokens.Space.s2)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(area.fill(palette)))
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text("\(area.title), until \(TimelineLayout.clock(state.endsAt))")
                 .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
                 .accessibilityIdentifier("timer.chip")
@@ -79,10 +91,7 @@ struct FocusTimerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .foregroundStyle(ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(area.fill(palette)))
         .accessibilityElement(children: .combine)
     }
 
@@ -132,30 +141,38 @@ struct FocusClock: View {
 
     private func face(now: Date) -> some View {
         let palette = Tokens.Palette.for(scheme)
+        let ink = area.ink(palette)
         let left = state.fractionLeft(at: now)
         let over = state.isOver(at: now)
-        let size = min(diameter, 320)
+        let size = min(diameter, 300)
         return ZStack {
             Circle()
-                .stroke(palette.ink.opacity(Tokens.Alpha.wash), lineWidth: 16)
+                .stroke(ink.opacity(0.28), lineWidth: 16)
             Circle()
                 .trim(from: 0, to: CGFloat(left))
-                .stroke(area.fill(palette), style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                .stroke(ink, style: StrokeStyle(lineWidth: 16, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 // The ring moves continuously between ticks, never in steps.
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: left)
             VStack(spacing: Tokens.Space.s1) {
                 Text(state.clockLeft(at: now))
                     .font(.system(size: min(digits, 72), weight: .heavy, design: .rounded).monospacedDigit())
-                    .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: state.clockLeft(at: now))
+                    // A quick crossfade of the changed digits: no rolling, nothing moves sideways.
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : Motion.press(false), value: state.clockLeft(at: now))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(palette.ink)
+                    .foregroundStyle(ink)
                     .accessibilityIdentifier("timer.remaining")
-                Text(over ? "Time is up" : "until \(TimelineLayout.clock(state.endsAt))")
+                Label {
+                    Text(over ? "Time is up, ended \(TimelineLayout.clock(state.endsAt))" : "until \(TimelineLayout.clock(state.endsAt))")
+                } icon: {
+                    Image(systemName: "exclamationmark.circle")
+                }
+                    .labelStyle(OptionalIconLabelStyle(showsIcon: over))
                     .scaledFont(Tokens.Text.md, weight: .semibold, digits: true)
-                    .foregroundStyle(over ? Tokens.warningText(scheme) : palette.muted)
+                    .foregroundStyle(ink)
+                    .multilineTextAlignment(.center)
                     .accessibilityIdentifier("timer.until")
             }
             .padding(Tokens.Space.s5)
@@ -188,5 +205,16 @@ private struct QuietButtonBody: View {
             .underline(configuration.isPressed)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
             .contentShape(Rectangle())
+    }
+}
+
+/// A label whose icon shows only when it matters (time up), so the line does not shift.
+private struct OptionalIconLabelStyle: LabelStyle {
+    let showsIcon: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Tokens.Space.s1) {
+            if showsIcon { configuration.icon }
+            configuration.title
+        }
     }
 }

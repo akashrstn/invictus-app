@@ -288,10 +288,11 @@ struct TodayView: View {
         return ReplanPlanner.forDay(blocks, day: DayKey.key(for: now), now: now)
     }
 
-    /// Opens the sheet, keeping earlier choices for blocks still missed and Now for the rest.
+    /// Opens the sheet on the suggestion (Now where it fits, else Later or Keep), keeping his
+    /// earlier choices for blocks still missed.
     private func openReplan() {
         let planner = replanPlanner
-        var choices = planner.defaultChoices()
+        var choices = planner.suggestedChoices()
         for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
         replanChoices = choices
         showingReplan = true

@@ -65,12 +65,23 @@ struct NowCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                Text(kicker)
-                    .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
-                    .accessibilityIdentifier("now.when")
-                Spacer(minLength: 0)
+            // "Now, until 09:30" on the left, "50 min left" on the right; two lines when the
+            // text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
+                    Text(kicker.when).fixedSize()
+                    Spacer(minLength: Tokens.Space.s2)
+                    Text(kicker.left).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kicker.when)
+                    Text(kicker.left)
+                }
             }
+            .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
+            .contentTransition(.opacity)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("now.when")
             Text(block.title)
                 .scaledDisplay(Tokens.Text.xl, relativeTo: .title2, digits: false)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
@@ -96,17 +107,17 @@ struct NowCard: View {
         .accessibilityIdentifier("now.card")
     }
 
-    /// "Now, 24 min left until 09:30" / "Next at 10:00, in 40 min" / "On until 15:00".
-    var kicker: String {
-        guard let start = block.start, let end = block.end else { return isCurrent ? "Now" : "Next" }
+    /// ("Now, until 09:30", "24 min left") / ("Next, at 10:00", "in 40 min") / ("Now, until 15:00", "").
+    var kicker: (when: String, left: String) {
+        guard let start = block.start, let end = block.end else { return (isCurrent ? "Now" : "Next", "") }
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
-            if isFixed { return "Now, until \(TimelineLayout.clock(end))" }
-            return "Now, \(TimelineLayout.minutesLeft(item, now: now)) min left until \(TimelineLayout.clock(end))"
+            if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
+            return ("Now, until \(TimelineLayout.clock(end))", "\(TimelineLayout.minutesLeft(item, now: now)) min left")
         }
         let minutes = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
         let wait = minutes < 60 ? "in \(minutes) min" : "in \(ReplanPlanner.lengthText(minutes: minutes))"
-        return "Next at \(TimelineLayout.clock(start)), \(wait)"
+        return ("Next, at \(TimelineLayout.clock(start))", wait)
     }
 
     private var primaryTitle: String {
