@@ -45,7 +45,7 @@ final class FixtureServer: @unchecked Sendable {
     private var inboxSends = 0
     /// How long after send_inbox the flipped plan state shows: long enough that only a later
     /// sync (coming back to the front) sees it, not the one that sent the action.
-    static let planDelay: TimeInterval = 2
+    static let planDelay: TimeInterval = 8
 
     private static let tableNames = [
         "plans", "blocks", "small_tasks", "inbox_picks", "plan_skips", "deadline_ticks",

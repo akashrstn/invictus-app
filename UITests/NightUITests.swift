@@ -163,14 +163,15 @@ final class NightUITests: XCTestCase {
         TodayUITests.scrollTo(send, in: app)
         send.tap()
         XCTAssertTrue(app.staticTexts["night.toast"].waitForExistence(timeout: 10))
-        // The fixture server answers 2 seconds after the inbox arrives; no sync runs by itself
-        // in that time (the next timed one is 5 minutes away).
+        // The fixture server answers 8 seconds after the inbox arrives (FixtureServer.planDelay),
+        // so the sync that sends the action, however slow the simulator, still reads no plan.
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(app.staticTexts["night.planned"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["night.refused"].exists)
 
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 2)
+        // Away long enough that the answer is ready when the app comes back (3 + 6 > 8 seconds).
+        Thread.sleep(forTimeInterval: 6)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
     }
