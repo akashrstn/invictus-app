@@ -45,6 +45,9 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so each file can get its last commit time (scripts/restore-mtimes.py).
+          fetch-depth: 0
 
       - name: Tools
         run: |
@@ -57,7 +60,10 @@ jobs:
           xcodegen --version
 
       - name: Generate project
-        run: xcodegen generate
+        run: |
+          # Commit times instead of checkout time, so the restored build cache only rebuilds what changed.
+          python3 scripts/restore-mtimes.py
+          xcodegen generate
 
       # Build products and the Sentry package from the last run, so a run only rebuilds what changed.
       - name: Restore build cache
@@ -94,8 +100,10 @@ jobs:
         run: |
           . scripts/ci-lib.sh
           set +e; st=0
+          # Compilation caching (Xcode 26) reuses compiled files by content, kept inside build/DD and so in the cache.
           xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-            CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+            COMPILATION_CACHE_ENABLE_CACHING=YES CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+          grep -cE "^(SwiftCompile|CompileC) " build/build.log | sed 's/^/files compiled: /' || true
           show < build/build.log || true
           if [ "$st" != 0 ]; then
             note "### Build failed after $(since) s"; note '```'; grep -E "error:" build/build.log | clean | head -n 30 >> "$GITHUB_STEP_SUMMARY"; note '```'
