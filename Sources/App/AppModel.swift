@@ -126,8 +126,9 @@ final class AppModel {
         }
     }
 
+    /// Pull to refresh: a full sync, so the cache matches the server exactly.
     func refresh() async {
-        await engine?.syncNow(force: true)
+        await engine?.syncNow(force: true, full: true)
     }
 
     /// Start or Open timer on a block, and the "Start timer" button on its notification: marks a
@@ -146,8 +147,12 @@ final class AppModel {
     /// (and the focus timer's end notification put back).
     private func syncFinished() {
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
+        // Most syncs (one after every tap) change nothing the notifications or the widget show.
+        let night = engine?.night ?? .empty
+        let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date())
+        if signature == lastScheduleSignature { return }
+        lastScheduleSignature = signature
         if let notifications {
-            let night = engine?.night ?? .empty
             notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates)
             focus.rescheduleEnd()
         }
@@ -155,6 +160,19 @@ final class AppModel {
         if !options.isUnitTestHost {
             WidgetSync.write(blocks: blocks, now: Date())
         }
+    }
+
+    /// What the notifications and the widget are built from: each block's id, day, times, state,
+    /// title and first step, the special dates, and today's day key (so a new day rebuilds them).
+    @ObservationIgnored private var lastScheduleSignature: String?
+
+    static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date) -> String {
+        var parts = [DayKey.key(for: now)]
+        for b in blocks.sorted(by: { $0.id < $1.id }) {
+            parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.firstStep ?? ""].joined(separator: "\u{1F}"))
+        }
+        for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
+        return parts.joined(separator: "\u{1E}")
     }
 
     // MARK: - Engine

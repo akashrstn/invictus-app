@@ -55,14 +55,16 @@ final class SyncEngine {
 
     /// Flushes the queue, then pulls changes. Never throws: the outcome is in `isOffline`,
     /// `needsPairing`, `lastSyncedAt` and `notice`.
-    func syncNow(force: Bool = false) async {
+    /// `full` asks for everything (since 0): rows the phone has that the server does not send are
+    /// dropped, which clears anything an earlier sync left behind.
+    func syncNow(force: Bool = false, full: Bool = false) async {
         if isSyncing { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)
-            let response = try await api.sync(since: state.marker)
+            let response = try await api.sync(since: full ? 0 : state.marker)
             try apply(response)
             isOffline = false
             needsPairing = false

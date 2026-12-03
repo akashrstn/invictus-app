@@ -122,6 +122,39 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try SyncState.current(in: rig.context).marker, rig.server.marker)
     }
 
+    func testFullSyncDropsBlocksTheServerNoLongerSends() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        // A block left behind by an older server that never said it was gone.
+        let stray = Block(id: "stray-1", planId: "old-plan", day: rig.server.todayKey,
+                          startAt: "2027-01-12T09:00:00.000Z", endAt: "2027-01-12T09:50:00.000Z",
+                          title: "Old copy", kind: "study")
+        rig.context.insert(stray)
+        try rig.context.save()
+
+        await rig.engine.syncNow()
+        XCTAssertNotNil(try rig.block("stray-1"), "an ordinary sync only asks for changes")
+
+        await rig.engine.syncNow(force: true, full: true)
+        XCTAssertNil(try rig.block("stray-1"))
+        XCTAssertEqual(try rig.blocks().map(\.id), rig.server.todayBlockIds)
+    }
+
+    @MainActor
+    func testScheduleSignatureChangesOnlyWithWhatNotificationsUse() {
+        let now = ISOTime.parse("2027-01-12T10:00:00Z")!
+        let a = Block(id: "b1", day: "2027-01-12", startAt: "2027-01-12T11:00:00.000Z",
+                      endAt: "2027-01-12T11:50:00.000Z", title: "Read", kind: "study")
+        let base = AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now)
+        XCTAssertEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now.addingTimeInterval(60)))
+        a.state = "done"
+        XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now))
+        a.state = "planned"
+        XCTAssertEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now))
+        XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now.addingTimeInterval(86_400)))
+        XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [SpecialDate(date: "2027-01-13", title: "A day")], now: now))
+    }
+
     // MARK: - 1. Offline: queue, then flush
 
     func testOfflineQueueThenFlush() async throws {

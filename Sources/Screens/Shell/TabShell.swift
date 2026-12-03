@@ -74,7 +74,7 @@ struct TabShell: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .zIndex(2)
         }
-        .animation(.easeOut(duration: Tokens.Duration.long), value: model.focus.isShowing)
+        .animation(.easeOut(duration: Tokens.Duration.short), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
             tabBar.isHidden = showing
         }
@@ -97,9 +97,23 @@ struct TabShell: View {
         )
     }
 
-    @ViewBuilder
+    /// All three screens stay built, so a tab switch only shows another one: no rebuild, no fade.
     private var screen: some View {
-        switch selection {
+        ZStack {
+            ForEach(AppTab.allCases) { tab in
+                let shown = tab == selection
+                tabScreen(tab)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
+                    .accessibilityHidden(!shown)
+            }
+        }
+        .animation(nil, value: selection)
+    }
+
+    @ViewBuilder
+    private func tabScreen(_ tab: AppTab) -> some View {
+        switch tab {
         case .gym: GymView()
         case .today: TodayView()
         case .money: MoneyView()
