@@ -31,6 +31,8 @@ struct TabShell: View {
     @State private var selection: AppTab
     @State private var tabBar = TabBarState()
     @State private var showingCapture = false
+    /// The 22:00 lock's current screen (Sources/Lock).
+    @State private var lock = LockState()
 
     init(selection: AppTab = .today) {
         _selection = State(initialValue: selection)
@@ -38,7 +40,7 @@ struct TabShell: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            screen
+            LockGate(state: lock) { screen }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if model.focus.isShowing, let timer = model.focus.timer {
@@ -47,13 +49,25 @@ struct TabShell: View {
                     .zIndex(1)
             }
 
+            if lock.screen == .runningOnly {
+                VStack {
+                    PlanAfterThisBanner()
+                        .padding(.top, Tokens.Space.s2)
+                    Spacer(minLength: 0)
+                }
+                .allowsHitTesting(false)
+                .zIndex(3)
+            }
+
             VStack(alignment: .trailing, spacing: Tokens.Space.s4) {
                 PlusButton { showingCapture = true }
+                // Hidden while the timer shows or the lock holds the screen; the + stays.
+                let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
                 FloatingTabBar(selection: $selection)
                     .frame(maxWidth: .infinity)
-                    .opacity(tabBar.isHidden ? 0 : 1)
-                    .allowsHitTesting(!tabBar.isHidden)
-                    .accessibilityHidden(tabBar.isHidden)
+                    .opacity(hideTabs ? 0 : 1)
+                    .allowsHitTesting(!hideTabs)
+                    .accessibilityHidden(hideTabs)
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)

@@ -161,6 +161,8 @@ struct SyncResponse: Decodable {
     /// Fixture-only feed for now: the whole list of deadlines. The real server does not send it yet.
     let deadlines: [DeadlineRow]?
     let serverTime: String?
+    /// The server's lock inputs at its clock (Sources/Lock/LockCache.swift).
+    let lock: LockRow?
 }
 
 /// The tables the app caches. Tables it does not use yet are ignored.

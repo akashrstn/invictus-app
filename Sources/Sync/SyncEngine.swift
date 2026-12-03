@@ -234,6 +234,9 @@ final class SyncEngine {
         }
 
         let moment = now()
+        if let lock = response.lock {
+            try LockCache.store(lock, in: context, at: moment)
+        }
         let state = try SyncState.current(in: context)
         state.marker = response.marker
         state.lastSyncedAt = moment
