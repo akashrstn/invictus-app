@@ -29,7 +29,7 @@ struct FocusTimerView: View {
                 page(now: fixedNow)
             } else {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in
-                    page(now: context.date)
+                    page(now: AppClock.shifted(context.date))
                 }
             }
         }

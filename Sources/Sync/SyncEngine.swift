@@ -39,7 +39,7 @@ final class SyncEngine {
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
 
-    init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { Date() }) {
+    init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         let context = container.mainContext
         self.context = context
         self.container = container

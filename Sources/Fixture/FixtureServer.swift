@@ -52,7 +52,7 @@ final class FixtureServer: @unchecked Sendable {
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
-    init(now: @escaping () -> Date = { Date() }) {
+    init(now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"

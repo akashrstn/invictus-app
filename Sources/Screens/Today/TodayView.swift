@@ -39,7 +39,7 @@ struct TodayView: View {
                 page(now: fixedNow)
             } else {
                 TimelineView(.everyMinute) { context in
-                    page(now: context.date)
+                    page(now: AppClock.shifted(context.date))
                 }
             }
         }

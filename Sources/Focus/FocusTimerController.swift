@@ -55,7 +55,7 @@ final class FocusTimerController {
 
     /// `defaults` nil keeps nothing between launches. `systemFeatures` false makes no Live
     /// Activity and no notification (unit tests and fixture mode).
-    init(defaults: UserDefaults?, systemFeatures: Bool, now: @escaping () -> Date = { Date() }) {
+    init(defaults: UserDefaults?, systemFeatures: Bool, now: @escaping () -> Date = { AppClock.now() }) {
         self.defaults = defaults
         self.systemFeatures = systemFeatures
         self.now = now

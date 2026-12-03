@@ -83,7 +83,7 @@ final class ActionQueue {
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
 
-    init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { Date() }) {
+    init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         self.context = context
         self.api = api
         self.now = now
