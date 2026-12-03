@@ -73,6 +73,8 @@ private struct LockCasesFixture: Decodable {
 final class FixturesTests: XCTestCase {
     private static let knownFixtures: Set<String> = [
         "day.json", "deadlines.json", "small-tasks.json", "lock-cases.json",
+        // Decoded and checked in NightTests.
+        "night.json",
     ]
 
     private var bundle: Bundle { Bundle(for: FixturesTests.self) }

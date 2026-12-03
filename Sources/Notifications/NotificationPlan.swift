@@ -17,11 +17,14 @@ struct PlannedNotification: Equatable {
     let category: String?
     /// The block it is about, sent back in userInfo as `block_id`.
     let blockId: String?
+    /// No sound and passive (a special date at midnight): it waits in Notification Centre.
+    var silent: Bool = false
 }
 
 /// Works out which notifications should be pending: one 5 minutes before each planned block,
-/// plus the 06:00 and 22:00 daily ones. iOS keeps at most 64 pending, so the daily ones are always
-/// kept and the nearest blocks fill the rest.
+/// plus the 06:00 and 22:00 daily ones, plus a silent one at 00:00 on each special date ahead.
+/// iOS keeps at most 64 pending, so the daily ones are always kept, then the nearest special dates
+/// (at most `specialLimit`), and the nearest blocks fill the rest.
 enum NotificationPlan {
     static let limit = 64
     static let lead: TimeInterval = 5 * 60
@@ -29,8 +32,10 @@ enum NotificationPlan {
     static let startTimerAction = "START_TIMER"
     static let morningId = "daily-morning"
     static let eveningId = "daily-evening"
+    static let specialLimit = 8
 
-    static func make(blocks: [Block], now: Date, calendar: Calendar = DayKey.calendar) -> [PlannedNotification] {
+    static func make(blocks: [Block], now: Date, calendar: Calendar = DayKey.calendar,
+                     specialDates: [SpecialDate] = []) -> [PlannedNotification] {
         let daily = [
             PlannedNotification(id: morningId, title: "Good morning", body: "Your day is ready.",
                                 when: .daily(hour: 6, minute: 0), category: nil, blockId: nil),
@@ -45,7 +50,9 @@ enum NotificationPlan {
         }
         upcoming.sort { $0.start == $1.start ? $0.block.id < $1.block.id : $0.start < $1.start }
 
-        let room = max(0, limit - daily.count)
+        let specials = specialNotifications(specialDates, now: now, calendar: calendar)
+
+        let room = max(0, limit - daily.count - specials.count)
         let forBlocks = upcoming.prefix(room).map { item -> PlannedNotification in
             let step = (item.block.firstStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let body = step.isEmpty ? "Starts at " + clockText(item.start, calendar: calendar) : step
@@ -53,7 +60,38 @@ enum NotificationPlan {
                                        when: .at(item.start.addingTimeInterval(-lead)),
                                        category: blockCategory, blockId: item.block.id)
         }
-        return daily + forBlocks
+        return daily + specials + forBlocks
+    }
+
+    /// One silent notification at 00:00 (the calendar's time zone) on each special date still
+    /// ahead, nearest first, at most `specialLimit`. One per date; an unreadable date is skipped.
+    static func specialNotifications(_ dates: [SpecialDate], now: Date,
+                                     calendar: Calendar = DayKey.calendar) -> [PlannedNotification] {
+        var seen = Set<String>()
+        var items: [(at: Date, date: SpecialDate)] = []
+        for date in dates where !seen.contains(date.date) {
+            guard let midnight = midnight(of: date.date, calendar: calendar), midnight > now else { continue }
+            seen.insert(date.date)
+            items.append((at: midnight, date: date))
+        }
+        items.sort { $0.at < $1.at }
+        return items.prefix(specialLimit).map { item in
+            PlannedNotification(id: "special-" + item.date.date, title: item.date.title, body: "Today",
+                                when: .at(item.at), category: nil, blockId: nil, silent: true)
+        }
+    }
+
+    /// 00:00 on a "YYYY-MM-DD" date in the calendar's time zone.
+    static func midnight(of day: String, calendar: Calendar) -> Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var components = DateComponents()
+        components.year = parts[0]
+        components.month = parts[1]
+        components.day = parts[2]
+        components.hour = 0
+        components.minute = 0
+        return calendar.date(from: components)
     }
 
     /// "08:40" in the calendar's time zone.

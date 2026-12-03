@@ -13,10 +13,12 @@ struct TodayView: View {
     @Query private var deadlines: [Deadline]
     @Query private var smallTasks: [SmallTask]
     @Query private var settings: [Setting]
+    @Query private var syncStates: [SyncState]
 
     @State private var showingSettings = false
     @State private var showingSearch = false
     @State private var showingSmallTasks = false
+    @State private var showingNight = false
     /// Blocks tapped open or shut, against what is open by default.
     @State private var toggled: Set<String> = []
 
@@ -52,6 +54,11 @@ struct TodayView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .fullScreenCover(isPresented: $showingNight) {
+            NightView(onClose: { showingNight = false })
+                .environment(model)
+                .modelContainer(model.container)
+        }
     }
 
     private func page(now: Date) -> some View {
@@ -67,6 +74,9 @@ struct TodayView: View {
                 header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
+                }
+                if showsNightEntry(now: now) {
+                    NightEntryRow { showingNight = true }
                 }
                 if today.isEmpty {
                     PlanningStub()
@@ -181,11 +191,34 @@ struct TodayView: View {
         smallTasks.filter { $0.state == SmallTask.stateOpen }.sorted { $0.title < $1.title }
     }
 
-    /// A special date's line: the setting "banner.<day key>", when there is one.
+    /// A special date's line: the setting "banner.<day key>", or the night feed's special date
+    /// for today, when there is one.
     private func bannerText(dayKey: String) -> String? {
         let key = "banner." + dayKey
-        guard let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty else { return nil }
-        return value
+        if let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty { return value }
+        let night = NightPayload.fromCache(syncStates.first?.nightJSON)
+        return TodayView.specialBanner(night: night, dayKey: dayKey)
+    }
+
+    /// The special date's title for a day, from the night feed.
+    static func specialBanner(night: NightPayload, dayKey: String) -> String? {
+        guard let title = night.specialDate(on: dayKey)?.title, !title.isEmpty else { return nil }
+        return title
+    }
+
+    /// "Plan tomorrow" on Today while the night lock is off (the lock shows the night screen
+    /// itself when on): from 18:00, or always on the fixture server so tests can reach it.
+    private func showsNightEntry(now: Date) -> Bool {
+        let setting = settings.first(where: { $0.key == NightLockSwitch.settingKey })?.value
+        let lockOn = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
+        return TodayView.showsNightEntry(now: now, lockOn: lockOn, fixture: model.options.fixtureServer)
+    }
+
+    static func showsNightEntry(now: Date, lockOn: Bool, fixture: Bool) -> Bool {
+        if lockOn { return false }
+        if fixture { return true }
+        let hour = DayKey.calendar.component(.hour, from: now)
+        return hour >= 18 || hour < 4
     }
 
     /// "Wednesday 2 December" for a day key.

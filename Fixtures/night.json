@@ -1,0 +1,109 @@
+{
+  "day": "2027-01-13",
+  "review": {
+    "done": [
+      {
+        "id": "0b7e2a10-1c4d-4e8f-9a01-000000000001",
+        "title": "Porridge"
+      }
+    ],
+    "not_needed": [
+      {
+        "id": "0b7e2a10-1c4d-4e8f-9a01-000000000006",
+        "title": "Laundry and tidy up"
+      }
+    ],
+    "carried": [
+      {
+        "id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000101",
+        "title": "Return the library book"
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "id": "cmoda-03",
+      "board": "Module A",
+      "code": "MODA",
+      "title": "Module A: practice set 3",
+      "min": 90,
+      "first": "Do question 1 on paper",
+      "kind": "study"
+    },
+    {
+      "id": "cmodb-01",
+      "board": "Module B",
+      "code": "MODB",
+      "title": "Module B: lab write-up intro",
+      "min": 30,
+      "first": "Open the lab sheet",
+      "kind": "study"
+    },
+    {
+      "id": "guitar-02",
+      "board": "Guitar",
+      "code": "GTR",
+      "title": "Guitar: second chord shape",
+      "min": 45,
+      "first": "Tune the guitar",
+      "kind": "life"
+    }
+  ],
+  "meals": [
+    "Lentil soup",
+    "Rice and beans",
+    "Porridge"
+  ],
+  "gym_splits": [
+    {
+      "id": "upper-a",
+      "name": "Upper body A"
+    },
+    {
+      "id": "lower-a",
+      "name": "Lower body A"
+    }
+  ],
+  "special_dates": [
+    {
+      "date": "2027-01-12",
+      "title": "A friend's birthday"
+    }
+  ],
+  "inbox": [
+    {
+      "id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000201",
+      "title": "Module A: practice set 3 at 10:00"
+    }
+  ],
+  "plan": {
+    "state": "none",
+    "reasons": [],
+    "inbox_version": 0
+  },
+  "events": [
+    {
+      "start": "14:00",
+      "end": "15:00",
+      "title": "Module B lab",
+      "end_given": true
+    }
+  ],
+  "gaps": [
+    {
+      "start": "08:00",
+      "end": "10:00",
+      "min": 120
+    },
+    {
+      "start": "11:30",
+      "end": "14:00",
+      "min": 150
+    },
+    {
+      "start": "15:00",
+      "end": "23:00",
+      "min": 480
+    }
+  ]
+}

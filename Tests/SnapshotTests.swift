@@ -125,4 +125,88 @@ final class SnapshotTests: XCTestCase {
                                 now: now)
         assertRendered(Snapshot.write(view, name: "settings-calm"))
     }
+
+    // MARK: - Night 4
+
+    /// Puts a changed night into the cache, as a sync would.
+    private func setNight(_ model: AppModel, _ change: (inout NightPayload) -> Void) throws {
+        let context = model.container.mainContext
+        let state = try SyncState.current(in: context)
+        var night = NightPayload.fromCache(state.nightJSON)
+        change(&night)
+        state.nightJSON = night.cacheData()
+        try context.save()
+    }
+
+    private func night(_ model: AppModel, step: NightStep, wish: String = "") -> some View {
+        NightView(step: step, wish: wish, onClose: {}).environment(model).modelContainer(model.container)
+    }
+
+    func testNightReview() async throws {
+        let model = try await filledModel()
+        XCTAssertTrue(NightPayload.fromCache(try SyncState.current(in: model.container.mainContext).nightJSON).hasDay)
+        assertRendered(Snapshot.write(night(model, step: .review), name: "night-1-review"))
+    }
+
+    /// Module A's chunk is picked (placed at 10:00, area colour and tick); the others neutral with a length chip.
+    func testNightChunks() async throws {
+        let model = try await filledModel()
+        assertRendered(Snapshot.write(night(model, step: .chunks), name: "night-2-chunks"))
+    }
+
+    func testNightMealsGymWishes() async throws {
+        let model = try await filledModel()
+        assertRendered(Snapshot.write(night(model, step: .extras, wish: "A long walk"), name: "night-3-extras"))
+    }
+
+    func testNightInbox() async throws {
+        let model = try await filledModel()
+        assertRendered(Snapshot.write(night(model, step: .inbox), name: "night-4-inbox"))
+    }
+
+    func testNightRefused() async throws {
+        let model = try await filledModel()
+        try setNight(model) { night in
+            night.plan = NightPlanStatus(state: "refused", reasons: FixtureServer.refusedReasons, inboxVersion: 1)
+        }
+        assertRendered(Snapshot.write(night(model, step: .inbox), name: "night-refused"))
+    }
+
+    func testNightPlanned() async throws {
+        let model = try await filledModel()
+        try setNight(model) { night in
+            night.plan = NightPlanStatus(state: "accepted", reasons: [], inboxVersion: 1)
+        }
+        assertRendered(Snapshot.write(night(model, step: .review), name: "night-planned"))
+    }
+
+    /// Place a chunk: Module A's placed chunk at 10:00 to 11:30, the 14:00 lab, the gaps around
+    /// them, and the 30 minute chunk outlined "Here" at 08:00.
+    func testPlaceChunkSheet() async throws {
+        let model = try await filledModel()
+        let context = model.container.mainContext
+        let night = NightPayload.fromCache(try SyncState.current(in: context).nightJSON)
+        let chunk = try XCTUnwrap(night.chunks.first { $0.id == "cmodb-01" })
+        let picks = try context.fetch(FetchDescriptor<Pick>())
+        let busy = NightSlots.busy(day: night.day, blocks: [], picks: picks, chunks: night.chunks,
+                                   events: night.events)
+        XCTAssertEqual(busy.count, 2)
+        let view = PlaceChunkSheet(chunk: chunk, day: night.day, busy: busy, chosen: 8 * 60)
+        assertRendered(Snapshot.write(view, name: "night-place-chunk"))
+    }
+
+    // MARK: - Stage 2 previews (N4 task 13)
+
+    func testCapturePreview() {
+        assertRendered(Snapshot.write(CapturePreview(), name: "stage2-capture"))
+        assertRendered(Snapshot.write(CapturePreview(kind: .task, text: ""), name: "stage2-capture-task"))
+    }
+
+    func testReviewInboxPreview() {
+        assertRendered(Snapshot.write(ReviewInboxPreview(), name: "stage2-review-inbox"))
+    }
+
+    func testUndoToastPreview() {
+        assertRendered(Snapshot.write(UndoToastPreview(), name: "stage2-undo-toast"))
+    }
 }

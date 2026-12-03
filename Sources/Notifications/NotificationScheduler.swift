@@ -51,13 +51,13 @@ final class NotificationScheduler {
         return [block]
     }
 
-    func schedule(blocks: [Block], now: Date) {
+    func schedule(blocks: [Block], now: Date, specialDates: [SpecialDate] = []) {
         if !didSetUp {
             didSetUp = true
             center.setCategories(NotificationScheduler.categories)
             center.requestAuthorization(options: [.alert, .sound])
         }
-        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar)
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, specialDates: specialDates)
         center.removeAllPending()
         for item in plan {
             center.add(NotificationScheduler.request(for: item, now: now))
@@ -69,7 +69,12 @@ final class NotificationScheduler {
         let content = UNMutableNotificationContent()
         content.title = item.title
         content.body = item.body
-        content.sound = UNNotificationSound.default
+        if item.silent {
+            content.sound = nil
+            content.interruptionLevel = .passive
+        } else {
+            content.sound = UNNotificationSound.default
+        }
         if let category = item.category { content.categoryIdentifier = category }
         if let blockId = item.blockId { content.userInfo = ["block_id": blockId] }
 

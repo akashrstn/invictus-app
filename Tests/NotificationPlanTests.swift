@@ -184,4 +184,61 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertTrue(other.needsPairing)
         XCTAssertEqual(otherCalls, 0, "a failed sync does not reschedule")
     }
+
+    // MARK: - Special dates (N4 task 10)
+
+    /// `now` is 2027-01-12 08:00 London. A special date on the 14th fires at 00:00 London on the
+    /// 14th, silent; today's (already past midnight) and unreadable dates are skipped.
+    func testSpecialDatesFireSilentlyAtMidnight() throws {
+        let dates = [
+            SpecialDate(date: "2027-01-14", title: "A friend's birthday"),
+            SpecialDate(date: "2027-01-12", title: "Today already"),
+            SpecialDate(date: "soon", title: "Unreadable"),
+            SpecialDate(date: "2027-01-14", title: "Same date twice"),
+            SpecialDate(date: "2027-01-13", title: "Tomorrow"),
+        ]
+        let plan = NotificationPlan.make(blocks: [block(0, startsIn: 30)], now: now, calendar: calendar,
+                                         specialDates: dates)
+        let specials = plan.filter { $0.id.hasPrefix("special-") }
+        XCTAssertEqual(specials.map(\.id), ["special-2027-01-13", "special-2027-01-14"], "nearest first, one per date")
+        XCTAssertEqual(specials.map(\.title), ["Tomorrow", "A friend's birthday"])
+        let midnight14 = Date(timeIntervalSince1970: 1_799_740_800 - 8 * 3600 + 2 * 86_400)
+        XCTAssertEqual(specials.last?.when, .at(midnight14))
+        XCTAssertTrue(specials.allSatisfy { $0.silent })
+        XCTAssertTrue(specials.allSatisfy { $0.category == nil && $0.blockId == nil })
+        XCTAssertEqual(plan.count, 5, "two daily, two special dates, one block")
+        XCTAssertFalse(plan.first { $0.blockId == "b0" }?.silent ?? true)
+
+        let request = NotificationScheduler.request(for: try XCTUnwrap(specials.last), now: now)
+        XCTAssertNil(request.content.sound, "silent: no sound")
+        XCTAssertEqual(request.content.interruptionLevel, .passive)
+        let trigger = try XCTUnwrap(request.trigger as? UNTimeIntervalNotificationTrigger)
+        XCTAssertEqual(trigger.timeInterval, 40 * 3600, accuracy: 0.5)
+    }
+
+    /// Midnight follows the calendar's time zone: in summer London is an hour ahead of UTC.
+    func testSpecialDateMidnightInSummerTime() throws {
+        let midnight = try XCTUnwrap(NotificationPlan.midnight(of: "2027-07-01", calendar: calendar))
+        XCTAssertEqual(ISOTime.string(from: midnight), "2027-06-30T23:00:00Z")
+        XCTAssertNil(NotificationPlan.midnight(of: "2027-07", calendar: calendar))
+    }
+
+    func testSpecialDatesAreCappedAndBlocksFillTheRest() {
+        let dates = (1...20).map { SpecialDate(date: DayKey.key("2027-01-12", addingDays: $0), title: "Date \($0)") }
+        let blocks = (0..<80).map { block($0, startsIn: 10 + $0 * 15) }
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, specialDates: dates)
+        XCTAssertEqual(plan.count, 64)
+        let specials = plan.filter { $0.id.hasPrefix("special-") }
+        XCTAssertEqual(specials.count, NotificationPlan.specialLimit)
+        XCTAssertEqual(specials.first?.title, "Date 1")
+        XCTAssertEqual(blockNotifications(plan).count, 64 - 2 - NotificationPlan.specialLimit)
+    }
+
+    func testSchedulerAddsTheSpecialDates() {
+        let center = FakeCenter()
+        let scheduler = NotificationScheduler(center: center, calendar: calendar)
+        scheduler.schedule(blocks: [], now: now, specialDates: [SpecialDate(date: "2027-01-20", title: "A day")])
+        XCTAssertEqual(center.requests.map(\.identifier).sorted(),
+                       ["daily-evening", "daily-morning", "special-2027-01-20"])
+    }
 }

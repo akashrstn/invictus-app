@@ -39,6 +39,13 @@ final class FixtureServer: @unchecked Sendable {
     private var syncRequests = 0
     private var applied = 0
     private var today = ""
+    /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
+    private var planAfterSend: (state: String, reasons: [String])?
+    private var inboxSentAt: Date?
+    private var inboxSends = 0
+    /// How long after send_inbox the flipped plan state shows: long enough that only a later
+    /// sync (coming back to the front) sees it, not the one that sent the action.
+    static let planDelay: TimeInterval = 8
 
     private static let tableNames = [
         "plans", "blocks", "small_tasks", "inbox_picks", "plan_skips", "deadline_ticks",
@@ -111,6 +118,31 @@ final class FixtureServer: @unchecked Sendable {
     /// While true, every action gets the result `error` (the server could not take it just now).
     func setFailActions(_ fail: Bool) { locked { failActions = fail } }
 
+    /// After the next send_inbox (and `planDelay` seconds), the night's plan reads `state`
+    /// ("accepted" or "refused", with reasons). `-fixturePlan accepted|refused` sets it.
+    func setPlanAfterSend(_ state: String, reasons: [String] = []) {
+        locked { planAfterSend = (state: state, reasons: reasons) }
+    }
+
+    /// The reasons a refused fixture plan carries (invented).
+    static let refusedReasons = [
+        "Module A: practice set 3 overlaps the 10:00 lecture",
+        "No meal between 08:00 and 15:00",
+    ]
+
+    /// The night as the next sync would send it.
+    var night: [String: Any] { locked { nightLocked() } }
+
+    /// How many times send_inbox was applied.
+    var inboxSendCount: Int { locked { inboxSends } }
+
+    /// Active picks for a day, as rows.
+    func picks(day: String) -> [[String: Any]] {
+        locked {
+            (tables["inbox_picks"] ?? []).filter { ($0["day"] as? String) == day && $0["removed_at"] == nil }
+        }
+    }
+
     /// A token as if the phone had paired, without going through the pairing screen.
     func issueToken() -> String {
         locked {
@@ -150,7 +182,11 @@ final class FixtureServer: @unchecked Sendable {
     }
 
     func settingValue(key: String) -> String? {
-        locked { row(in: "settings", id: key)?["value"] as? String }
+        locked { settingValueLocked(key) }
+    }
+
+    private func settingValueLocked(_ key: String) -> String? {
+        row(in: "settings", id: key)?["value"] as? String
     }
 
     func deadlineTicked(key: String) -> Bool? {
@@ -273,6 +309,8 @@ final class FixtureServer: @unchecked Sendable {
         return [
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
+            "night": nightLocked(),
+            "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
         ]
@@ -356,6 +394,34 @@ final class FixtureServer: @unchecked Sendable {
             } else {
                 dropped = "timer not found"
             }
+        case "add_pick": dropped = addPickLocked(data)
+        case "remove_pick":
+            if let pickId = data["pick_id"] as? String, var pick = row(in: "inbox_picks", id: pickId) {
+                if pick["removed_at"] == nil {
+                    pick["removed_at"] = stamp()
+                    put(pick, in: "inbox_picks")
+                }
+                dropped = nil
+            } else {
+                dropped = "no such pick"
+            }
+        case "send_inbox":
+            if let day = data["day"] as? String, !day.isEmpty {
+                put(["key": "inbox_sent:" + day, "value": stamp()], in: "settings")
+                inboxSentAt = clock()
+                inboxSends += 1
+                dropped = nil
+            } else {
+                dropped = "bad day"
+            }
+        case "skip_plan":
+            let reason = (data["reason"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let day = data["day"] as? String, reason.count >= 3 {
+                put(["id": "skip:" + day, "day": day, "reason": reason, "at": stamp()], in: "plan_skips")
+                dropped = nil
+            } else {
+                dropped = "reason too short"
+            }
         default:
             dropped = "unknown action"
         }
@@ -367,6 +433,95 @@ final class FixtureServer: @unchecked Sendable {
         }
         applied += 1
         return ["id": id, "result": "applied"]
+    }
+
+    private func addPickLocked(_ data: [String: Any]) -> String? {
+        guard let pickId = data["id"] as? String, !pickId.isEmpty else { return "missing id" }
+        guard let day = data["day"] as? String, !day.isEmpty else { return "bad day" }
+        guard let type = data["type"] as? String, ["chunk", "meal", "gym", "wish"].contains(type) else {
+            return "bad type"
+        }
+        if type == "wish", (data["text"] as? String ?? "").isEmpty { return "missing text" }
+        if type != "wish", (data["ref"] as? String ?? "").isEmpty { return "missing ref" }
+        if row(in: "inbox_picks", id: pickId) != nil { return nil }
+        var pick: [String: Any] = ["id": pickId, "day": day, "type": type, "at": stamp()]
+        for key in ["ref", "text", "slot_start"] {
+            if let value = data[key] as? String { pick[key] = value }
+        }
+        if let minutes = data["slot_min"] as? Int { pick["slot_min"] = minutes }
+        put(pick, in: "inbox_picks")
+        return nil
+    }
+
+    // MARK: - Night (invented)
+
+    /// The next chunk per invented board (version C).
+    static let nightChunks: [[String: Any]] = [
+        ["id": "cmoda-03", "board": "Module A", "code": "MODA", "title": "Module A: practice set 3",
+         "min": 90, "first": "Do question 1 on paper", "kind": "study"],
+        ["id": "cmodb-01", "board": "Module B", "code": "MODB", "title": "Module B: lab write-up intro",
+         "min": 30, "first": "Open the lab sheet", "kind": "study"],
+        ["id": "guitar-02", "board": "Guitar", "code": "GTR", "title": "Guitar: second chord shape",
+         "min": 45, "first": "Tune the guitar", "kind": "life"],
+    ]
+    static let nightMeals = ["Lentil soup", "Rice and beans", "Porridge"]
+    static let nightSplits: [[String: Any]] = [
+        ["id": "upper-a", "name": "Upper body A"],
+        ["id": "lower-a", "name": "Lower body A"],
+    ]
+
+    private func nightLocked() -> [String: Any] {
+        let day = DayKey.key(today, addingDays: 1)
+        let todays = todayBlocksLocked()
+        func items(_ state: String) -> [[String: Any]] {
+            todays.filter { ($0["state"] as? String) == state }
+                .map { ["id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? ""] }
+        }
+        let carried = (tables["small_tasks"] ?? []).filter {
+            ($0["state"] as? String) == "open" && ($0["carried_days"] as? Int ?? 0) > 0
+        }.map { ["id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? ""] }
+
+        let picks = (tables["inbox_picks"] ?? []).filter {
+            ($0["day"] as? String) == day && $0["removed_at"] == nil
+        }
+        let inbox: [[String: Any]] = picks.map { pick in
+            let type = pick["type"] as? String ?? ""
+            let ref = pick["ref"] as? String ?? ""
+            let title: String
+            switch type {
+            case "chunk":
+                let name = FixtureServer.nightChunks.first { ($0["id"] as? String) == ref }?["title"] as? String ?? ref
+                if let at = pick["slot_start"] as? String { title = name + " at " + at } else { title = name }
+            case "meal": title = "Meal: " + ref
+            case "gym":
+                let name = FixtureServer.nightSplits.first { ($0["id"] as? String) == ref }?["name"] as? String ?? ref
+                title = "Gym: " + name
+            default: title = "Wish: " + (pick["text"] as? String ?? "")
+            }
+            return ["id": pick["id"] as? String ?? "", "title": title]
+        }
+
+        var plan: [String: Any] = ["state": "none", "reasons": [String](), "inbox_version": inboxSends]
+        if let flip = planAfterSend, let sent = inboxSentAt, clock().timeIntervalSince(sent) >= FixtureServer.planDelay {
+            plan["state"] = flip.state
+            plan["reasons"] = flip.reasons
+        }
+        return [
+            "day": day,
+            "review": ["done": items("done"), "not_needed": items("not_needed"), "carried": carried],
+            "chunks": FixtureServer.nightChunks,
+            "meals": FixtureServer.nightMeals,
+            "gym_splits": FixtureServer.nightSplits,
+            "special_dates": [["date": today, "title": "A friend's birthday"]],
+            "inbox": inbox,
+            "plan": plan,
+            "events": [["start": "14:00", "end": "15:00", "title": "Module B lab", "end_given": true]],
+            "gaps": [
+                ["start": "08:00", "end": "10:00", "min": 120],
+                ["start": "11:30", "end": "14:00", "min": 150],
+                ["start": "15:00", "end": "23:00", "min": 480],
+            ],
+        ]
     }
 
     private func setBlockState(_ data: [String: Any], to state: String) -> String? {
@@ -495,6 +650,12 @@ final class FixtureServer: @unchecked Sendable {
         put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000102", "title": "Restring the old guitar",
              "area": "Interests", "created_day": today, "state": "open",
              "carried_days": 0, "source": "app"], in: "small_tasks")
+
+        // One chunk already placed for tomorrow, so the night screen shows a picked chunk and
+        // the place-a-chunk sheet shows a block between gaps.
+        put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000201", "day": DayKey.key(today, addingDays: 1),
+             "type": "chunk", "ref": "cmoda-03", "at": stamp(), "slot_start": "10:00", "slot_min": 90],
+            in: "inbox_picks")
 
         deadlines = [
             ["key": "module-a-cw1", "title": "Module A coursework 1",

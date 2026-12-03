@@ -22,6 +22,10 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
+    /// does not start a timer. Set by LockGate.
+    var lockHoldsScreen = false
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?
@@ -44,6 +48,9 @@ final class AppModel {
             // Fixture mode is paired from the start; its tokens live only as long as the process.
             let fixture = FixtureServer.shared
             if options.fixtureOffline { fixture.goOfflineAfterFirstSync() }
+            if let plan = options.fixturePlan {
+                fixture.setPlanAfterSend(plan, reasons: plan == "refused" ? FixtureServer.refusedReasons : [])
+            }
             tokens.save(fixture.issueToken())
             if state?.serverURL != fixture.baseURL.absoluteString { state?.marker = 0 }
             state?.serverURL = fixture.baseURL.absoluteString
@@ -126,6 +133,7 @@ final class AppModel {
     /// Start or Open timer on a block, and the "Start timer" button on its notification: marks a
     /// planned block started, then shows the focus timer for it (start_timer is queued once).
     func startTimer(blockId: String) {
+        if lockHoldsScreen { return }
         guard let block = (try? container.mainContext.fetch(FetchDescriptor<Block>()))?
             .first(where: { $0.id == blockId }) else { return }
         if block.state == Block.statePlanned {
@@ -139,7 +147,8 @@ final class AppModel {
     private func syncFinished() {
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
         if let notifications {
-            notifications.schedule(blocks: blocks, now: Date())
+            let night = engine?.night ?? .empty
+            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates)
             focus.rescheduleEnd()
         }
         // The home screen widget's current and next block (not when hosting unit tests).
