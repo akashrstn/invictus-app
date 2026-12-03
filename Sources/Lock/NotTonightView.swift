@@ -93,10 +93,3 @@ enum NotTonightRule {
         return lines
     }
 }
-
-extension ActionDraft {
-    /// "Not tonight": the skip for a day, with its reason.
-    static func skipPlan(day: String, reason: String) -> ActionDraft {
-        ActionDraft(type: "skip_plan", data: ["day": day, "reason": reason])
-    }
-}

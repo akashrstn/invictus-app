@@ -209,7 +209,8 @@ struct TodayView: View {
     /// "Plan tomorrow" on Today while the night lock is off (the lock shows the night screen
     /// itself when on): from 18:00, or always on the fixture server so tests can reach it.
     private func showsNightEntry(now: Date) -> Bool {
-        let lockOn = settings.first(where: { $0.key == "night_lock" })?.value == "on"
+        let setting = settings.first(where: { $0.key == NightLockSwitch.settingKey })?.value
+        let lockOn = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
         return TodayView.showsNightEntry(now: now, lockOn: lockOn, fixture: model.options.fixtureServer)
     }
 
