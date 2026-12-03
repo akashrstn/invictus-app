@@ -12,13 +12,17 @@ final class TodayUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND NOT (identifier CONTAINS '.start' OR identifier CONTAINS '.done' OR identifier CONTAINS '.replan' OR identifier CONTAINS '.timer' OR identifier CONTAINS '.notneeded' OR identifier CONTAINS '.undo')"))
     }
 
-    /// Swipes up until the element can be tapped, a few times at most.
+    /// Swipes up until the element can be tapped and sits clear of the floating tab bar and +,
+    /// a few times at most, then lets the scroll settle (a tap during a fling only stops it).
     static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let bottom = app.windows.firstMatch.frame.maxY
+        func clear() -> Bool { element.isHittable && element.frame.maxY < bottom - 150 }
         var tries = 0
-        while !element.isHittable && tries < 8 {
-            app.swipeUp()
+        while !clear() && tries < 8 {
+            app.swipeUp(velocity: .slow)
             tries += 1
         }
+        Thread.sleep(forTimeInterval: 1.0)
     }
 
     func testTheFixtureDay() {
