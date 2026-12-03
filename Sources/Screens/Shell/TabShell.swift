@@ -45,7 +45,7 @@ struct TabShell: View {
 
             if model.focus.isShowing, let timer = model.focus.timer {
                 FocusTimerView(state: timer, actions: focusActions)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .zIndex(1)
             }
 
@@ -74,7 +74,8 @@ struct TabShell: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .zIndex(2)
         }
-        .animation(.easeOut(duration: Tokens.Duration.short), value: model.focus.isShowing)
+        .animation(reduceMotion ? .easeOut(duration: Tokens.Duration.short) : .spring(response: 0.32, dampingFraction: 0.9),
+                   value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
             tabBar.isHidden = showing
         }
@@ -108,7 +109,7 @@ struct TabShell: View {
                     .accessibilityHidden(!shown)
             }
         }
-        .animation(nil, value: selection)
+        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Duration.micro), value: selection)
     }
 
     @ViewBuilder

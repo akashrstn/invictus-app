@@ -129,13 +129,16 @@ struct FocusTimerView: View {
                 .stroke(area.fill(palette), style: StrokeStyle(lineWidth: 18, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                Text("\(minutes)")
+                Text(state.clockLeft(at: now))
                     .font(.display(Tokens.Text.hero, weight: .black))
                     .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(palette.ink)
                     .accessibilityLabel("\(minutes)")
                     .accessibilityIdentifier("timer.remaining")
-                Text(over ? "Time is up" : (minutes == 1 ? "minute left" : "minutes left"))
+                Text(over ? "Time is up" : "left")
                     .font(.system(size: Tokens.Text.sm, weight: .semibold))
                     .foregroundStyle(palette.muted)
             }

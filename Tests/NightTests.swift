@@ -299,7 +299,8 @@ final class NightTests: XCTestCase {
         XCTAssertTrue(TodayView.showsNightEntry(now: evening, lockOn: false, fixture: false))
         XCTAssertFalse(TodayView.showsNightEntry(now: morning, lockOn: false, fixture: false))
         XCTAssertTrue(TodayView.showsNightEntry(now: morning, lockOn: false, fixture: true))
-        XCTAssertFalse(TodayView.showsNightEntry(now: evening, lockOn: true, fixture: true))
+        XCTAssertTrue(TodayView.showsNightEntry(now: evening, lockOn: true, fixture: false))
+        XCTAssertFalse(TodayView.showsNightEntry(now: morning, lockOn: true, fixture: false))
     }
 
     func testSpecialDateBanner() {

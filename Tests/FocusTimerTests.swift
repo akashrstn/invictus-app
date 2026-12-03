@@ -240,4 +240,15 @@ final class FocusTimerTests: XCTestCase {
         let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { muchLater })
         XCTAssertNil(relaunched.timer)
     }
+
+    func testClockLeftCountsSeconds() {
+        let timer = state(planned: 25)
+        XCTAssertEqual(timer.clockLeft(at: start), "25:00")
+        XCTAssertEqual(timer.clockLeft(at: start.addingTimeInterval(23)), "24:37")
+        XCTAssertEqual(timer.clockLeft(at: start.addingTimeInterval(25 * 60)), "0:00")
+        XCTAssertEqual(timer.clockLeft(at: start.addingTimeInterval(40 * 60)), "0:00")
+        var long = timer
+        long.extend(by: 50)
+        XCTAssertEqual(long.clockLeft(at: start), "1:15:00")
+    }
 }

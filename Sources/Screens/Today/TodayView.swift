@@ -21,6 +21,8 @@ struct TodayView: View {
     @State private var showingNight = false
     /// Blocks tapped open or shut, against what is open by default.
     @State private var toggled: Set<String> = []
+    /// Collapse all / Open all: what a block is by default before any single tap.
+    @State private var openMode: OpenMode = .auto
 
     /// A fixed moment for snapshots; nil follows the clock.
     private let fixedNow: Date?
@@ -81,6 +83,7 @@ struct TodayView: View {
                 if today.isEmpty {
                     PlanningStub()
                 } else {
+                    openButtons
                     timeline(today, dayKey: dayKey, now: now)
                 }
                 if !due.isEmpty {
@@ -142,7 +145,8 @@ struct TodayView: View {
             block: { index in
                 let item = items[index]
                 let role: BlockCard.Role = index == current ? .current : (index == firstOpen ? .firstOpen : .plain)
-                let open = (role != .plain) != toggled.contains(item.id)
+                let open = TodayView.isOpen(role: role, finished: item.finished, mode: openMode,
+                                            tapped: toggled.contains(item.id))
                 if let block = byId[item.id] {
                     BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
                               now: now, startIsPrimary: current == nil, actions: blockActions(dayKey: dayKey),
@@ -165,6 +169,42 @@ struct TodayView: View {
             replan: { actions.replanFromNow(day: dayKey) },
             openTimer: { id in model.startTimer(blockId: id) }
         )
+    }
+
+    /// How blocks open: `auto` opens the current and the next open block; `collapsed` only the
+    /// current one; `open` every block not ticked off, and the current one.
+    enum OpenMode { case auto, collapsed, open }
+
+    /// A tap flips a block against its mode's default.
+    static func isOpen(role: BlockCard.Role, finished: Bool, mode: OpenMode, tapped: Bool) -> Bool {
+        let byDefault: Bool
+        switch mode {
+        case .auto: byDefault = role != .plain
+        case .collapsed: byDefault = role == .current
+        case .open: byDefault = role == .current || !finished
+        }
+        return byDefault != tapped
+    }
+
+    private var openButtons: some View {
+        HStack(spacing: Tokens.Space.s2) {
+            Spacer(minLength: 0)
+            Button("Collapse all") { setOpenMode(.collapsed) }
+                .accessibilityIdentifier("today.collapseAll")
+            Button("Open all") { setOpenMode(.open) }
+                .accessibilityIdentifier("today.openAll")
+        }
+        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+        .foregroundStyle(palette.muted)
+        .buttonStyle(.plain)
+        .frame(minHeight: Tokens.Size.target)
+    }
+
+    private func setOpenMode(_ mode: OpenMode) {
+        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
+            openMode = mode
+            toggled = []
+        }
     }
 
     private func toggle(_ id: String) {
@@ -206,16 +246,16 @@ struct TodayView: View {
         return title
     }
 
-    /// "Plan tomorrow" on Today while the night lock is off (the lock shows the night screen
-    /// itself when on): from 18:00, or always on the fixture server so tests can reach it.
+    /// "Plan tomorrow" on Today from 18:00 (or always on the fixture server so tests can reach
+    /// it). From 22:00 with the lock on, the lock shows the night screen itself.
     private func showsNightEntry(now: Date) -> Bool {
         let setting = settings.first(where: { $0.key == NightLockSwitch.settingKey })?.value
         let lockOn = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
         return TodayView.showsNightEntry(now: now, lockOn: lockOn, fixture: model.options.fixtureServer)
     }
 
+    /// With the lock on the row still shows from 18:00, so tomorrow can be planned before 22:00.
     static func showsNightEntry(now: Date, lockOn: Bool, fixture: Bool) -> Bool {
-        if lockOn { return false }
         if fixture { return true }
         let hour = DayKey.calendar.component(.hour, from: now)
         return hour >= 18 || hour < 4
