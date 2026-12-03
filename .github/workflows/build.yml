@@ -67,6 +67,7 @@ jobs:
 
       # Build products and the Sentry package from the last run, so a run only rebuilds what changed.
       - name: Restore build cache
+        id: restore
         uses: actions/cache/restore@v4
         with:
           path: build/DD
@@ -102,7 +103,8 @@ jobs:
           set +e; st=0
           # Compilation caching (Xcode 26) reuses compiled files by content, kept inside build/DD and so in the cache.
           xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-            COMPILATION_CACHE_ENABLE_CACHING=YES CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+            COMPILATION_CACHE_ENABLE_CACHING=YES -showBuildTimingSummary CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+          sed -n '/Build Timing Summary/,$p' build/build.log | grep -E '\| *[0-9.]+ seconds|seconds' | clean | head -n 25 || true
           grep -cE "^(SwiftCompile|CompileC) " build/build.log | sed 's/^/files compiled: /' || true
           show < build/build.log || true
           if [ "$st" != 0 ]; then
@@ -110,14 +112,6 @@ jobs:
             context build/build.log; exit 1
           fi
           note "- Build for testing: done at $(since) s"
-
-      # Saved even when a test fails, so the next run (and any debug run) starts from these build products.
-      - name: Save build cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: build/DD
-          key: dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Debug run (one test)
         if: inputs.only != ''
@@ -177,6 +171,15 @@ jobs:
             context build/uitest.log; exit 1
           done
 
+      # Saved even when a test fails, so the next run starts from these build products. After the tests, so it
+      # never delays their result; skipped when this exact commit's cache was already restored.
+      - name: Save build cache
+        if: always() && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/DD
+          key: dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
+
       - name: Test log and snapshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -222,7 +225,8 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    # Not on a debug run: it builds no ipa.
+    if: github.ref == 'refs/heads/main' && inputs.only == ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
