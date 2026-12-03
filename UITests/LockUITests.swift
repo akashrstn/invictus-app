@@ -42,7 +42,7 @@ final class LockUITests: XCTestCase {
 
         XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tab.today"].exists, "the tab bar is hidden while locked")
+        assertTabBarHidden(in: app, "the tab bar is hidden while locked")
 
         let notTonight = app.buttons["lock.notTonight"]
         XCTAssertTrue(notTonight.waitForExistence(timeout: 5))
@@ -94,7 +94,7 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(element("lock.runningOnly", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(element("lock.planAfterThis", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tab.today"].exists, "the tab bar is hidden")
+        assertTabBarHidden(in: app, "the tab bar is hidden")
         XCTAssertFalse(element("lock.nightScreen", in: app).exists)
     }
 
@@ -105,5 +105,14 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
         XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+    }
+
+    /// Hidden as TabShell hides it (and as the focus timer test checks): faded out, not tappable
+    /// and left out of accessibility, so the button is either gone or not hittable.
+    private func assertTabBarHidden(in app: XCUIApplication, _ message: String) {
+        let tab = app.buttons["tab.today"]
+        let hidden = NSPredicate(format: "exists == false OR hittable == false")
+        let wait = XCTNSPredicateExpectation(predicate: hidden, object: tab)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 5), .completed, message)
     }
 }
