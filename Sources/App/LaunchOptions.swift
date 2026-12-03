@@ -16,6 +16,11 @@ struct LaunchOptions: Equatable {
     var stage2Previews: Bool
     /// The app is only hosting unit tests: in-memory store, no Keychain.
     var isUnitTestHost: Bool
+    /// The 22:00 lock, for UI tests: `-lockClock HH:MM` fixes the lock's clock, `-lockInputs <json>`
+    /// fixes its inputs (the lock-cases.json keys), `-nightLock on|off` overrides the synced switch.
+    var lockClock: String?
+    var lockInputs: String?
+    var nightLock: String?
 
     init(arguments: [String], environment: [String: String]) {
         fixtureServer = arguments.contains("-fixtureServer")
@@ -33,6 +38,15 @@ struct LaunchOptions: Equatable {
         stage2Previews = arguments.contains("-stage2Previews")
         #endif
         isUnitTestHost = environment["XCTestConfigurationFilePath"] != nil
+        lockClock = LaunchOptions.value(after: "-lockClock", in: arguments)
+        lockInputs = LaunchOptions.value(after: "-lockInputs", in: arguments)
+        nightLock = LaunchOptions.value(after: "-nightLock", in: arguments)
+    }
+
+    /// The argument that follows a flag, if any.
+    static func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
     }
 
     static var current: LaunchOptions {

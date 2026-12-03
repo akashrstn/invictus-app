@@ -5,7 +5,7 @@ import SwiftData
 enum AppSchema {
     static let models: [any PersistentModel.Type] = [
         Block.self, Deadline.self, SmallTask.self, Pick.self, Setting.self,
-        QueuedAction.self, SyncState.self,
+        QueuedAction.self, SyncState.self, LockCache.self,
     ]
 
     /// The app's container: on disk in the default place, or in memory (tests, previews).

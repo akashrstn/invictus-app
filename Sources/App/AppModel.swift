@@ -22,6 +22,10 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
+    /// does not start a timer. Set by LockGate.
+    var lockHoldsScreen = false
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?
@@ -129,6 +133,7 @@ final class AppModel {
     /// Start or Open timer on a block, and the "Start timer" button on its notification: marks a
     /// planned block started, then shows the focus timer for it (start_timer is queued once).
     func startTimer(blockId: String) {
+        if lockHoldsScreen { return }
         guard let block = (try? container.mainContext.fetch(FetchDescriptor<Block>()))?
             .first(where: { $0.id == blockId }) else { return }
         if block.state == Block.statePlanned {

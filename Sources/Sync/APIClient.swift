@@ -165,10 +165,12 @@ struct SyncResponse: Decodable {
     let night: NightPayload?
     /// Top-level settings the server always sends (`{"night_lock": "off"}`), as text.
     let settings: [String: LooseText]?
+    /// The server's lock inputs at its clock (Sources/Lock/LockCache.swift).
+    let lock: LockRow?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock
     }
 
     init(from decoder: Decoder) throws {
@@ -181,6 +183,7 @@ struct SyncResponse: Decodable {
         serverTime = try c.decodeIfPresent(String.self, forKey: .serverTime)
         night = try? c.decodeIfPresent(NightPayload.self, forKey: .night)
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
+        lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
     }
 }
 
