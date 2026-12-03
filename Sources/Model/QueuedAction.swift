@@ -21,7 +21,7 @@ final class QueuedAction {
     var nextTryAt: Date?
 
     // Undo info for the optimistic change.
-    /// block | small_task | deadline | setting | none
+    /// block | small_task | deadline | setting | pick | none
     var targetKind: String
     var targetId: String?
     /// The title shown in the notice when the action is dropped.
@@ -59,6 +59,7 @@ extension QueuedAction {
     static let targetSmallTask = "small_task"
     static let targetDeadline = "deadline"
     static let targetSetting = "setting"
+    static let targetPick = "pick"
     static let targetNone = "none"
 
     /// The `data` object, decoded. Empty when it cannot be read.

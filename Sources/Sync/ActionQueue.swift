@@ -27,6 +27,25 @@ struct ActionDraft {
         ActionDraft(type: "set_setting", data: ["key": key, "value": value])
     }
 
+    /// A pick on the night screen. A wish carries `text`; a chunk, meal or gym pick names what in `ref`.
+    /// A placed chunk carries its slot: `slotStart` "HH:MM" and `slotMin` minutes.
+    static func addPick(id: String, day: String, type: String, ref: String? = nil, text: String? = nil,
+                        slotStart: String? = nil, slotMin: Int? = nil) -> ActionDraft {
+        var data: [String: Any] = ["id": id, "day": day, "type": type]
+        if let ref { data["ref"] = ref }
+        if let text { data["text"] = text }
+        if let slotStart { data["slot_start"] = slotStart }
+        if let slotMin { data["slot_min"] = slotMin }
+        return ActionDraft(type: "add_pick", data: data)
+    }
+    static func removePick(_ id: String) -> ActionDraft { ActionDraft(type: "remove_pick", data: ["pick_id": id]) }
+    /// "Send to Claude": the server renders the day's inbox file.
+    static func sendInbox(day: String) -> ActionDraft { ActionDraft(type: "send_inbox", data: ["day": day]) }
+    /// "Not tonight", with a reason of 3 characters or more.
+    static func skipPlan(day: String, reason: String) -> ActionDraft {
+        ActionDraft(type: "skip_plan", data: ["day": day, "reason": reason])
+    }
+
     static func startTimer(id: String, blockId: String? = nil, minutes: Int? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id]
         if let blockId { data["block_id"] = blockId }
@@ -144,6 +163,16 @@ final class ActionQueue {
             action.targetId = data["key"] as? String
             action.targetTitle = data["key"] as? String
             action.optimisticValue = data["value"] as? String
+        case "add_pick":
+            action.targetKind = QueuedAction.targetPick
+            action.targetId = data["id"] as? String
+            action.targetTitle = (data["text"] as? String) ?? (data["ref"] as? String)
+            action.optimisticValue = "active"
+            action.createdTarget = true
+        case "remove_pick":
+            action.targetKind = QueuedAction.targetPick
+            action.targetId = data["pick_id"] as? String
+            action.optimisticValue = "removed"
         default:
             action.targetKind = QueuedAction.targetNone
         }
@@ -159,6 +188,9 @@ final class ActionQueue {
     }
     private func deadline(_ key: String) throws -> Deadline? {
         try context.fetch(FetchDescriptor<Deadline>()).first { $0.key == key }
+    }
+    private func pick(_ id: String) throws -> Pick? {
+        try context.fetch(FetchDescriptor<Pick>()).first { $0.id == id }
     }
     private func setting(_ key: String) throws -> Setting? {
         try context.fetch(FetchDescriptor<Setting>()).first { $0.key == key }
@@ -201,6 +233,20 @@ final class ActionQueue {
                 action.previousValue = nil
                 context.insert(Setting(key: id, value: value))
             }
+        case QueuedAction.targetPick:
+            if action.createdTarget {
+                if try pick(id) != nil { return }
+                let data = action.dataObject
+                context.insert(Pick(id: id, day: data["day"] as? String,
+                                    title: (data["text"] as? String) ?? (data["ref"] as? String),
+                                    type: data["type"] as? String, ref: data["ref"] as? String,
+                                    text: data["text"] as? String, slotStart: data["slot_start"] as? String,
+                                    slotMin: data["slot_min"] as? Int))
+            } else if let row = try pick(id) {
+                action.targetTitle = row.title
+                action.previousValue = row.removedAt
+                if row.isActive { row.removedAt = action.atISO }
+            }
         default:
             return
         }
@@ -229,6 +275,13 @@ final class ActionQueue {
                 row.value = before
             } else {
                 context.delete(row)
+            }
+        case QueuedAction.targetPick:
+            guard let row = try pick(id) else { return }
+            if action.createdTarget {
+                context.delete(row)
+            } else {
+                row.removedAt = action.previousValue
             }
         default:
             return
@@ -328,11 +381,15 @@ final class ActionQueue {
         case "drop_small_task": what = "A dropped small task"
         case "set_setting": what = "A setting change"
         case "start_timer", "extend_timer", "stop_timer": what = "A timer change"
+        case "add_pick": what = "A pick"
+        case "remove_pick": what = "A removed pick"
+        case "send_inbox": what = "Sending the inbox"
+        case "skip_plan": what = "Not tonight"
         default: what = "A change"
         }
         var line = what
         if let title, !title.isEmpty {
-            line += type == "add_small_task" ? " '\(title)'" : " on '\(title)'"
+            line += (type == "add_small_task" || type == "add_pick") ? " '\(title)'" : " on '\(title)'"
         }
         line += " didn't count"
         if let reason, !reason.isEmpty { line += ": " + reason }

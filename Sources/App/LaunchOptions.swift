@@ -4,11 +4,16 @@ import SwiftData
 /// What the app was launched with. UI tests pass `-fixtureServer` (invented data, no network),
 /// `-resetState` (wipe the store and the Keychain item first) and `-unpaired` (start on pairing
 /// even in fixture mode). `-fixtureOffline` makes the fixture server go offline after its first sync.
+/// `-fixturePlan accepted|refused` makes the fixture server accept or refuse tomorrow's plan a
+/// moment after "Send to Claude". `-stage2Previews` shows the Stage 2 preview screens in Settings.
 struct LaunchOptions: Equatable {
     var fixtureServer: Bool
     var resetState: Bool
     var unpaired: Bool
     var fixtureOffline: Bool
+    /// "accepted" or "refused", or nil.
+    var fixturePlan: String?
+    var stage2Previews: Bool
     /// The app is only hosting unit tests: in-memory store, no Keychain.
     var isUnitTestHost: Bool
 
@@ -17,6 +22,16 @@ struct LaunchOptions: Equatable {
         resetState = arguments.contains("-resetState")
         unpaired = arguments.contains("-unpaired")
         fixtureOffline = arguments.contains("-fixtureOffline")
+        if let index = arguments.firstIndex(of: "-fixturePlan"), index + 1 < arguments.count {
+            fixturePlan = arguments[index + 1]
+        } else {
+            fixturePlan = nil
+        }
+        #if DEBUG
+        stage2Previews = true
+        #else
+        stage2Previews = arguments.contains("-stage2Previews")
+        #endif
         isUnitTestHost = environment["XCTestConfigurationFilePath"] != nil
     }
 

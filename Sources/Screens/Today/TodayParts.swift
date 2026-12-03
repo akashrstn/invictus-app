@@ -122,6 +122,38 @@ struct BannerCard: View {
     }
 }
 
+/// "Plan tomorrow": opens the night screen.
+struct NightEntryRow: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        Button(action: action) {
+            HStack(spacing: Tokens.Space.s3) {
+                Image(systemName: "moon.stars")
+                    .font(.system(size: 18, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Plan tomorrow")
+                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.muted)
+            }
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, Tokens.Space.s4)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
+            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+                .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.night")
+    }
+}
+
 /// No blocks for today: the planning sheet, a stub until planning comes to the phone.
 struct PlanningStub: View {
     @Environment(\.colorScheme) private var scheme

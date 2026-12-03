@@ -161,6 +161,27 @@ struct SyncResponse: Decodable {
     /// Fixture-only feed for now: the whole list of deadlines. The real server does not send it yet.
     let deadlines: [DeadlineRow]?
     let serverTime: String?
+    /// The night screen's data (Night 4). Missing or unreadable: nil, which the engine reads as empty.
+    let night: NightPayload?
+    /// Top-level settings the server always sends (`{"night_lock": "off"}`), as text.
+    let settings: [String: LooseText]?
+
+    // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
+    enum CodingKeys: String, CodingKey {
+        case marker, full, changed, gone, deadlines, serverTime, night, settings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        marker = try c.decode(Int.self, forKey: .marker)
+        full = try c.decodeIfPresent(Bool.self, forKey: .full)
+        changed = try c.decodeIfPresent(SyncTables.self, forKey: .changed)
+        gone = try c.decodeIfPresent(SyncGone.self, forKey: .gone)
+        deadlines = try c.decodeIfPresent([DeadlineRow].self, forKey: .deadlines)
+        serverTime = try c.decodeIfPresent(String.self, forKey: .serverTime)
+        night = try? c.decodeIfPresent(NightPayload.self, forKey: .night)
+        settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
+    }
 }
 
 /// The tables the app caches. Tables it does not use yet are ignored.
@@ -216,6 +237,12 @@ struct PickRow: Decodable {
     let area: String?
     let state: String?
     let changedAt: String?
+    let type: String?
+    let ref: String?
+    let text: String?
+    let removedAt: String?
+    let slotStart: String?
+    let slotMin: Int?
 }
 
 struct SettingRow: Decodable {

@@ -11,6 +11,9 @@ final class SyncState {
     var lastSyncedAt: Date?
     var serverURL: String?
     var deviceId: String?
+    /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
+    /// so an older store migrates by itself.
+    var nightJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

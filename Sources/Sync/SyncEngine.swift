@@ -17,6 +17,8 @@ final class SyncEngine {
     /// True after a 401: the phone has to be paired again.
     private(set) var needsPairing = false
     private(set) var isSyncing = false
+    /// The night screen's data from the last sync (kept in SyncState, so it shows offline).
+    private(set) var night: NightPayload = .empty
 
     let queue: ActionQueue
 
@@ -44,7 +46,9 @@ final class SyncEngine {
         self.api = api
         self.now = now
         self.queue = ActionQueue(context: context, api: api, now: now)
-        self.lastSyncedAt = (try? context.fetch(FetchDescriptor<SyncState>()))?.first?.lastSyncedAt
+        let saved = (try? context.fetch(FetchDescriptor<SyncState>()))?.first
+        self.lastSyncedAt = saved?.lastSyncedAt
+        self.night = NightPayload.fromCache(saved?.nightJSON)
     }
 
     // MARK: - Sync
@@ -166,9 +170,17 @@ final class SyncEngine {
                 item.area = row.area
                 item.state = row.state
                 item.changedAt = row.changedAt
+                item.type = row.type
+                item.ref = row.ref
+                item.text = row.text
+                item.removedAt = row.removedAt
+                item.slotStart = row.slotStart
+                item.slotMin = row.slotMin
             }
+            // A pick made on the phone and still queued is not on the server yet: it stays.
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetPick, createdOnly: true)
             let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.inboxPicks ?? []).map { $0.text })
-            for id in remove {
+            for id in remove.subtracting(mine) {
                 if let item = cached[id] { context.delete(item) }
             }
         }
@@ -193,8 +205,22 @@ final class SyncEngine {
             }
             let mine = try queue.queuedTargetIds(kind: QueuedAction.targetSetting, createdOnly: false)
             let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.settings ?? []).map { $0.text })
-            for key in remove.subtracting(mine) {
-                if let item = cached[key] { context.delete(item) }
+            // The top-level settings object (night_lock) wins over the table and is never removed by it.
+            let top = response.settings ?? [:]
+            for key in remove.subtracting(mine).subtracting(top.keys) {
+                if let item = cached[key] {
+                    context.delete(item)
+                    cached[key] = nil
+                }
+            }
+            for (key, value) in top where !mine.contains(key) {
+                if let item = cached[key] {
+                    item.value = value.text
+                } else {
+                    let item = Setting(key: key, value: value.text)
+                    context.insert(item)
+                    cached[key] = item
+                }
             }
         }
 
@@ -238,6 +264,10 @@ final class SyncEngine {
         state.marker = response.marker
         state.lastSyncedAt = moment
         state.serverURL = api.baseURL.absoluteString
+        // The night screen's data: missing means empty (an older server).
+        let nightNow = response.night ?? .empty
+        state.nightJSON = nightNow.cacheData()
+        night = nightNow
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try queue.reapplyOptimistic()
         try context.save()

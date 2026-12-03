@@ -44,6 +44,9 @@ final class AppModel {
             // Fixture mode is paired from the start; its tokens live only as long as the process.
             let fixture = FixtureServer.shared
             if options.fixtureOffline { fixture.goOfflineAfterFirstSync() }
+            if let plan = options.fixturePlan {
+                fixture.setPlanAfterSend(plan, reasons: plan == "refused" ? FixtureServer.refusedReasons : [])
+            }
             tokens.save(fixture.issueToken())
             if state?.serverURL != fixture.baseURL.absoluteString { state?.marker = 0 }
             state?.serverURL = fixture.baseURL.absoluteString
