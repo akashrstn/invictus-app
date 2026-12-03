@@ -27,8 +27,8 @@ enum ISOTime {
     }
 
     private static func read(_ value: String) -> Date? {
-        if let date = plain.date(from: value) { return date }
-        return fractional.date(from: value)
+        if let date = fractional.date(from: value) { return date }
+        return plain.date(from: value)
     }
 
     /// UTC text with a zone, whole seconds: the form actions carry in `at`.
