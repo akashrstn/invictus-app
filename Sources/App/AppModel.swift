@@ -142,7 +142,8 @@ final class AppModel {
     private func syncFinished() {
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
         if let notifications {
-            notifications.schedule(blocks: blocks, now: Date())
+            let night = engine?.night ?? .empty
+            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates)
             focus.rescheduleEnd()
         }
         // The home screen widget's current and next block (not when hosting unit tests).
