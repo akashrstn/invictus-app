@@ -253,4 +253,19 @@ final class LockTableTests: XCTestCase {
         XCTAssertNil(LockClock.fixedNow(nil))
         XCTAssertNil(LockClock.fixedNow("25:00"))
     }
+
+    /// A TESTERS build starts on fixtures, locked at 22:30; an argument given at launch still wins.
+    func testTesterBuildDefaults() {
+        let tester = LaunchOptions(arguments: LaunchOptions.withTesterDefaults(["Invictus"]), environment: [:])
+        XCTAssertTrue(tester.fixtureServer)
+        XCTAssertEqual(tester.nightLock, "on")
+        XCTAssertEqual(tester.lockClock, "22:30")
+        XCTAssertFalse(tester.resetState)
+        XCTAssertNil(tester.lockInputs)
+
+        let given = LaunchOptions(arguments: LaunchOptions.withTesterDefaults(["Invictus", "-nightLock", "off"]),
+                                  environment: [:])
+        XCTAssertEqual(given.nightLock, "off")
+        XCTAssertEqual(given.lockClock, "22:30")
+    }
 }
