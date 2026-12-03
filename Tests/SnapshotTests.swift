@@ -194,4 +194,19 @@ final class SnapshotTests: XCTestCase {
         let view = PlaceChunkSheet(chunk: chunk, day: night.day, busy: busy, chosen: 8 * 60)
         assertRendered(Snapshot.write(view, name: "night-place-chunk"))
     }
+
+    // MARK: - Stage 2 previews (N4 task 13)
+
+    func testCapturePreview() {
+        assertRendered(Snapshot.write(CapturePreview(), name: "stage2-capture"))
+        assertRendered(Snapshot.write(CapturePreview(kind: .task, text: ""), name: "stage2-capture-task"))
+    }
+
+    func testReviewInboxPreview() {
+        assertRendered(Snapshot.write(ReviewInboxPreview(), name: "stage2-review-inbox"))
+    }
+
+    func testUndoToastPreview() {
+        assertRendered(Snapshot.write(UndoToastPreview(), name: "stage2-undo-toast"))
+    }
 }

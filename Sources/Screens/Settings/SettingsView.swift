@@ -10,6 +10,8 @@ struct SettingsView: View {
     var now: Date = Date()
     var onUnpair: () -> Void = {}
     var onDone: (() -> Void)? = nil
+    /// The Stage 2 previews row; shown only behind the debug flag.
+    var onPreviews: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @State private var confirmingUnpair = false
@@ -47,6 +49,12 @@ struct SettingsView: View {
                     row("App version", version, id: "settings.version")
                 }
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+
+                if let onPreviews {
+                    Button("Stage 2 previews", action: onPreviews)
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("settings.previews")
+                }
 
                 Button("Unpair") { confirmingUnpair = true }
                     .buttonStyle(PillButtonStyle(primary: false))
@@ -156,6 +164,12 @@ struct SignatureCard: View {
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var showingPreviews = false
+
+    private var previewsAction: (() -> Void)? {
+        guard model.options.stage2Previews else { return nil }
+        return { showingPreviews = true }
+    }
 
     var body: some View {
         SettingsView(serverAddress: model.serverAddress,
@@ -167,6 +181,11 @@ struct SettingsScreen: View {
                          dismiss()
                          model.unpair()
                      },
-                     onDone: { dismiss() })
+                     onDone: { dismiss() },
+                     onPreviews: previewsAction)
+            .sheet(isPresented: $showingPreviews) {
+                Stage2PreviewsView()
+                    .presentationDragIndicator(.visible)
+            }
     }
 }
