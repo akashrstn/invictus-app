@@ -105,7 +105,11 @@ struct TodayView: View {
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         dayHeading
-                        timeline(today, dayKey: dayKey, now: now, featured: summary.featuredId)
+                        // A fixed block's Now card has no buttons, so its card stays open below.
+                        let featured = summary.featuredId.flatMap { id in
+                            today.first { $0.id == id }?.kind == "fixed" ? nil : id
+                        }
+                        timeline(today, dayKey: dayKey, now: now, featured: featured)
                     }
                 }
                 if !due.isEmpty {
@@ -298,14 +302,23 @@ struct TodayView: View {
         showingReplan = true
     }
 
+    /// The sheet follows the clock minute by minute, so a Now slot never starts in the past by
+    /// the time he confirms (the server refuses the whole replan if one does).
     private var replanSheet: some View {
-        let planner = replanPlanner
-        return ReplanSheet(
-            planner: planner,
-            choices: $replanChoices,
-            offline: model.engine?.isOffline ?? false,
-            onConfirm: { entries in confirmReplan(entries, day: DayKey.key(for: planner.now)) },
-            onCancel: { showingReplan = false })
+        TimelineView(.everyMinute) { context in
+            let now = fixedNow ?? AppClock.shifted(context.date)
+            let planner = ReplanPlanner.forDay(blocks, day: DayKey.key(for: now), now: now)
+            ReplanSheet(
+                planner: planner,
+                choices: $replanChoices,
+                offline: model.engine?.isOffline ?? false,
+                onConfirm: { _ in
+                    // Worked out again at the moment of the tap, from the same choices.
+                    let current = replanPlanner
+                    confirmReplan(current.preview(replanChoices), day: DayKey.key(for: current.now))
+                },
+                onCancel: { showingReplan = false })
+        }
     }
 
     /// Queues the replan (it moves the blocks on the phone at once) and closes the sheet. If the
@@ -318,7 +331,6 @@ struct TodayView: View {
             showingReplan = false
             replannedLine = ReplanPlanner.doneLine(entries)
         }
-        replanChoices = [:]
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
             withAnimation(Motion.state(reduceMotion)) { replannedLine = nil }

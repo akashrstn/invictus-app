@@ -52,7 +52,6 @@ struct TabShell: View {
                     .transition(reduceMotion ? .opacity
                                 : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
                                               removal: .offset(y: 20).combined(with: .opacity)))
-                    .accessibilityAddTraits(.isModal)
                     .zIndex(1)
             }
 

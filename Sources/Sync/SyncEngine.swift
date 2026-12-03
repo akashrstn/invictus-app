@@ -60,19 +60,29 @@ final class SyncEngine {
     func syncNow(force: Bool = false, full: Bool = false) async {
         // A tap while a sync runs must not wait for the next trigger (up to 5 minutes): the
         // running sync goes round once more and sends it.
-        if isSyncing { rerun = true; return }
+        if isSyncing {
+            rerun = true
+            pendingForce = pendingForce || force
+            pendingFull = pendingFull || full
+            return
+        }
         isSyncing = true
         defer { isSyncing = false }
-        var first = true
+        var passForce = force, passFull = full
         repeat {
             rerun = false
-            // Only the first pass is forced or full; a rerun just sends what was tapped meanwhile.
-            await syncOnce(force: first && force, full: first && full)
-            first = false
+            pendingForce = false
+            pendingFull = false
+            await syncOnce(force: passForce, full: passFull)
+            // A rerun carries what the call made meanwhile asked for (a pull to refresh is full).
+            passForce = pendingForce
+            passFull = pendingFull
         } while rerun
     }
 
     @ObservationIgnored private var rerun = false
+    @ObservationIgnored private var pendingForce = false
+    @ObservationIgnored private var pendingFull = false
 
     private func syncOnce(force: Bool, full: Bool) async {
         do {

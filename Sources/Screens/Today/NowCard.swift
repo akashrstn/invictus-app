@@ -217,6 +217,7 @@ struct MissedRow: View {
         }
         .padding(Tokens.Space.s4)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.missed")
     }
 }
