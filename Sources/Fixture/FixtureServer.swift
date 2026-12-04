@@ -52,6 +52,7 @@ final class FixtureServer: @unchecked Sendable {
         "cap-seed-3": ["type": "link", "title": "https://example.com/watch/demo-chords", "route": "summary", "state": "summarised"],
     ]
     private var reviewRows: [[String: Any]] = FixtureServer.seedReview + [FixtureServer.seedSummarised]
+        + FixtureServer.testerSummaries
     private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
     private var uploadCount = 0
     /// How long after send_inbox the flipped plan state shows: long enough that only a later
@@ -606,6 +607,46 @@ final class FixtureServer: @unchecked Sendable {
             + "4. Switch chords slowly first.\n5. Practise five minutes a day.\n\n## Dated\nNothing dated.\n\n"
             + "## Suggested route\nA Small task in Free time: practise the three chords.",
     ]
+
+    /// N7 task 7: nine more summarised captures for the AI testers' build only (ten in all), so a
+    /// persona can review ten. Invented; the UI tests never see them.
+    static var testerSummaries: [[String: Any]] {
+        #if TESTERS
+        let items: [(String, String, String, String?, String, String)] = [
+            ("https://example.org/articles/spaced-repetition", "Spaced repetition, explained", "source", nil, "full",
+             "## What it is\nAn invented article on spacing study sessions.\n\n## Five most useful points\n1. Review after one day.\n2. Then after three days.\n3. Then after a week.\n4. Test yourself rather than reread.\n5. Keep sessions short.\n\n## Dated\nNothing dated.\n\n## Suggested route\nSources, for study method notes."),
+            ("https://example.com/repo/demo-planner", "demo-planner: a tiny CLI planner", "keep", nil, "full",
+             "## What it is\nAn invented code repository for planning days in a terminal.\n\n## Five most useful points\n1. Written in an invented language.\n2. MIT licence.\n3. One command adds a task.\n4. Another lists today.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nKeep, as a reference."),
+            ("https://example.com/watch/demo-lecture", "Demo lecture on beams", "board", "Education", "full",
+             "## What it is\nFrom the video's description; the video itself was not read. An invented lecture on beam bending.\n\n## Five most useful points\n1. Covers simply supported beams.\n2. Shows a shear force diagram.\n3. Works one example.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nThe Module A board."),
+            ("https://example.com/clip/demo-dance", "Video (could not read it)", "keep", nil, "title only",
+             "## What it is\nCould not read the video.\n\n## Five most useful points\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nKeep it until you open it yourself."),
+            ("Screenshot", "Gym class timetable", "task", "Free time", "full",
+             "## What it is\nAn invented screenshot of a gym's class list.\n\n## Five most useful points\n1. Spin on Tuesdays.\n2. Yoga on Thursdays.\n3. Booking opens 48 hours before.\nNo more.\n\n## Dated\nBooking closes Sun 13 Dec.\n\n## Suggested route\nA Small task: book one class."),
+            ("https://example.org/offers/demo-sale", "An invented sale page", "bin", nil, "full",
+             "## What it is\nAn advert for an invented shop.\n\n## Five most useful points\n1. Ten percent off.\nNo more.\n\n## Dated\nEnds Fri 11 Dec.\n\n## Suggested route\nBin: an advert."),
+            ("https://example.org/essays/attention", "An essay on attention", "thought", nil, "full",
+             "## What it is\nAn invented essay about noticing where attention goes.\n\n## Five most useful points\n1. Attention is a budget.\n2. Notice switches.\n3. Fewer open tabs.\n4. One thing at a time.\n5. Rest counts.\n\n## Dated\nNothing dated.\n\n## Suggested route\nFleeting, as a thought."),
+            ("https://example.com/events/demo-careers-fair", "Demo careers fair", "task", "Education", "full",
+             "## What it is\nAn invented careers fair page.\n\n## Five most useful points\n1. Twenty invented employers.\n2. Free to attend.\n3. Bring a CV.\nNo more.\n\n## Dated\nWed 16 Dec, 13:00 to 17:00.\n\n## Suggested route\nA Small task: register."),
+            ("https://example.org/recipes/demo-soup", "Demo lentil soup", "source", nil, "full",
+             "## What it is\nAn invented recipe page.\n\n## Five most useful points\n1. Serves four.\n2. Thirty minutes.\n3. Freezes well.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nSources, for the recipe list."),
+        ]
+        let where_: [String: String] = ["board": "a board", "task": "Small tasks", "thought": "Fleeting", "source": "Sources", "bin": "the bin", "keep": "keep it"]
+        return items.enumerated().map { index, item in
+            let id = "cap-tester-\(index + 1)"
+            var line = "Summarised: suggests \(where_[item.2] ?? item.2)" + (item.3.map { " (\($0))" } ?? "")
+            if item.4 == "title only" { line += "; could not read it, title only" }
+            var row: [String: Any] = ["id": "rvc-" + id, "kind": "capture", "title": item.0, "line": line,
+                                      "choices": ["task", "thought", "quote", "event", "keep", "bin"], "capture_id": id,
+                                      "suggestion": item.2, "summary_title": item.1, "summary_read": item.4, "summary": item.5]
+            if let area = item.3 { row["area"] = area }
+            return row
+        }
+        #else
+        return []
+        #endif
+    }
 
     /// N7: the audit log, newest first (invented). The capture filing can be undone.
     private func auditLocked() -> [[String: Any]] {
