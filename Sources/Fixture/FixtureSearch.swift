@@ -76,8 +76,10 @@ final class FixtureSearch {
     }
 
     /// GET /app/v1/stuck.
+    /// Oldest first, then by id, as the server's `ORDER BY since, id`.
     func stuck() -> [String: Any] {
-        ["stuck": stuckRows]
+        let key = { (row: [String: Any]) in "\(row["since"] as? String ?? "")|\(row["id"] as? String ?? "")" }
+        return ["stuck": stuckRows.sorted { key($0) < key($1) }]
     }
 
     /// The clear_stuck action: nil when applied, else the reason it was dropped.
