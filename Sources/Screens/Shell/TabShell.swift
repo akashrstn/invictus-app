@@ -136,6 +136,9 @@ struct TabShell: View {
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)
+                    // The shown tab sits on top: a hidden tab's scroll view stays in the
+                    // accessibility tree, and above the shown one it covered its buttons (N10).
+                    .zIndex(shown ? 1 : 0)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Duration.micro), value: selection)
