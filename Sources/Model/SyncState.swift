@@ -16,6 +16,8 @@ final class SyncState {
     var nightJSON: Data?
     /// The last `routines` object from the server (RoutinesPayload's cache form, N11). Optional too.
     var routinesJSON: Data?
+    /// The last `meals` object from the server (MealsPayload's cache form, N12). Optional too.
+    var mealsJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

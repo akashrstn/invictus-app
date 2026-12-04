@@ -24,6 +24,8 @@ final class AppModel {
 
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
+    /// The meal plan, swaps, Ate it and What should I eat (N12).
+    let meals: MealsStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
@@ -57,6 +59,7 @@ final class AppModel {
         }
 
         self.routines = RoutinesStore(container: container)
+        self.meals = MealsStore(container: container)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -216,6 +219,9 @@ final class AppModel {
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
+        let mealStore = meals
+        made.onMeals = { payload in mealStore.serverUpdate(payload) }
+        meals.perform = { [weak made] draft in made?.perform(draft) }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -228,5 +234,6 @@ final class AppModel {
         engine = nil
         focus.actions = nil
         routines.perform = nil
+        meals.perform = nil
     }
 }

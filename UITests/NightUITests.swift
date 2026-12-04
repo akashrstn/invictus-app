@@ -103,12 +103,10 @@ final class NightUITests: XCTestCase {
         openNight(app)
         openStep("extras", in: app)
 
-        let soup = app.buttons["night.meal.Lentil soup"]
-        XCTAssertTrue(soup.waitForExistence(timeout: 10))
-        XCTAssertEqual(soup.value as? String, "not picked")
-        TodayUITests.scrollTo(soup, in: app)
-        soup.tap()
-        waitValue(soup, "picked")
+        // N12: tomorrow's meals come from the meal plan (MealsUITests covers Swap).
+        let dinner = app.staticTexts["night.mealplan.dinner"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 10))
+        XCTAssertEqual(dinner.label, "Rice and beans")
 
         let upper = app.buttons["night.gym.upper-a"]
         let lower = app.buttons["night.gym.lower-a"]
