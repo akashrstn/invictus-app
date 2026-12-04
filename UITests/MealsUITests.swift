@@ -76,6 +76,8 @@ final class MealsUITests: XCTestCase {
         XCTAssertEqual(ate.label, "Ate it: Rice and beans")
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()
-        XCTAssertTrue(app.buttons[id + ".undo"].waitForExistence(timeout: 10))
+        // The block shows done, as any Done does (BlockActionsUITests).
+        expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: app.buttons[id])
+        waitForExpectations(timeout: 10)
     }
 }
