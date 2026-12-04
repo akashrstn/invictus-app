@@ -223,6 +223,9 @@ struct TodayView: View {
                 .scaledDisplay(Tokens.Text.xxl, digits: false)
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                // The date is context, not the task: it stops growing at the largest standard
+                // size so the Now card stays on the first screen at accessibility sizes.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.today")
             Spacer(minLength: 0)
