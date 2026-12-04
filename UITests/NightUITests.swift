@@ -152,6 +152,33 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(toast.label.hasPrefix("Pasted to your clipboard"))
     }
 
+    /// N6 and N8 task 4: the review inbox at the top of the inbox step. A draft is approved, a
+    /// next step with no area is binned, and each leaves the list once the server has it.
+    func testReviewInboxApproveAndBin() {
+        let app = launch()
+        openNight(app)
+        openStep("inbox", in: app)
+
+        let draft = app.descendants(matching: .any)["night.review.item.draft-cmoda-04"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["night.review.item.rvc-cap-seed-1"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["night.review.sorted.cap-seed-2"].exists)
+
+        let approve = app.buttons["night.review.draft-cmoda-04.approve"]
+        TodayUITests.scrollTo(approve, in: app)
+        approve.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: draft)
+        waitForExpectations(timeout: 15)
+
+        let loft = app.descendants(matching: .any)["night.review.item.rv-seed-ns"]
+        let bin = app.buttons["night.review.rv-seed-ns.bin"]
+        XCTAssertTrue(bin.waitForExistence(timeout: 5))
+        TodayUITests.scrollTo(bin, in: app)
+        bin.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: loft)
+        waitForExpectations(timeout: 15)
+    }
+
     // MARK: - Back to the front (task 6)
 
     /// Sends, leaves the app, comes back: the sync on return reads the plan's new state.

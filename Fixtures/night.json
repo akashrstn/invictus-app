@@ -72,8 +72,35 @@
   ],
   "inbox": [
     {
-      "id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000201",
-      "title": "Module A: practice set 3 at 10:00"
+      "id": "rvc-cap-seed-1",
+      "kind": "capture",
+      "title": "Screenshot of a timetable change",
+      "line": "No clear date and time",
+      "choices": ["event", "task", "thought", "quote", "summary", "bin"],
+      "capture_id": "cap-seed-1"
+    },
+    {
+      "id": "draft-cmoda-04",
+      "kind": "draft",
+      "title": "Module A: write up practice set 3",
+      "line": "Module A draft, 50 min",
+      "choices": ["approve", "edit", "bin"],
+      "first": "Open your marked answers (5 min)"
+    },
+    {
+      "id": "rv-seed-ns",
+      "kind": "next_step",
+      "title": "Sort the loft",
+      "line": "Next step with no area",
+      "choices": ["task", "bin"]
+    }
+  ],
+  "sorted": [
+    {
+      "id": "cap-seed-2",
+      "title": "Shift at Example Cafe, Sat 10:00",
+      "route": "event",
+      "state": "routed"
     }
   ],
   "plan": {

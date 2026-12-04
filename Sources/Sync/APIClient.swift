@@ -56,6 +56,17 @@ final class APIClient {
         return try decode(ActionsResponse.self, from: data).results
     }
 
+    /// POST /app/v1/uploads: one image as the body (N6 capture). Returns the name the server gave it,
+    /// which an add_capture action then names.
+    func upload(_ image: Data, contentType: String) async throws -> String {
+        var request = try makeRequest("POST", path: "uploads")
+        request.httpBody = image
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 60
+        let data = try await perform(request)
+        return try decode(UploadResponse.self, from: data).name
+    }
+
     // MARK: - Plumbing
 
     private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
@@ -150,6 +161,16 @@ struct ActionResult: Decodable, Equatable {
     /// applied | dropped | duplicate | error
     let result: String
     let reason: String?
+    /// N6: an add_capture's answer: where the router put it, the line for the undo toast, and
+    /// whether Undo can take it back.
+    var captureId: String? = nil
+    var route: String? = nil
+    var line: String? = nil
+    var undoable: Bool? = nil
+}
+
+struct UploadResponse: Decodable {
+    let name: String
 }
 
 struct SyncResponse: Decodable {
@@ -169,10 +190,12 @@ struct SyncResponse: Decodable {
     let lock: LockRow?
     /// The Gym tab's data (N10). Missing or unreadable: nil, and the phone keeps its cached copy.
     let gym: GymPayload?
+    /// Routine notes, counts and today's step ticks (N11). Missing: nil, the cached copy stays.
+    let routines: RoutinesPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, gym
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, gym, routines
     }
 
     init(from decoder: Decoder) throws {
@@ -187,6 +210,7 @@ struct SyncResponse: Decodable {
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
         lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
         gym = try? c.decodeIfPresent(GymPayload.self, forKey: .gym)
+        routines = try? c.decodeIfPresent(RoutinesPayload.self, forKey: .routines)
     }
 }
 

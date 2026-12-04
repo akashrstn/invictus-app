@@ -18,6 +18,8 @@ final class SyncState {
     var gymJSON: Data?
     /// The gym session being logged on this phone (LocalGymSession as JSON), kept across launches.
     var gymLocalJSON: Data?
+    /// The last `routines` object from the server (RoutinesPayload's cache form, N11). Optional too.
+    var routinesJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

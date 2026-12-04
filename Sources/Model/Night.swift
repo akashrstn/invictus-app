@@ -20,13 +20,18 @@ struct NightPayload: Codable, Equatable {
     /// The server's free gaps of that day (08:00 to 23:00). The sheet works its own out from the
     /// events and the picks placed tonight; these are kept for reference.
     var gaps: [NightGap] = []
+    /// N6: the review inbox with each item's kind and choices (the server sends it as `inbox`),
+    /// and the captures sorted on their own in the last day, each with Undo.
+    var reviewItems: [ReviewEntry] = []
+    var sorted: [SortedCapture] = []
 
     static let empty = NightPayload(day: "", review: .empty, chunks: [], meals: [], gymSplits: [],
                                     specialDates: [], inbox: [], plan: .empty)
 
     init(day: String, review: NightReview, chunks: [NightChunk], meals: [String], gymSplits: [NightSplit],
          specialDates: [SpecialDate], inbox: [NightItem], plan: NightPlanStatus,
-         events: [NightEvent] = [], gaps: [NightGap] = []) {
+         events: [NightEvent] = [], gaps: [NightGap] = [], reviewItems: [ReviewEntry] = [],
+         sorted: [SortedCapture] = []) {
         self.day = day
         self.review = review
         self.chunks = chunks
@@ -37,10 +42,12 @@ struct NightPayload: Codable, Equatable {
         self.plan = plan
         self.events = events
         self.gaps = gaps
+        self.reviewItems = reviewItems
+        self.sorted = sorted
     }
 
     enum CodingKeys: String, CodingKey {
-        case day, review, chunks, meals, gymSplits, specialDates, inbox, plan, events, gaps
+        case day, review, chunks, meals, gymSplits, specialDates, inbox, plan, events, gaps, reviewItems, sorted
     }
 
     init(from decoder: Decoder) throws {
@@ -55,6 +62,13 @@ struct NightPayload: Codable, Equatable {
         plan = (try? c.decodeIfPresent(NightPlanStatus.self, forKey: .plan)) ?? .empty
         events = NightPayload.list(c, .events)
         gaps = NightPayload.list(c, .gaps)
+        // The cache keeps the review items under their own key; the server sends them as `inbox`.
+        if c.contains(.reviewItems) {
+            reviewItems = NightPayload.list(c, .reviewItems)
+        } else {
+            reviewItems = NightPayload.list(c, .inbox)
+        }
+        sorted = NightPayload.list(c, .sorted)
     }
 
     /// A list whose unreadable items are skipped, not the whole list.
@@ -287,5 +301,87 @@ extension NightPayload {
     static func fromCache(_ data: Data?) -> NightPayload {
         guard let data, let night = try? JSONDecoder().decode(NightPayload.self, from: data) else { return .empty }
         return night
+    }
+}
+
+/// One item in the review inbox (N6, N8 task 4): a capture the router could not place, a chunk
+/// draft, a carried task or a Next steps line with no area. `choices` are what the server accepts.
+struct ReviewEntry: Codable, Equatable, Identifiable {
+    static let kindCapture = "capture"
+    static let kindDraft = "draft"
+
+    let id: String
+    let kind: String
+    let title: String
+    /// One line under the title: why it waits, or the draft's board and length.
+    let line: String
+    let choices: [String]
+    let captureId: String?
+    /// What the router would have done (event, thought ...), if anything.
+    let suggestion: String?
+    /// A draft's first step.
+    let first: String?
+
+    init(id: String, kind: String, title: String, line: String, choices: [String], captureId: String? = nil,
+         suggestion: String? = nil, first: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.line = line
+        self.choices = choices
+        self.captureId = captureId
+        self.suggestion = suggestion
+        self.first = first
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, title, line, choices, captureId, suggestion, first }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(LooseText.self, forKey: .id).text
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "item"
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        line = (try? c.decodeIfPresent(String.self, forKey: .line)) ?? ""
+        choices = (try? c.decodeIfPresent([String].self, forKey: .choices)) ?? []
+        captureId = try? c.decodeIfPresent(String.self, forKey: .captureId)
+        suggestion = try? c.decodeIfPresent(String.self, forKey: .suggestion)
+        first = try? c.decodeIfPresent(String.self, forKey: .first)
+    }
+}
+
+/// A capture the router sorted on its own in the last day: shown quieter, with Undo.
+struct SortedCapture: Codable, Equatable, Identifiable {
+    let id: String
+    let title: String
+    let route: String
+
+    init(id: String, title: String, route: String) {
+        self.id = id
+        self.title = title
+        self.route = route
+    }
+
+    enum CodingKeys: String, CodingKey { case id, title, route }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(LooseText.self, forKey: .id).text
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        route = (try? c.decodeIfPresent(String.self, forKey: .route)) ?? ""
+    }
+
+    /// "Added to Events", as the phone says it.
+    var line: String { SortedCapture.line(for: route) }
+
+    static func line(for route: String) -> String {
+        switch route {
+        case "event": return "Added to Events"
+        case "thought": return "Saved as a thought"
+        case "quote": return "Saved to Sources"
+        case "task": return "Added to Small tasks"
+        case "summary": return "Waiting for a summary"
+        case "meal": return "Kept for meals"
+        default: return "Sorted"
+        }
     }
 }

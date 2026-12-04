@@ -40,6 +40,8 @@ final class SyncEngine {
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
     /// Called with each gym object a sync brings (GymStore takes it).
     @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
+    /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
+    @ObservationIgnored var onRoutines: (@MainActor (RoutinesPayload) -> Void)?
 
     init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         let context = container.mainContext
@@ -102,6 +104,23 @@ final class SyncEngine {
             default: break
             }
         }
+    }
+
+    /// POST /uploads for a capture's image (N6). Throws APIError.offline with no network.
+    func upload(_ image: Data, contentType: String) async throws -> String {
+        do {
+            let name = try await api.upload(image, contentType: contentType)
+            isOffline = false
+            return name
+        } catch {
+            if (error as? APIError) == .offline { isOffline = true }
+            throw error
+        }
+    }
+
+    /// Queues an action without starting a sync (the caller syncs once after a batch).
+    func enqueueOnly(_ draft: ActionDraft) -> Bool {
+        (try? queue.enqueue(draft)) != nil
     }
 
     /// Queues an action (the cache shows it at once) and tries to send it.
@@ -303,6 +322,11 @@ final class SyncEngine {
         if let gym = response.gym {
             state.gymJSON = gym.cacheData()
             onGym?(gym)
+        }
+        // The routines object: kept as it was when the server sends none (an older server).
+        if let routines = response.routines {
+            state.routinesJSON = routines.cacheData()
+            onRoutines?(routines)
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try queue.reapplyOptimistic()
