@@ -14,6 +14,9 @@ struct SettingsView: View {
     var onPreviews: (() -> Void)? = nil
     /// N16: opens the Stuck list.
     var onStuck: (() -> Void)? = nil
+    /// N7: what captures do by themselves, and the audit log.
+    var onAutonomy: (() -> Void)? = nil
+    var onActivity: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @State private var confirmingUnpair = false
@@ -72,6 +75,19 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.stuck")
                 }
 
+                if onAutonomy != nil || onActivity != nil {
+                    VStack(spacing: 0) {
+                        if let onAutonomy {
+                            linkRow("Autonomy", detail: "What captures do by themselves", id: "settings.autonomy", action: onAutonomy)
+                        }
+                        if onAutonomy != nil && onActivity != nil { divider }
+                        if let onActivity {
+                            linkRow("Activity", detail: "Everything done, newest first", id: "settings.activity", action: onActivity)
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                }
+
                 if let onPreviews {
                     Button("Stage 2 previews", action: onPreviews)
                         .buttonStyle(PillButtonStyle(primary: false))
@@ -81,6 +97,18 @@ struct SettingsView: View {
                 Button("Unpair") { confirmingUnpair = true }
                     .buttonStyle(PillButtonStyle(primary: false))
                     .accessibilityIdentifier("settings.unpair")
+
+                // Night 10: the gym's progression rule follows UpLift's idea (MIT); the notice is
+                // also in ThirdParty/UpLift-LICENSE.txt.
+                VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                    Text("Acknowledgements")
+                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                    Text("The gym's progression rule is adapted from UpLift (strength-training) by Daniel Kuhlwein, MIT licence, Copyright (c) 2025 Daniel Kuhlwein.")
+                        .font(.system(size: Tokens.Text.sm))
+                        .foregroundStyle(palette.muted)
+                        .accessibilityIdentifier("settings.acknowledgements")
+                }
             }
             .padding(Tokens.Space.s4)
         }
@@ -107,6 +135,31 @@ struct SettingsView: View {
             .fill(palette.ink.opacity(Tokens.Alpha.rule))
             .frame(height: 1)
             .padding(.leading, Tokens.Space.s4)
+    }
+
+    private func linkRow(_ title: String, detail: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Tokens.Space.s3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .scaledFont(Tokens.Text.md)
+                        .foregroundStyle(palette.ink)
+                    Text(detail)
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                }
+                Spacer(minLength: Tokens.Space.s3)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.vertical, Tokens.Space.s2)
+            .frame(minHeight: Tokens.Size.control)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private func row(_ title: String, _ value: String, id: String) -> some View {
@@ -188,6 +241,8 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingPreviews = false
     @State private var showingStuck = false
+    @State private var showingAutonomy = false
+    @State private var showingActivity = false
 
     private var previewsAction: (() -> Void)? {
         guard model.options.stage2Previews else { return nil }
@@ -206,7 +261,9 @@ struct SettingsScreen: View {
                      },
                      onDone: { dismiss() },
                      onPreviews: previewsAction,
-                     onStuck: { showingStuck = true })
+                     onStuck: { showingStuck = true },
+                     onAutonomy: { showingAutonomy = true },
+                     onActivity: { showingActivity = true })
             .sheet(isPresented: $showingPreviews) {
                 Stage2PreviewsView()
                     .presentationDragIndicator(.visible)
@@ -214,6 +271,14 @@ struct SettingsScreen: View {
             .sheet(isPresented: $showingStuck) {
                 StuckListView(onDone: { showingStuck = false })
                     .environment(model)
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showingAutonomy) {
+                AutonomyView(onDone: { showingAutonomy = false })
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showingActivity) {
+                ActivityLogView(onDone: { showingActivity = false })
                     .presentationDragIndicator(.visible)
             }
     }

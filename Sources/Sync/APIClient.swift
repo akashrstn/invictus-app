@@ -78,6 +78,16 @@ final class APIClient {
         return try decode(UploadResponse.self, from: data).name
     }
 
+    /// GET /app/v1/audit (N7): the audit log, newest first, a page at a time. `before` is the
+    /// previous page's `before`.
+    func audit(before: String? = nil, limit: Int = 50) async throws -> AuditPage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        let request = try makeRequest("GET", path: "audit", query: query)
+        let data = try await perform(request)
+        return try decode(AuditPage.self, from: data)
+    }
+
     // MARK: - Plumbing
 
     // Internal (not private) so the N16 search and Stuck list calls in Sources/Search can use them.
@@ -179,6 +189,8 @@ struct ActionResult: Decodable, Equatable {
     var route: String? = nil
     var line: String? = nil
     var undoable: Bool? = nil
+    /// N7: filed at the "do quietly" level, so no toast.
+    var quiet: Bool? = nil
 }
 
 struct UploadResponse: Decodable {
@@ -200,14 +212,18 @@ struct SyncResponse: Decodable {
     let settings: [String: LooseText]?
     /// The server's lock inputs at its clock (Sources/Lock/LockCache.swift).
     let lock: LockRow?
+    /// The Gym tab's data (N10). Missing or unreadable: nil, and the phone keeps its cached copy.
+    let gym: GymPayload?
     /// Routine notes, counts and today's step ticks (N11). Missing: nil, the cached copy stays.
     let routines: RoutinesPayload?
+    /// The meal plan, swap options and What should I eat (N12). Missing: nil, the cached copy stays.
+    let meals: MealsPayload?
     /// The Sunday week screen's data (N9). Missing: nil, the cached copy stays.
     let week: WeekPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, routines, week
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, gym, routines, meals, week
     }
 
     init(from decoder: Decoder) throws {
@@ -221,7 +237,9 @@ struct SyncResponse: Decodable {
         night = try? c.decodeIfPresent(NightPayload.self, forKey: .night)
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
         lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
+        gym = try? c.decodeIfPresent(GymPayload.self, forKey: .gym)
         routines = try? c.decodeIfPresent(RoutinesPayload.self, forKey: .routines)
+        meals = try? c.decodeIfPresent(MealsPayload.self, forKey: .meals)
         week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
     }
 }

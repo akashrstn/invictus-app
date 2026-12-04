@@ -1,0 +1,372 @@
+import Charts
+import SwiftUI
+
+/// Back control used on the gym screens: a chevron and where it goes back to.
+struct GymBackButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Tokens.Space.s1) {
+                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                Text(title).font(.system(size: Tokens.Text.md, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(Tokens.Palette.dark.ink)
+            .frame(minHeight: Tokens.Size.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gym.back")
+    }
+}
+
+/// A pill in the day's accent with near-black text: the main button on a gym screen (N10 picks).
+struct GymAccentButtonStyle: ButtonStyle {
+    let accent: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: Tokens.Text.md, weight: .semibold))
+            .foregroundStyle(Tokens.Gym.on)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
+            .padding(.horizontal, Tokens.Space.s4)
+            .background(Capsule().fill(accent))
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? Tokens.Alpha.pressed : 1)
+    }
+}
+
+/// Pick 13C: progress leads as a line chart, then today's suggested step, then the set rows,
+/// then the last sessions. No tab bar here; the + stays.
+struct GymExerciseScreen: View {
+    @Environment(AppModel.self) private var model
+    let split: GymSplit
+    let slot: GymSlot
+    @Binding var route: GymRoute
+    @State private var range: GymChartRange = .weeks12
+    /// Set when he answered the suggestion here, so it does not ask again.
+    @State private var answered = false
+
+    var body: some View {
+        let gym = model.gym
+        let palette = Tokens.Palette.dark
+        let accent = GymAccent.color(for: split.name)
+        let name = gym.chosen(slot)
+        let ex = gym.exercise(name)
+        let logged = gym.loggedSets(name, split: split.name)
+        let position = (split.slots.firstIndex(of: slot) ?? 0) + 1
+        ScreenScroll {
+            VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+                HStack {
+                    GymBackButton(title: split.name) { route = .split }
+                    Spacer()
+                    Text("\(position) of \(split.slots.count)")
+                        .font(.system(size: Tokens.Text.sm))
+                        .foregroundStyle(palette.muted)
+                }
+                VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                    Text(name)
+                        .font(.display(Tokens.Text.xl))
+                        .foregroundStyle(palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("screen.gym.exercise")
+                    if !ex.detail.isEmpty {
+                        Text(ex.detail).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                    }
+                    if !ex.how.isEmpty {
+                        Text(ex.how).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                    }
+                    if ex.missing || !slot.given || ex.weight == nil && ex.equipment.lowercased() != "bodyweight" {
+                        Text(GymExerciseScreen.gapLine(ex: ex, slot: slot))
+                            .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                            .foregroundStyle(palette.muted)
+                            .accessibilityIdentifier("gym.gap")
+                    }
+                }
+
+                if slot.isPickOne {
+                    Picker("Exercise", selection: Binding(
+                        get: { gym.chosen(slot) },
+                        set: { gym.swap(slot: slot, to: $0, split: split.name) })) {
+                        ForEach(slot.options, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("gym.pick")
+                }
+
+                GymProgressChart(points: ex.trend, accent: accent, range: $range)
+
+                if let suggestion = ex.suggestion, !answered {
+                    GymSuggestionCard(ex: ex, slot: slot, suggestion: suggestion, accent: accent) { weight in
+                        answered = true
+                        if let weight { gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps) }
+                    }
+                }
+
+                GymSetRows(slot: slot, exercise: ex, logged: logged, accent: accent) { setNo in
+                    route = .log(slot: slot.key, setNo: setNo)
+                }
+
+                if !ex.history.isEmpty {
+                    Text("Last sessions")
+                        .font(.display(Tokens.Text.sm, weight: .bold))
+                        .foregroundStyle(accent)
+                        .padding(.top, Tokens.Space.s3)
+                    ForEach(ex.history, id: \.sessionId) { past in
+                        HStack {
+                            Text(past.day).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                            Spacer()
+                            Text(GymExerciseScreen.setsLine(past.sets, unit: ex.unit))
+                                .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.ink)
+                        }
+                        .frame(minHeight: 32)
+                    }
+                }
+            }
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.top, Tokens.Space.s4)
+            .padding(.bottom, Tokens.Space.s7 * 2)
+        }
+    }
+
+    /// What is still missing from his notes, said plainly (placeholders, not blockers).
+    static func gapLine(ex: GymExercise, slot: GymSlot) -> String {
+        if ex.missing { return "No exercise note yet, so there is no weight." }
+        if !slot.given { return "Sets and reps are not in the split yet; 3 sets shown for now." }
+        return "No weight in the note yet. Log what you lift and accept it as the target."
+    }
+
+    /// "8, 8, 7 at 28 kg" or "8 at 30 kg, 6 at 27.5 kg" or "4, 3 reps".
+    static func setsLine(_ sets: [GymHistorySet], unit: String) -> String {
+        let weights = Set(sets.map { $0.weight })
+        if weights.count == 1, let only = weights.first {
+            let reps = sets.map { String($0.reps) }.joined(separator: ", ")
+            guard let w = only else { return "\(reps) reps" }
+            return "\(reps) at \(GymFormat.number(w)) \(unit)"
+        }
+        return sets.map { set in
+            set.weight.map { "\(set.reps) at \(GymFormat.number($0)) \(unit)" } ?? "\(set.reps)"
+        }.joined(separator: ", ")
+    }
+}
+
+/// "3 × 8 at 30 kg today?" with the reason, and the two answers side by side.
+struct GymSuggestionCard: View {
+    let ex: GymExercise
+    let slot: GymSlot
+    let suggestion: GymSuggestion
+    let accent: Color
+    /// The weight he chose, or nil for "stay".
+    let answer: (Double?) -> Void
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+            Text(headline)
+                .font(.display(Tokens.Text.lg))
+                .foregroundStyle(palette.ink)
+                .accessibilityIdentifier("gym.suggestion")
+            if !suggestion.reason.isEmpty {
+                Text(suggestion.reason).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+            }
+            if suggestion.asksForDecision, let weight = suggestion.weight {
+                HStack(spacing: Tokens.Space.s2) {
+                    Button("Use \(GymFormat.weight(weight, unit: ex.unit) ?? "")") { answer(weight) }
+                        .buttonStyle(GymAccentButtonStyle(accent: accent))
+                        .accessibilityIdentifier("gym.useTarget")
+                    Button(stayTitle) { answer(nil) }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("gym.stayTarget")
+                }
+                .padding(.top, Tokens.Space.s1)
+            }
+        }
+        .padding(.top, Tokens.Space.s2)
+    }
+
+    private var headline: String {
+        let sets = slot.sets.map { "\($0) × " } ?? ""
+        let reps = suggestion.reps.map { "\($0)" } ?? "?"
+        guard let weight = GymFormat.weight(suggestion.weight, unit: ex.unit) else { return "\(sets)\(reps) today?" }
+        return "\(sets)\(reps) at \(weight) today?"
+    }
+
+    private var stayTitle: String {
+        guard let current = GymFormat.weight(ex.weight, unit: ex.unit) else { return "Stay" }
+        return "Stay at \(current)"
+    }
+}
+
+/// One row per planned set: ticked with what was lifted, or the target still to do.
+struct GymSetRows: View {
+    let slot: GymSlot
+    let exercise: GymExercise
+    let logged: [LocalGymSet]
+    let accent: Color
+    let open: (Int) -> Void
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        let count = max(slot.plannedSets, (logged.map { $0.setNo }.max() ?? 0))
+        VStack(spacing: 0) {
+            ForEach(1...count, id: \.self) { setNo in
+                let done = logged.first { $0.setNo == setNo }
+                Button {
+                    open(setNo)
+                } label: {
+                    HStack(spacing: Tokens.Space.s3) {
+                        Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(done == nil ? palette.muted : accent)
+                            .accessibilityHidden(true)
+                        Text("Set \(setNo)")
+                            .font(.system(size: Tokens.Text.md))
+                            .foregroundStyle(palette.muted)
+                            .frame(width: 52, alignment: .leading)
+                        Text(line(done: done))
+                            .font(.display(Tokens.Text.md, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(done == nil ? palette.muted : palette.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minHeight: Tokens.Size.target)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("gym.set.\(setNo)")
+                .accessibilityValue(done == nil ? "to do" : "done")
+                if setNo < count {
+                    Rectangle().fill(palette.ink.opacity(Tokens.Alpha.rule)).frame(height: 1)
+                }
+            }
+        }
+        .padding(.horizontal, Tokens.Space.s4)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+    }
+
+    private func line(done: LocalGymSet?) -> String {
+        if let done {
+            guard let weight = GymFormat.weight(done.weight, unit: exercise.unit) else { return "\(done.reps) reps" }
+            return "\(done.reps) reps at \(weight)"
+        }
+        let reps = exercise.suggestion?.reps ?? slot.repsHigh
+        let target = reps.map { "\($0) reps" } ?? "Reps"
+        guard let weight = GymFormat.weight(exercise.weight, unit: exercise.unit) else { return target }
+        return "\(target) at \(weight)"
+    }
+}
+
+enum GymChartRange: String, CaseIterable, Identifiable {
+    case weeks4 = "4W"
+    case weeks12 = "12W"
+    case year = "1Y"
+    case all = "All"
+    var id: String { rawValue }
+
+    /// Days back from today, nil for all.
+    var days: Int? {
+        switch self {
+        case .weeks4: return 28
+        case .weeks12: return 84
+        case .year: return 365
+        case .all: return nil
+        }
+    }
+}
+
+/// Top set and estimated 1RM on one kg axis, each new best marked PR (pick 13C).
+struct GymProgressChart: View {
+    let points: [GymTrendPoint]
+    let accent: Color
+    @Binding var range: GymChartRange
+
+    private struct Point: Identifiable {
+        let id: Int
+        let date: Date
+        let top: Double?
+        let e1rm: Double?
+        let isPR: Bool
+    }
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        let shown = visible()
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            Picker("Range", selection: $range) {
+                ForEach(GymChartRange.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("gym.range")
+            VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                HStack(spacing: Tokens.Space.s4) {
+                    legend(color: accent, title: "Top set", value: shown.last?.top)
+                    legend(color: palette.ink, title: "Est. 1RM", value: shown.last?.e1rm)
+                }
+                if shown.filter({ $0.top != nil }).count < 2 {
+                    Text(shown.isEmpty ? "No sessions yet. The chart starts after the first." : "One session so far. The line starts after the next.")
+                        .font(.system(size: Tokens.Text.sm))
+                        .foregroundStyle(palette.muted)
+                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                } else {
+                    Chart {
+                        ForEach(shown) { point in
+                            if let e1rm = point.e1rm {
+                                LineMark(x: .value("Day", point.date), y: .value("kg", e1rm), series: .value("Line", "1RM"))
+                                    .foregroundStyle(palette.ink)
+                                    .lineStyle(StrokeStyle(lineWidth: 2))
+                            }
+                            if let top = point.top {
+                                LineMark(x: .value("Day", point.date), y: .value("kg", top), series: .value("Line", "Top"))
+                                    .foregroundStyle(accent)
+                                    .lineStyle(StrokeStyle(lineWidth: 3))
+                                if point.isPR {
+                                    PointMark(x: .value("Day", point.date), y: .value("kg", top))
+                                        .foregroundStyle(accent)
+                                        .annotation(position: .top) {
+                                            Text("PR").font(.system(size: Tokens.Text.xs, weight: .bold)).foregroundStyle(accent)
+                                        }
+                                }
+                            }
+                        }
+                    }
+                    .chartLegend(.hidden)
+                    .frame(height: 140)
+                }
+            }
+            .padding(Tokens.Space.s4)
+            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("gym.chart")
+        }
+    }
+
+    private func legend(color: Color, title: String, value: Double?) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 16, height: 3)
+            Text(title).font(.system(size: Tokens.Text.sm, weight: .semibold))
+            if let value { Text(GymFormat.weight(value) ?? "").font(.display(Tokens.Text.sm, weight: .bold)).monospacedDigit() }
+        }
+        .foregroundStyle(Tokens.Palette.dark.ink)
+    }
+
+    private func visible() -> [Point] {
+        var best = -Double.infinity
+        var all: [Point] = []
+        for (index, p) in points.enumerated() {
+            guard let date = DayKey.date(day: p.day, hour: 12, minute: 0) else { continue }
+            var isPR = false
+            if let top = p.top {
+                // A new best after the first session is a PR.
+                if top > best && index > 0 { isPR = true }
+                best = max(best, top)
+            }
+            all.append(Point(id: index, date: date, top: p.top, e1rm: p.e1rm, isPR: isPR))
+        }
+        guard let days = range.days else { return all }
+        let from = Date().addingTimeInterval(-Double(days) * 86_400)
+        return all.filter { $0.date >= from }
+    }
+}

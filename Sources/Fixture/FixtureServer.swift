@@ -42,8 +42,13 @@ final class FixtureServer: @unchecked Sendable {
     private var moneyRequests = 0
     private var applied = 0
     private var today = ""
+    /// Night 10: the gym splits, exercises and session (invented).
+    private let gymState = FixtureGym()
     /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
     private var routineSteps: [String: Bool] = [:]
+    /// Night 12: meal states and swaps by meal id ("<day>|<slot>"), on the invented meal plan.
+    private var mealStates: [String: String] = [:]
+    private var mealSwaps: [String: String] = [:]
     /// Night 9: the Sunday week (Sources/Fixture/FixtureWeek.swift).
     private var week = FixtureWeek()
     /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
@@ -52,8 +57,12 @@ final class FixtureServer: @unchecked Sendable {
     private var inboxSends = 0
     /// N6: captures by id ({type, title, route, state}), the review inbox, and the captures sorted
     /// on their own (newest first), as the night's `inbox` and `sorted`.
-    private var captureRows: [String: [String: Any]] = [:]
-    private var reviewRows: [[String: Any]] = FixtureServer.seedReview
+    private var captureRows: [String: [String: Any]] = [
+        "cap-seed-2": ["type": "text", "title": "Shift at Example Cafe, Sat 10:00", "route": "event", "state": "routed"],
+        "cap-seed-3": ["type": "link", "title": "https://example.com/watch/demo-chords", "route": "summary", "state": "summarised"],
+    ]
+    private var reviewRows: [[String: Any]] = FixtureServer.seedReview + [FixtureServer.seedSummarised]
+        + FixtureServer.testerSummaries
     private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
     private var uploadCount = 0
     /// N16: search and the Stuck list (Sources/Fixture/FixtureSearch.swift).
@@ -178,6 +187,12 @@ final class FixtureServer: @unchecked Sendable {
     var moneyRequestCount: Int { locked { moneyRequests } }
     /// Actions that got the result `applied`.
     var appliedCount: Int { locked { applied } }
+    /// Gym sets the fixture server holds for an exercise (tests).
+    func gymSets(exercise: String) -> [[String: Any]] { locked { gymState.storedSets(exercise: exercise) } }
+    /// Gym actions applied (tests).
+    var gymAppliedCount: Int { locked { gymState.appliedCount } }
+    /// The exercise targets accepted (tests).
+    var gymTargets: [String: Double] { locked { gymState.targets } }
     var marker: Int { locked { seq } }
     var todayKey: String { locked { today } }
 
@@ -272,6 +287,9 @@ final class FixtureServer: @unchecked Sendable {
         case ("GET", "/app/v1/stuck"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             return answer(200, searchFixture.stuck())
+        case ("GET", "/app/v1/audit"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, ["rows": auditLocked(), "more": false])
         case ("POST", "/app/v1/actions"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             actionRequests += 1
@@ -344,7 +362,9 @@ final class FixtureServer: @unchecked Sendable {
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
+            "gym": gymState.payload(today: today),
             "routines": routinesLocked(),
+            "meals": mealsLocked(),
             "week": week.payload(today: today),
             "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
             // Fixture-only feed: the real server does not send deadlines yet.
@@ -385,6 +405,58 @@ final class FixtureServer: @unchecked Sendable {
         let short: [[String: Any]] = [["name": "Morning", "reason": "6 of 14 days so far"]]
         let routines: [[String: Any]] = [evening, morning]
         return ["routines": routines, "can_add": false, "short": short, "runs": runs]
+    }
+
+    // MARK: - Meals (night 12, invented)
+
+    /// A meal's state on the fixture server (tests): planned, ate or skipped.
+    func mealState(_ id: String) -> String { locked { mealStates[id] ?? "planned" } }
+    /// The recipe a meal was swapped to on the fixture server (tests).
+    func mealSwap(_ id: String) -> String? { locked { mealSwaps[id] } }
+
+    /// The meals object: today's breakfast already eaten, a batch of lentil soup tonight whose
+    /// leftover is tomorrow's lunch, and the porridge the pantry can make.
+    private func mealsLocked() -> [String: Any] {
+        let tomorrow = DayKey.key(today, addingDays: 1)
+        let plan: [(String, String, String, String, String, Double)] = [
+            (today, "breakfast", "07:00", "Porridge", "cook", 12),
+            (today, "lunch", "15:15", "Rice and beans", "cook", 18),
+            (today, "dinner", "18:30", "Lentil soup", "cook", 20),
+            (tomorrow, "breakfast", "08:30", "Porridge", "cook", 12),
+            (tomorrow, "lunch", "12:30", "Lentil soup", "leftover", 20),
+            (tomorrow, "dinner", "18:30", "Rice and beans", "cook", 18),
+        ]
+        var byDay: [String: [[String: Any]]] = [:]
+        var ordered: [[String: Any]] = []
+        for (day, slot, at, recipe, source, protein) in plan {
+            let id = "\(day)|\(slot)"
+            var state = mealStates[id] ?? "planned"
+            if id == "\(today)|breakfast" && mealStates[id] == nil { state = "ate" }
+            let swapped = mealSwaps[id]
+            let row: [String: Any] = ["id": id, "day": day, "slot": slot, "at": at, "recipe": swapped ?? recipe,
+                                      "source": swapped == nil ? source : "swap", "protein_g": protein,
+                                      "kcal": 450, "cost_gbp": 1.2, "cost_partial": false, "state": state]
+            byDay[day, default: []].append(row)
+            ordered.append(row)
+        }
+        let nowClock = TimelineLayout.clock(clock())
+        let next = ordered.first { row in
+            guard (row["state"] as? String) == "planned" else { return false }
+            if (row["day"] as? String) != today { return true }
+            let at = row["at"] as? String ?? "00:00"
+            let parts = at.split(separator: ":").compactMap { Int($0) }
+            let late = (parts.first ?? 0) * 60 + (parts.last ?? 0) + 90
+            let nowParts = nowClock.split(separator: ":").compactMap { Int($0) }
+            return late >= (nowParts.first ?? 0) * 60 + (nowParts.last ?? 0)
+        }
+        let days: [[String: Any]] = [today, tomorrow].map { ["day": $0, "meals": byDay[$0] ?? []] }
+        let options: [String: Any] = ["breakfast": ["Porridge"], "lunch": [String](), "dinner": ["Lentil soup", "Rice and beans"]]
+        let pantry: [[String: Any]] = [["recipe": "Porridge", "servings": 4, "protein_g": 12]]
+        var out: [String: Any] = ["week": today, "days": days, "protein_target": 120, "budget_gbp": NSNull(),
+                                  "relaxed": ["Breakfast repeats a recipe within 3 days on 6 days: only 1 breakfast recipe to choose from."],
+                                  "stuck": [[String: Any]](), "options": options, "from_pantry": pantry]
+        out["next"] = next ?? NSNull()
+        return out
     }
 
     // MARK: - Actions
@@ -507,6 +579,21 @@ final class FixtureServer: @unchecked Sendable {
             }
         case "clear_stuck":
             dropped = searchFixture.clear(data)
+        case "ate", "skip_meal":
+            if let meal = data["id"] as? String {
+                let undo = (data["done"] as? Bool) == false
+                mealStates[meal] = undo ? "planned" : (type == "ate" ? "ate" : "skipped")
+                dropped = nil
+            } else {
+                dropped = "bad id"
+            }
+        case "swap_meal":
+            if let meal = data["id"] as? String, let recipe = data["recipe"] as? String {
+                mealSwaps[meal] = recipe
+                dropped = nil
+            } else {
+                dropped = "missing recipe"
+            }
         case "add_capture", "undo_capture", "review_capture", "approve_draft", "resolve_review":
             let outcome = captureActionLocked(type, data)
             seenActionIds.insert(id)
@@ -516,7 +603,11 @@ final class FixtureServer: @unchecked Sendable {
             for (key, value) in outcome.extra { answer[key] = value }
             return answer
         default:
-            dropped = "unknown action"
+            if let result = gymState.act(type: type, data: data, at: stamp()) {
+                dropped = result
+            } else {
+                dropped = "unknown action"
+            }
         }
 
         // Applied or dropped, the answer is final: the same id again is a duplicate.
@@ -615,6 +706,77 @@ final class FixtureServer: @unchecked Sendable {
          "choices": ["task", "bin"]],
     ]
 
+    /// N7: a summarised link waiting in the review inbox (invented).
+    static let seedSummarised: [String: Any] = [
+        "id": "rvc-cap-seed-3", "kind": "capture", "title": "https://example.com/watch/demo-chords",
+        "line": "Summarised: suggests Small tasks (Free time)",
+        "choices": ["task", "thought", "quote", "event", "keep", "bin"], "capture_id": "cap-seed-3",
+        "suggestion": "task", "area": "Free time", "summary_title": "Demo chord video", "summary_read": "full",
+        "summary": "## What it is\nAn invented video about three guitar chords.\n\n## Five most useful points\n"
+            + "1. Start with G, C and D.\n2. Keep the thumb behind the neck.\n3. Strum down on each beat.\n"
+            + "4. Switch chords slowly first.\n5. Practise five minutes a day.\n\n## Dated\nNothing dated.\n\n"
+            + "## Suggested route\nA Small task in Free time: practise the three chords.",
+    ]
+
+    /// N7 task 7: nine more summarised captures for the AI testers' build only (ten in all), so a
+    /// persona can review ten. Invented; the UI tests never see them.
+    static var testerSummaries: [[String: Any]] {
+        #if TESTERS
+        let items: [(String, String, String, String?, String, String)] = [
+            ("https://example.org/articles/spaced-repetition", "Spaced repetition, explained", "source", nil, "full",
+             "## What it is\nAn invented article on spacing study sessions.\n\n## Five most useful points\n1. Review after one day.\n2. Then after three days.\n3. Then after a week.\n4. Test yourself rather than reread.\n5. Keep sessions short.\n\n## Dated\nNothing dated.\n\n## Suggested route\nSources, for study method notes."),
+            ("https://example.com/repo/demo-planner", "demo-planner: a tiny CLI planner", "keep", nil, "full",
+             "## What it is\nAn invented code repository for planning days in a terminal.\n\n## Five most useful points\n1. Written in an invented language.\n2. MIT licence.\n3. One command adds a task.\n4. Another lists today.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nKeep, as a reference."),
+            ("https://example.com/watch/demo-lecture", "Demo lecture on beams", "board", "Education", "full",
+             "## What it is\nFrom the video's description; the video itself was not read. An invented lecture on beam bending.\n\n## Five most useful points\n1. Covers simply supported beams.\n2. Shows a shear force diagram.\n3. Works one example.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nThe Module A board."),
+            ("https://example.com/clip/demo-dance", "Video (could not read it)", "keep", nil, "title only",
+             "## What it is\nCould not read the video.\n\n## Five most useful points\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nKeep it until you open it yourself."),
+            ("Screenshot", "Gym class timetable", "task", "Free time", "full",
+             "## What it is\nAn invented screenshot of a gym's class list.\n\n## Five most useful points\n1. Spin on Tuesdays.\n2. Yoga on Thursdays.\n3. Booking opens 48 hours before.\nNo more.\n\n## Dated\nBooking closes Sun 13 Dec.\n\n## Suggested route\nA Small task: book one class."),
+            ("https://example.org/offers/demo-sale", "An invented sale page", "bin", nil, "full",
+             "## What it is\nAn advert for an invented shop.\n\n## Five most useful points\n1. Ten percent off.\nNo more.\n\n## Dated\nEnds Fri 11 Dec.\n\n## Suggested route\nBin: an advert."),
+            ("https://example.org/essays/attention", "An essay on attention", "thought", nil, "full",
+             "## What it is\nAn invented essay about noticing where attention goes.\n\n## Five most useful points\n1. Attention is a budget.\n2. Notice switches.\n3. Fewer open tabs.\n4. One thing at a time.\n5. Rest counts.\n\n## Dated\nNothing dated.\n\n## Suggested route\nFleeting, as a thought."),
+            ("https://example.com/events/demo-careers-fair", "Demo careers fair", "task", "Education", "full",
+             "## What it is\nAn invented careers fair page.\n\n## Five most useful points\n1. Twenty invented employers.\n2. Free to attend.\n3. Bring a CV.\nNo more.\n\n## Dated\nWed 16 Dec, 13:00 to 17:00.\n\n## Suggested route\nA Small task: register."),
+            ("https://example.org/recipes/demo-soup", "Demo lentil soup", "source", nil, "full",
+             "## What it is\nAn invented recipe page.\n\n## Five most useful points\n1. Serves four.\n2. Thirty minutes.\n3. Freezes well.\nNo more.\n\n## Dated\nNothing dated.\n\n## Suggested route\nSources, for the recipe list."),
+        ]
+        let where_: [String: String] = ["board": "a board", "task": "Small tasks", "thought": "Fleeting", "source": "Sources", "bin": "the bin", "keep": "keep it"]
+        return items.enumerated().map { index, item in
+            let id = "cap-tester-\(index + 1)"
+            var line = "Summarised: suggests \(where_[item.2] ?? item.2)" + (item.3.map { " (\($0))" } ?? "")
+            if item.4 == "title only" { line += "; could not read it, title only" }
+            var row: [String: Any] = ["id": "rvc-" + id, "kind": "capture", "title": item.0, "line": line,
+                                      "choices": ["task", "thought", "quote", "event", "keep", "bin"], "capture_id": id,
+                                      "suggestion": item.2, "summary_title": item.1, "summary_read": item.4, "summary": item.5]
+            if let area = item.3 { row["area"] = area }
+            return row
+        }
+        #else
+        return []
+        #endif
+    }
+
+    /// N7: the audit log, newest first (invented). The capture filing can be undone.
+    private func auditLocked() -> [[String: Any]] {
+        var rows: [[String: Any]] = []
+        let seedUndone = captureRows["cap-seed-2"]?["route"] as? String == "review"
+        if seedUndone {
+            rows.append(["id": "audit-undo-seed-2", "at": "2026-12-07T09:05:00.000Z", "who": "You",
+                         "line": "Capture undone", "detail": "Shift at Example Cafe, Sat 10:00"])
+        }
+        rows.append(["id": "audit-seed-3", "at": "2026-12-07T09:02:00.000Z", "who": "Invictus",
+                     "line": "Capture summarised", "detail": "Demo chord video"])
+        var filed: [String: Any] = ["id": "audit-seed-2", "at": "2026-12-07T09:01:00.000Z", "who": "Invictus",
+                                    "line": "Added to Events, 2026-12-12 10:00", "detail": "Shift at Example Cafe, Sat 10:00"]
+        if !seedUndone { filed["undo"] = ["type": "undo_capture", "data": ["capture_id": "cap-seed-2"]] }
+        rows.append(filed)
+        rows.append(["id": "audit-seed-1", "at": "2026-12-06T22:10:00.000Z", "who": "You",
+                     "line": "Replanned from now", "detail": NSNull()])
+        return rows
+    }
+
     static let seedSorted: [[String: Any]] = [
         ["id": "cap-seed-2", "title": "Shift at Example Cafe, Sat 10:00", "route": "event", "state": "routed"],
     ]
@@ -674,7 +836,7 @@ final class FixtureServer: @unchecked Sendable {
             return (nil, ["capture_id": id, "state": "in_review"])
         case "review_capture":
             guard let id = data["capture_id"] as? String else { return ("missing capture_id", [:]) }
-            guard let choice = data["choice"] as? String, FixtureServer.captureChoices.contains(choice) else {
+            guard let choice = data["choice"] as? String, (FixtureServer.captureChoices + ["keep"]).contains(choice) else {
                 return ("bad choice", [:])
             }
             guard reviewRows.contains(where: { ($0["capture_id"] as? String) == id }) else { return ("already sorted", [:]) }

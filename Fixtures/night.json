@@ -93,6 +93,19 @@
       "title": "Sort the loft",
       "line": "Next step with no area",
       "choices": ["task", "bin"]
+    },
+    {
+      "id": "rvc-cap-seed-3",
+      "kind": "capture",
+      "title": "https://example.com/watch/demo-chords",
+      "line": "Summarised: suggests Small tasks (Free time)",
+      "choices": ["task", "thought", "quote", "event", "keep", "bin"],
+      "capture_id": "cap-seed-3",
+      "suggestion": "task",
+      "area": "Free time",
+      "summary_title": "Demo chord video",
+      "summary_read": "full",
+      "summary": "## What it is\nAn invented video about three guitar chords.\n\n## Five most useful points\n1. Start with G, C and D.\n2. Keep the thumb behind the neck.\n3. Strum down on each beat.\n4. Switch chords slowly first.\n5. Practise five minutes a day.\n\n## Dated\nNothing dated.\n\n## Suggested route\nA Small task in Free time: practise the three chords."
     }
   ],
   "sorted": [

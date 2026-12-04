@@ -103,12 +103,10 @@ final class NightUITests: XCTestCase {
         openNight(app)
         openStep("extras", in: app)
 
-        let soup = app.buttons["night.meal.Lentil soup"]
-        XCTAssertTrue(soup.waitForExistence(timeout: 10))
-        XCTAssertEqual(soup.value as? String, "not picked")
-        TodayUITests.scrollTo(soup, in: app)
-        soup.tap()
-        waitValue(soup, "picked")
+        // N12: tomorrow's meals come from the meal plan (MealsUITests covers Swap).
+        let dinner = app.staticTexts["night.mealplan.dinner"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 10))
+        XCTAssertEqual(dinner.label, "Rice and beans")
 
         let upper = app.buttons["night.gym.upper-a"]
         let lower = app.buttons["night.gym.lower-a"]
@@ -163,6 +161,15 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["night.review.item.rvc-cap-seed-1"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["night.review.sorted.cap-seed-2"].exists)
+        // N7: a summarised link shows its summary, folded until opened.
+        let summary = app.descendants(matching: .any)["night.review.rvc-cap-seed-3.summary"]
+        TodayUITests.scrollTo(summary, in: app)
+        XCTAssertTrue(summary.exists)
+        XCTAssertFalse(app.staticTexts["5. Practise five minutes a day."].exists, "folded")
+        let toggle = app.buttons["night.review.rvc-cap-seed-3.summary.toggle"]
+        TodayUITests.scrollTo(toggle, in: app)
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].waitForExistence(timeout: 5))
 
         let approve = app.buttons["night.review.draft-cmoda-04.approve"]
         TodayUITests.scrollTo(approve, in: app)

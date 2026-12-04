@@ -22,10 +22,14 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The Gym tab's data and the session being logged (N10).
+    let gym: GymStore
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
+    /// The meal plan, swaps, Ate it and What should I eat (N12).
+    let meals: MealsStore
     /// The Sunday week screen's state (N9).
     let week: WeekStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
@@ -62,7 +66,10 @@ final class AppModel {
 
         self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
         self.routines = RoutinesStore(container: container)
+        self.meals = MealsStore(container: container)
         self.week = WeekStore(container: container)
+
+        self.gym = GymStore(container: container)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -220,10 +227,16 @@ final class AppModel {
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
+        let gymStore = gym
+        made.onGym = { payload in gymStore.serverUpdate(payload) }
+        gym.perform = { [weak made] draft in made?.perform(draft) }
         money.fetch = { try await api.money() }
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
+        let mealStore = meals
+        made.onMeals = { payload in mealStore.serverUpdate(payload) }
+        meals.perform = { [weak made] draft in made?.perform(draft) }
         let weekStore = week
         made.onWeek = { payload in weekStore.serverUpdate(payload) }
         week.perform = { [weak made] draft in made?.perform(draft) }
@@ -238,8 +251,10 @@ final class AppModel {
         engine?.stopNetworkMonitor()
         engine = nil
         focus.actions = nil
+        gym.perform = nil
         money.fetch = nil
         routines.perform = nil
+        meals.perform = nil
         week.perform = nil
     }
 }
