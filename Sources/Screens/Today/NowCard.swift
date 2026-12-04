@@ -19,6 +19,12 @@ struct NowSummary: Equatable {
     /// Replan asks about.
     var missed: [String]
 
+    /// A block is on now.
+    var isCurrentLead: Bool {
+        if case .current = lead { return true }
+        return false
+    }
+
     static func make(_ blocks: [Block], now: Date) -> NowSummary {
         let day = blocks.compactMap { block -> (Block, Date, Date)? in
             guard let start = block.start, let end = block.end else { return nil }
@@ -54,6 +60,9 @@ struct NowCard: View {
     let now: Date
     var onPrimary: () -> Void = {}
     var onDone: () -> Void = {}
+    /// True when missed blocks wait and nothing is on: Replan is then the screen's one primary
+    /// button, so Start early steps back to an outline.
+    var quiet = false
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -130,7 +139,7 @@ struct NowCard: View {
         let layout = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         return layout {
             Button(primaryTitle, action: onPrimary)
-                .buttonStyle(OnFillButtonStyle(area: block.area, primary: true))
+                .buttonStyle(OnFillButtonStyle(area: block.area, primary: !quiet))
                 .accessibilityIdentifier(block.state == Block.stateStarted ? "block.\(block.id).timer" : "block.\(block.id).start")
                 .accessibilityHint("Opens the focus timer for \(block.title)")
             Button("Done", action: onDone)
@@ -188,6 +197,8 @@ private struct OnFillButtonBody: View {
 /// "2 blocks missed: Module A, Rice and beans" with Replan: the way back after a missed block.
 struct MissedRow: View {
     let titles: [String]
+    /// True when no block is on: Replan is the main action on the screen.
+    var urgent = false
     var onReplan: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -210,7 +221,7 @@ struct MissedRow: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             Button("Replan", action: onReplan)
-                .buttonStyle(PillButtonStyle(primary: false))
+                .buttonStyle(PillButtonStyle(primary: urgent))
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 132)
                 .accessibilityIdentifier("today.replan")
                 .accessibilityHint("Choose Now, Later or Keep for each missed block")

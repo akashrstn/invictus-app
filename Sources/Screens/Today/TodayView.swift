@@ -98,6 +98,7 @@ struct TodayView: View {
                 lead(summary, blocks: today, now: now)
                 if !summary.missed.isEmpty {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
+                              urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })
                 }
                 if showsNightEntry(now: now) {
@@ -162,7 +163,8 @@ struct TodayView: View {
                 let isCurrent = summary.lead == .current(id: id)
                 NowCard(block: block, isCurrent: isCurrent, now: now,
                         onPrimary: { model.startTimer(blockId: block.id) },
-                        onDone: { model.focus.actions?.done(block.id) })
+                        onDone: { model.focus.actions?.done(block.id) },
+                        quiet: !isCurrent && !summary.missed.isEmpty)
                     .id(block.id)
                     .transition(.opacity)
             }
