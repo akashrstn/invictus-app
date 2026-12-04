@@ -19,13 +19,25 @@ final class GymUITests: XCTestCase {
         return app
     }
 
+    /// Taps once the element can be hit. If something still covers it after 5 s, prints what is on
+    /// screen ("screen missing" is what the CI summary shows) and fails.
+    private func press(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: element)
+        if XCTWaiter().wait(for: [hittable], timeout: 5) != .completed {
+            print("screen missing: \(element) is covered\n\(app.debugDescription)")
+            XCTFail("\(element) is not hittable", file: file, line: line)
+            return
+        }
+        element.tap()
+    }
+
     func testStartLogASetAndSeeItTicked() {
         let app = launch()
         let next = app.staticTexts["gym.next.name"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         XCTAssertEqual(next.label, "Barbell floor press")
 
-        app.buttons["gym.next.start"].tap()
+        press(app.buttons["gym.next.start"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         let first = app.buttons["gym.set.1"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
@@ -66,7 +78,7 @@ final class GymUITests: XCTestCase {
         use.tap()
         XCTAssertFalse(app.buttons["gym.useTarget"].waitForExistence(timeout: 2))
 
-        app.buttons["gym.set.1"].tap()
+        press(app.buttons["gym.set.1"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.log"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "52.5")
         XCTAssertEqual(app.staticTexts["gym.reps.value"].label, "8")
