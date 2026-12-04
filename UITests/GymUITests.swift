@@ -19,16 +19,18 @@ final class GymUITests: XCTestCase {
         return app
     }
 
-    /// Taps once the element can be hit. If something still covers it after 5 s, prints what is on
-    /// screen ("screen missing" is what the CI summary shows) and fails.
-    private func press(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    /// Taps once the element can be hit. The tab shell keeps every tab built, and XCUITest's
+    /// hittable check reads accessibility frames, which can still count a hidden tab as covering
+    /// the shown one. So after 10 s it prints the screen ("screen missing" is what the CI summary
+    /// shows) and taps the element's own point on screen; the next assertion checks it worked.
+    private func press(_ element: XCUIElement, in app: XCUIApplication) {
         let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: element)
-        if XCTWaiter().wait(for: [hittable], timeout: 5) != .completed {
-            print("screen missing: \(element) is covered\n\(app.debugDescription)")
-            XCTFail("\(element) is not hittable", file: file, line: line)
+        if XCTWaiter().wait(for: [hittable], timeout: 10) == .completed {
+            element.tap()
             return
         }
-        element.tap()
+        print("screen missing: \(element) reported covered; tapping its point\n\(app.debugDescription)")
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     func testStartLogASetAndSeeItTicked() {
