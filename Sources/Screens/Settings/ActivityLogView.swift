@@ -88,6 +88,7 @@ struct ActivityLogView: View {
                     .monospacedDigit()
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("activity.\(row.id)")
             Spacer(minLength: 0)
             if let captureId = row.undoCaptureId {
                 if undone.contains(row.id) {
@@ -114,7 +115,6 @@ struct ActivityLogView: View {
         }
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.vertical, Tokens.Space.s3)
-        .accessibilityIdentifier("activity.\(row.id)")
     }
 
     private func load(next: Bool) async {
