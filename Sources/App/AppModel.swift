@@ -22,6 +22,8 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
+    let money: MoneyStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
     /// The Sunday week screen's state (N9).
@@ -58,6 +60,7 @@ final class AppModel {
             self.capture = CaptureCenter()
         }
 
+        self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
         self.routines = RoutinesStore(container: container)
         self.week = WeekStore(container: container)
 
@@ -127,6 +130,7 @@ final class AppModel {
     func unpair() {
         stopEngine()
         tokens.clear()
+        money.set(nil)
         let context = container.mainContext
         if let state = try? SyncState.current(in: context) {
             state.deviceId = nil
@@ -216,6 +220,7 @@ final class AppModel {
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
+        money.fetch = { try await api.money() }
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
@@ -233,6 +238,7 @@ final class AppModel {
         engine?.stopNetworkMonitor()
         engine = nil
         focus.actions = nil
+        money.fetch = nil
         routines.perform = nil
         week.perform = nil
     }

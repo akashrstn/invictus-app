@@ -56,6 +56,17 @@ final class APIClient {
         return try decode(ActionsResponse.self, from: data).results
     }
 
+    /// GET /app/v1/money: this month's totals and categories, bills ahead and shift pay (N14).
+    func money() async throws -> MoneyPayload {
+        let request = try makeRequest("GET", path: "money")
+        let data = try await perform(request)
+        do {
+            return try MoneyPayload.decode(data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
     /// POST /app/v1/uploads: one image as the body (N6 capture). Returns the name the server gave it,
     /// which an add_capture action then names.
     func upload(_ image: Data, contentType: String) async throws -> String {
