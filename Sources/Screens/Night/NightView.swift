@@ -122,12 +122,12 @@ struct NightView: View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Plan tomorrow")
-                    .font(.display(Tokens.Text.xxxl))
+                    .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen.night")
                 Text(TodayView.title(dayKey: day))
-                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.muted)
                     .accessibilityIdentifier("night.day")
             }
@@ -135,7 +135,7 @@ struct NightView: View {
             if let onClose {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .bold))
+                        .scaledFont(18, weight: .bold)
                         .foregroundStyle(palette.ink)
                         .frame(width: Tokens.Size.target, height: Tokens.Size.target)
                         .contentShape(Rectangle())
@@ -159,24 +159,24 @@ struct NightView: View {
             } label: {
                 HStack(spacing: Tokens.Space.s3) {
                     Text("\(step.rawValue + 1)")
-                        .font(.system(size: Tokens.Text.sm, weight: .bold).monospacedDigit())
+                        .scaledFont(Tokens.Text.sm, weight: .bold, digits: true)
                         .foregroundStyle(isOpen ? palette.buttonInk : palette.ink)
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(isOpen ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.title)
-                            .font(.system(size: Tokens.Text.lg, weight: .bold, design: .rounded))
+                            .scaledDisplay(Tokens.Text.lg, weight: .bold, digits: false)
                             .foregroundStyle(palette.ink)
                         if !isOpen {
                             Text(summary(step, night: night))
-                                .font(.system(size: Tokens.Text.sm))
+                                .scaledFont(Tokens.Text.sm)
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: isOpen ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(14, weight: .semibold)
                         .foregroundStyle(palette.muted)
                 }
                 .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
@@ -240,12 +240,12 @@ struct NightView: View {
     private func reviewGroup(_ title: String, items: [NightItem], id: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
             Text(title)
-                .font(.system(size: Tokens.Text.sm, weight: .bold))
+                .scaledFont(Tokens.Text.sm, weight: .bold)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("night.review.\(id)")
             if items.isEmpty {
                 Text("Nothing")
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
             }
             ForEach(items) { item in
@@ -254,7 +254,7 @@ struct NightView: View {
                         .foregroundStyle(palette.ink)
                         .accessibilityHidden(true)
                     Text(item.title)
-                        .font(.system(size: Tokens.Text.md))
+                        .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.ink)
                     Spacer(minLength: 0)
                 }
@@ -271,7 +271,7 @@ struct NightView: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if chunks.isEmpty {
                 Text("No chunks to do on any board")
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
             }
             ForEach(chunks) { chunk in
@@ -285,7 +285,7 @@ struct NightView: View {
                 }
             }
             Text("Tap a chunk to place it in tomorrow; tap a picked one to take it off.")
-                .font(.system(size: Tokens.Text.sm))
+                .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
         }
     }
@@ -337,7 +337,7 @@ struct NightView: View {
                 ForEach(dayPicks.filter { $0.type == Pick.typeWish }) { pick in
                     HStack(spacing: Tokens.Space.s2) {
                         Text(pick.text ?? pick.title ?? "")
-                            .font(.system(size: Tokens.Text.md))
+                            .scaledFont(Tokens.Text.md)
                             .foregroundStyle(palette.ink)
                             .accessibilityIdentifier("night.wish.\(pick.id)")
                         Spacer(minLength: 0)
@@ -366,12 +366,12 @@ struct NightView: View {
                                 .accessibilityIdentifier("night.wish.field")
                         }
                     }
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .padding(.horizontal, Tokens.Space.s3)
                     .frame(minHeight: Tokens.Size.control)
                     .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
                     Button("Add", action: addWish)
-                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.control)
                         .disabled(trimmedWish.isEmpty)
@@ -397,7 +397,7 @@ struct NightView: View {
 
     private func sectionLabel(_ text: String, id: String) -> some View {
         Text(text)
-            .font(.system(size: Tokens.Text.sm, weight: .bold))
+            .scaledFont(Tokens.Text.sm, weight: .bold)
             .foregroundStyle(palette.muted)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(id)
@@ -405,7 +405,7 @@ struct NightView: View {
 
     private func emptyLine(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: Tokens.Text.md))
+            .scaledFont(Tokens.Text.md)
             .foregroundStyle(palette.muted)
     }
 
@@ -422,7 +422,7 @@ struct NightView: View {
                         if picked {
                             RoundedRectangle(cornerRadius: 6).fill(palette.ink)
                             Image(systemName: "checkmark")
-                                .font(.system(size: 11, weight: .bold))
+                                .scaledFont(11, weight: .bold)
                                 .foregroundStyle(palette.paper)
                         }
                     }
@@ -481,7 +481,7 @@ struct NightView: View {
                         Text("·")
                             .foregroundStyle(palette.muted)
                         Text(line.title)
-                            .font(.system(size: Tokens.Text.md))
+                            .scaledFont(Tokens.Text.md)
                             .foregroundStyle(palette.ink)
                         Spacer(minLength: 0)
                     }
@@ -549,16 +549,16 @@ struct NightChunkBlock: View {
                             .accessibilityHidden(true)
                     }
                     Text(chunk.title)
-                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if let slot = pick?.slotStart {
                         Text(slot)
-                            .font(.system(size: Tokens.Text.sm, weight: .semibold).monospacedDigit())
+                            .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
                     } else if !picked {
                         Text("\(chunk.min) min")
-                            .font(.system(size: Tokens.Text.xs, weight: .bold).monospacedDigit())
+                            .scaledFont(Tokens.Text.xs, weight: .bold, digits: true)
                             .padding(.horizontal, Tokens.Space.s2)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(palette.paper2))
@@ -566,12 +566,12 @@ struct NightChunkBlock: View {
                 }
                 if TimelineLayout.showsStep(minutes: chunk.min), !chunk.first.isEmpty {
                     Text(chunk.first)
-                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .lineLimit(1)
                         .opacity(0.85)
                 }
                 Text(chunk.board)
-                    .font(.system(size: Tokens.Text.xs, weight: .medium))
+                    .scaledFont(Tokens.Text.xs, weight: .medium)
                     .opacity(0.7)
             }
             .foregroundStyle(ink)
@@ -599,15 +599,15 @@ struct PlannedCard: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             Image(systemName: "moon.stars.fill")
-                .font(.system(size: 28))
+                .scaledFont(28)
                 .foregroundStyle(palette.ink)
                 .accessibilityHidden(true)
             Text("Tomorrow is planned")
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityIdentifier("night.planned")
             Text("Claude's plan was accepted. It shows on Today in the morning.")
-                .font(.system(size: Tokens.Text.md))
+                .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
             if let onClose {
                 Button("Done", action: onClose)
@@ -634,13 +634,13 @@ struct RefusedCard: View {
                 .accessibilityIdentifier("night.refused")
             ForEach(Array(reasons.enumerated()), id: \.offset) { item in
                 Text(item.element)
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("night.refused.\(item.offset)")
             }
             Text("Change the picks if needed and send again.")
-                .font(.system(size: Tokens.Text.sm))
+                .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
         }
         .padding(Tokens.Space.s4)
@@ -662,13 +662,13 @@ struct ToastLine: View {
         let palette = Tokens.Palette.for(scheme)
         HStack(spacing: Tokens.Space.s3) {
             Text(text)
-                .font(.system(size: Tokens.Text.md, weight: .semibold))
+                .scaledFont(Tokens.Text.md, weight: .semibold)
                 .foregroundStyle(palette.buttonInk)
                 .accessibilityIdentifier(id)
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: action)
-                    .font(.system(size: Tokens.Text.md, weight: .bold))
+                    .scaledFont(Tokens.Text.md, weight: .bold)
                     .foregroundStyle(palette.buttonInk)
                     .frame(minHeight: Tokens.Size.target)
                     .accessibilityIdentifier(id + ".action")

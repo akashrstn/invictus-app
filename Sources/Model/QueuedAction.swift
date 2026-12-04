@@ -60,6 +60,8 @@ extension QueuedAction {
     static let targetDeadline = "deadline"
     static let targetSetting = "setting"
     static let targetPick = "pick"
+    /// A per-block replan: `targetId` is the day; the moves are in the data.
+    static let targetReplan = "replan"
     static let targetNone = "none"
 
     /// The `data` object, decoded. Empty when it cannot be read.

@@ -10,7 +10,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
     private func at(_ minutes: Int) -> Date { base.addingTimeInterval(TimeInterval(minutes * 60)) }
 
-    private func item(_ title: String, _ from: Int, _ to: Int, hex: String = "#E8175D",
+    private func item(_ title: String, _ from: Int, _ to: Int, hex: String = "#E3175B",
                       step: String? = nil) -> WidgetSnapshot.Item {
         WidgetSnapshot.Item(title: title, start: at(from), end: at(to), areaHex: hex, firstStep: step)
     }
@@ -29,6 +29,17 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.current?.firstStep, "Open the book at page 31")
         XCTAssertEqual(snapshot.next?.title, "Shift at Example Cafe")
         XCTAssertEqual(snapshot.writtenAt, at(90))
+    }
+
+    /// Written at 00:10 (porridge on), the snapshot still knows the shift once Module A is over:
+    /// the widget no longer goes blank after the next block ends.
+    func testTheWholeDayStaysKnownLongAfterWriting() {
+        let snapshot = WidgetSnapshot.make(items: day, at: at(10))
+        let shown = snapshot.shown(at: at(200))
+        XCTAssertEqual(shown.now?.title, "Shift at Example Cafe")
+        XCTAssertNil(shown.next)
+        XCTAssertEqual(snapshot.shown(at: at(160)).next?.title, "Shift at Example Cafe")
+        XCTAssertTrue(snapshot.changeDates(after: at(10)).contains(at(480)))
     }
 
     func testNothingCurrentInAGap() {
@@ -91,7 +102,7 @@ final class WidgetSnapshotTests: XCTestCase {
         ]
         let items = WidgetSync.items(from: blocks, day: "2027-01-12")
         XCTAssertEqual(items.map { $0.title }, ["Module A: read chapter 2"])
-        XCTAssertEqual(items.first?.areaHex, "#E8175D")
+        XCTAssertEqual(items.first?.areaHex, "#E3175B")
         XCTAssertEqual(items.first?.firstStep, "Open the book at page 31")
     }
 }

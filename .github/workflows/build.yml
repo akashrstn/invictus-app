@@ -131,6 +131,40 @@ jobs:
             context build/uitest.log; exit 1
           done
 
+      # Performance and screenshots on the fixture day (UITests/PerfUITests, EvidenceUITests).
+      # Same simulator, Debug build and fixture data every run, so runs compare. Never fails the job.
+      - name: Performance and evidence (fixture day)
+        if: always() && inputs.only == ''
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print(next(dev['udid'] for k in d for dev in d[k] if dev['state']=='Booted'))")
+          xcrun simctl list devices booted | grep -i iphone || true
+          export TEST_RUNNER_PERF=1
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
+          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DD \
+            -only-testing:InvictusUITests/PerfUITests -only-testing:InvictusUITests/EvidenceUITests \
+            CODE_SIGNING_ALLOWED=NO > build/perf.log 2>&1 || echo "perf run exit $?"
+          grep -E "measured \[|Test Case .*(passed|failed|skipped)|error:" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300
+      # The artifact store is out of reach for some reviewers, so the screenshots are also printed
+      # as small JPEGs in base64 between EVIDENCE lines (decode with scripts/evidence-from-log.py).
+      - name: Screenshots in the log
+        if: always() && inputs.only == ''
+        continue-on-error: true
+        run: |
+          mkdir -p build/jpg
+          find build/snapshots -name "*.png" | sort | while read -r f; do
+            name=$(echo "${f#build/snapshots/}" | tr '/' '_' | sed 's/\.png$//')
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "build/jpg/$name.jpg" >/dev/null 2>&1 || continue
+            echo "EVIDENCE-BEGIN $name"
+            base64 -i "build/jpg/$name.jpg" | fold -w 900
+            echo "EVIDENCE-END $name"
+          done
+
       # Saved even when a test fails, so the next debug run starts from these build products.
       - name: Save build cache
         if: always()

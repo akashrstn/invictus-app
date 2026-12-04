@@ -39,7 +39,7 @@ final class SyncEngine {
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
 
-    init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { Date() }) {
+    init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         let context = container.mainContext
         self.context = context
         self.container = container
@@ -58,9 +58,33 @@ final class SyncEngine {
     /// `full` asks for everything (since 0): rows the phone has that the server does not send are
     /// dropped, which clears anything an earlier sync left behind.
     func syncNow(force: Bool = false, full: Bool = false) async {
-        if isSyncing { return }
+        // A tap while a sync runs must not wait for the next trigger (up to 5 minutes): the
+        // running sync goes round once more and sends it.
+        if isSyncing {
+            rerun = true
+            pendingForce = pendingForce || force
+            pendingFull = pendingFull || full
+            return
+        }
         isSyncing = true
         defer { isSyncing = false }
+        var passForce = force, passFull = full
+        repeat {
+            rerun = false
+            pendingForce = false
+            pendingFull = false
+            await syncOnce(force: passForce, full: passFull)
+            // A rerun carries what the call made meanwhile asked for (a pull to refresh is full).
+            passForce = pendingForce
+            passFull = pendingFull
+        } while rerun
+    }
+
+    @ObservationIgnored private var rerun = false
+    @ObservationIgnored private var pendingForce = false
+    @ObservationIgnored private var pendingFull = false
+
+    private func syncOnce(force: Bool, full: Bool) async {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)

@@ -12,6 +12,10 @@ struct ActionDraft {
     static func notNeededBlock(_ id: String) -> ActionDraft { ActionDraft(type: "not_needed_block", data: ["block_id": id]) }
     static func startBlock(_ id: String) -> ActionDraft { ActionDraft(type: "start_block", data: ["block_id": id]) }
     static func replanFromNow(day: String) -> ActionDraft { ActionDraft(type: "replan_from_now", data: ["day": day]) }
+    /// The per-block replan he confirmed: `moves` from ReplanPlanner.moves.
+    static func replanBlocks(day: String, moves: [[String: Any]]) -> ActionDraft {
+        ActionDraft(type: "replan_blocks", data: ["day": day, "moves": moves])
+    }
 
     static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "title": title, "area": area]
@@ -83,7 +87,7 @@ final class ActionQueue {
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
 
-    init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { Date() }) {
+    init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         self.context = context
         self.api = api
         self.now = now
@@ -173,6 +177,11 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetPick
             action.targetId = data["pick_id"] as? String
             action.optimisticValue = "removed"
+        case "replan_blocks":
+            action.targetKind = QueuedAction.targetReplan
+            action.targetId = data["day"] as? String
+            action.targetTitle = "your day"
+            action.optimisticValue = "moved"
         default:
             action.targetKind = QueuedAction.targetNone
         }
@@ -233,6 +242,8 @@ final class ActionQueue {
                 action.previousValue = nil
                 context.insert(Setting(key: id, value: value))
             }
+        case QueuedAction.targetReplan:
+            try applyReplan(action)
         case QueuedAction.targetPick:
             if action.createdTarget {
                 if try pick(id) != nil { return }
@@ -283,8 +294,54 @@ final class ActionQueue {
             } else {
                 row.removedAt = action.previousValue
             }
+        case QueuedAction.targetReplan:
+            try revertReplan(action)
         default:
             return
+        }
+    }
+
+    /// A replan's moves on the cache: Now blocks take their new times, Later blocks are not
+    /// needed. What each block was before is kept (once) so a dropped replan can be undone.
+    private func applyReplan(_ action: QueuedAction) throws {
+        guard let moves = action.dataObject["moves"] as? [[String: Any]] else { return }
+        var before: [String: [String]] = [:]
+        for move in moves {
+            guard let id = move["block_id"] as? String, let row = try block(id) else { continue }
+            before[id] = [row.startAt, row.endAt, row.state]
+            switch move["choice"] as? String {
+            case "now":
+                if let start = move["start_at"] as? String, let end = move["end_at"] as? String {
+                    row.startAt = start
+                    row.endAt = end
+                }
+            case "later":
+                row.state = Block.stateNotNeeded
+            default:
+                break
+            }
+        }
+        if action.previousValue == nil, let data = try? JSONSerialization.data(withJSONObject: before) {
+            action.previousValue = String(data: data, encoding: .utf8)
+        }
+    }
+
+    /// Puts each block back as it was, where the cache still shows the replan's change.
+    private func revertReplan(_ action: QueuedAction) throws {
+        guard let text = action.previousValue, let data = text.data(using: .utf8),
+              let before = try JSONSerialization.jsonObject(with: data) as? [String: [String]],
+              let moves = action.dataObject["moves"] as? [[String: Any]] else { return }
+        for move in moves {
+            guard let id = move["block_id"] as? String, let was = before[id], was.count == 3,
+                  let row = try block(id) else { continue }
+            switch move["choice"] as? String {
+            case "now":
+                if row.startAt == move["start_at"] as? String { row.startAt = was[0]; row.endAt = was[1] }
+            case "later":
+                if row.state == Block.stateNotNeeded { row.state = was[2] }
+            default:
+                break
+            }
         }
     }
 
@@ -370,13 +427,23 @@ final class ActionQueue {
 
     /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"
     nonisolated static func noticeLine(type: String, title: String?, reason: String?) -> String {
+        if type == "replan_blocks" {
+            switch reason {
+            case "unknown action", "unknown action type":
+                return "Replan needs the server update, so nothing moved. Your choices are kept."
+            case "overlap", "no room", "slot in the past":
+                return "Your replan no longer fits the day, so nothing moved. Open Replan to check it again."
+            default:
+                return "Your day changed before the replan arrived, so nothing moved. Open Replan to check it again."
+            }
+        }
         let what: String
         switch type {
         case "tick_block", "tick_small_task", "tick_deadline": what = "A tick"
         case "untick_block", "untick_deadline": what = "An untick"
         case "not_needed_block": what = "A not needed mark"
         case "start_block": what = "A start"
-        case "replan_from_now": what = "A replan"
+        case "replan_from_now", "replan_blocks": what = "A replan"
         case "add_small_task": what = "A new small task"
         case "drop_small_task": what = "A dropped small task"
         case "set_setting": what = "A setting change"

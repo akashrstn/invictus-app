@@ -30,8 +30,8 @@ extension BlockArea {
 
 /// Runs the focus timer: one at a time, saved so a relaunch shows it again.
 /// Start queues `start_timer`, +25 min queues `extend_timer`, Done and Not needed queue
-/// `stop_timer` and then tick (or mark not needed) the block, Replan from now queues
-/// `stop_timer` and `replan_from_now`. With `systemFeatures` on, it also keeps a Live Activity
+/// `stop_timer` and then tick (or mark not needed) the block; Replan goes back to Today and
+/// opens the per-block replan sheet. With `systemFeatures` on, it also keeps a Live Activity
 /// (when the person allows them) and one plain local notification at the end.
 @MainActor
 @Observable
@@ -55,7 +55,7 @@ final class FocusTimerController {
 
     /// `defaults` nil keeps nothing between launches. `systemFeatures` false makes no Live
     /// Activity and no notification (unit tests and fixture mode).
-    init(defaults: UserDefaults?, systemFeatures: Bool, now: @escaping () -> Date = { Date() }) {
+    init(defaults: UserDefaults?, systemFeatures: Bool, now: @escaping () -> Date = { AppClock.now() }) {
         self.defaults = defaults
         self.systemFeatures = systemFeatures
         self.now = now
@@ -69,7 +69,9 @@ final class FocusTimerController {
             defaults?.removeObject(forKey: FocusTimerController.defaultsKey)
         }
         timer = restored
-        isPresented = restored != nil
+        // A timer that ran out while the app was away is kept (Done or Not needed still go to
+        // its block) but not shown again on its own.
+        isPresented = restored.map { !$0.isOver(at: now()) } ?? false
 
         if systemFeatures {
             for running in Activity<FocusActivityAttributes>.activities {
@@ -84,6 +86,12 @@ final class FocusTimerController {
 
     /// The timer screen is up.
     var isShowing: Bool { timer != nil && isPresented }
+
+    /// A timer is counting down (not just kept after its time ran out).
+    func isRunning(at date: Date) -> Bool {
+        guard let timer else { return false }
+        return !timer.isOver(at: date)
+    }
 
     /// "Time is up for Module A: read chapter 2"
     nonisolated static func endBody(title: String) -> String {
@@ -140,12 +148,14 @@ final class FocusTimerController {
         }
     }
 
-    /// Stops the timer and asks the server to replan the rest of the day from now.
+    /// Today's replan sheet should open (set by the timer's Replan, cleared by Today).
+    var replanRequested = false
+
+    /// Replan from the timer: back to Today with the per-block replan sheet open. The timer keeps
+    /// running (its block is started, so the sheet does not move it).
     func replan() {
-        let day = DayKey.key(for: now())
-        finish(outcome: "replanned") { [actions] _ in
-            actions?.replanFromNow(day: day)
-        }
+        isPresented = false
+        replanRequested = true
     }
 
     /// Hides the screen; the timer keeps running.
