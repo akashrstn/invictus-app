@@ -11,12 +11,16 @@ on:
         description: "Debug run: one test (e.g. InvictusUITests/FocusTimerUITests); skips the other tests and the archive"
         required: false
         default: ""
+      runner:
+        description: "Runner image, to try another pool (e.g. macos-15 for Apple silicon)"
+        required: false
+        default: "macos-15-intel"
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.only }}
+  group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.runner }}
   cancel-in-progress: true
 
 env:
@@ -36,11 +40,14 @@ jobs:
   build:
     needs: privacy
     # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so each file can get its last commit time (scripts/restore-mtimes.py).
+          fetch-depth: 0
 
       - name: Tools
         run: |
@@ -53,22 +60,26 @@ jobs:
           xcodegen --version
 
       - name: Generate project
-        run: xcodegen generate
+        run: |
+          # Commit times instead of checkout time, so the restored build cache only rebuilds what changed.
+          python3 scripts/restore-mtimes.py
+          xcodegen generate
 
       # Build products and the Sentry package from the last run, so a run only rebuilds what changed.
       - name: Restore build cache
+        id: restore
         uses: actions/cache/restore@v4
         with:
           path: build/DD
-          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}
+          key: dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}-${{ github.sha }}
           restore-keys: |
-            dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-
+            dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}-
 
-      - name: Unit and UI tests (simulator)
-        env:
-          ONLY: ${{ inputs.only }}
+      # Each stage is its own step so the run page shows where the minutes go, and the cache is saved
+      # straight after the build, before any test can fail.
+      - name: Simulator
         run: |
-          set -o pipefail
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           UDID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=json.load(sys.stdin)['devices']
@@ -79,65 +90,95 @@ jobs:
                       print(dev['udid']); sys.exit(0)
           sys.exit('no iPhone simulator found')")
           echo "simulator $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "DEST=platform=iOS Simulator,id=$UDID" >> "$GITHUB_ENV"
           mkdir -p build/snapshots
-          # Boot first and wait: a cold simulator on these runners made the UI test runner time out
-          # ("Timed out waiting for AX loaded notification").
+          # Boot in the background while the app builds; the test steps wait for it. A cold simulator on
+          # these runners once made the UI test runner time out ("Timed out waiting for AX loaded notification").
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build for testing
+        run: |
+          . scripts/ci-lib.sh
+          set +e; st=0
+          # Compilation caching (Xcode 26) reuses compiled files by content, kept inside build/DD and so in the cache.
+          xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+            COMPILATION_CACHE_ENABLE_CACHING=YES -showBuildTimingSummary CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
+          sed -n '/Build Timing Summary/,$p' build/build.log | grep -E '\| *[0-9.]+ seconds|seconds' | clean | head -n 25 || true
+          grep -cE "^(SwiftCompile|CompileC) " build/build.log | sed 's/^/files compiled: /' || true
+          show < build/build.log || true
+          if [ "$st" != 0 ]; then
+            note "### Build failed after $(since) s"; note '```'; grep -E "error:" build/build.log | clean | head -n 30 >> "$GITHUB_STEP_SUMMARY"; note '```'
+            context build/build.log; exit 1
+          fi
+          note "- Build for testing: done at $(since) s"
+
+      - name: Debug run (one test)
+        if: inputs.only != ''
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          . scripts/ci-lib.sh
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
+          set +e; st=0
+          echo "debug run: only $ONLY"
+          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+            -only-testing:"$ONLY" -resultBundlePath build/Only.xcresult CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
+          show < build/uitest.log || true
+          grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+          if [ "$st" != 0 ]; then note "### $ONLY failed"; failing build/Only.xcresult >> "$GITHUB_STEP_SUMMARY"; context build/uitest.log; exit 1; fi
+
+      # The fast signal: a logic error shows up here, before the slow UI tests.
+      - name: Unit tests
+        if: inputs.only == ''
+        run: |
+          . scripts/ci-lib.sh
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
           # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
           export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
-          DEST="platform=iOS Simulator,id=$UDID"
-          # Lines are cut short and stripped to printable text: a very long log line once cut the step off.
-          clean() { tr -cd '\11\12\40-\176' | cut -c1-400 | sed 's/::/: :/g'; }
-          show() { grep -E "error:|Test Case .*failed|Test Case .*UITests.*passed|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | clean | tail -n 300; }
-          context() { echo "---- failure context ----"; grep -nE -A8 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|Fatal error|Assertion failed" "$1" | clean | tail -n 200; echo "---- last lines of $1 ----"; tail -n 80 "$1" | clean; }
-          # No -e from here: every failure is checked by hand, so the reports below always print.
-          set +e
-          summary() { xcrun xcresulttool get test-results summary --path "$1" 2>&1 | clean | head -n 120; }
-          st=0
-          xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-            CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
-          show < build/build.log || true
-          [ "$st" = 0 ] || { context build/build.log; exit 1; }
-          if [ -n "$ONLY" ]; then
-            echo "debug run: only $ONLY"
-            xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-              -only-testing:"$ONLY" CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
-            show < build/uitest.log || true
-            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
-            [ "$st" = 0 ] || { context build/uitest.log; exit 1; }
-            exit 0
-          fi
+          set +e; st=0
           xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
             -only-testing:InvictusTests -resultBundlePath build/Unit.xcresult -test-timeouts-enabled YES \
             CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
           echo "unit tests: xcodebuild exit $st"
           show < build/test.log || true
-          echo "---- end of the unit test log ----"; tail -n 40 build/test.log | clean
-          [ "$st" = 0 ] || { echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; exit 1; }
-          # UI tests: one more try only when the runner itself failed to start (not on a failing test).
-          echo "unit tests passed; UI tests next"
+          if [ "$st" != 0 ]; then
+            note "### Unit tests failed after $(since) s"; failing build/Unit.xcresult >> "$GITHUB_STEP_SUMMARY"
+            echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; exit 1
+          fi
+          note "- Unit tests: passed at $(since) s ($(grep -oE 'Executed [0-9]+ tests' build/test.log | tail -n 1))"
+
+      # UI tests: one more try only when the runner itself failed to start (not on a failing test).
+      - name: UI tests
+        if: inputs.only == ''
+        run: |
+          . scripts/ci-lib.sh
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
           for try in 1 2; do
             if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
                 -only-testing:InvictusUITests -resultBundlePath build/UI-$try.xcresult \
                 CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1; then
-              show < build/uitest.log || true; break
+              show < build/uitest.log || true
+              note "- UI tests: passed at $(since) s"; exit 0
             fi
             show < build/uitest.log || true
             if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
               echo "UI test runner failed to start; trying once more"; continue
             fi
+            note "### UI tests failed after $(since) s"; failing build/UI-$try.xcresult >> "$GITHUB_STEP_SUMMARY"
             grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
             context build/uitest.log; exit 1
           done
 
-      # Saved even when a test fails, so the next debug run starts from these build products.
+      # Saved even when a test fails, so the next run starts from these build products. After the tests, so it
+      # never delays their result; skipped when this exact commit's cache was already restored.
       - name: Save build cache
-        if: always()
+        if: always() && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: build/DD
-          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
+          key: dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Test log and snapshots
         if: always()
@@ -184,7 +225,8 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    # Not on a debug run: it builds no ipa.
+    if: github.ref == 'refs/heads/main' && inputs.only == ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
