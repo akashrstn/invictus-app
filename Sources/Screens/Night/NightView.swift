@@ -309,6 +309,10 @@ struct NightView: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                 sectionLabel("Meals", id: "night.meals")
+                // N12: with a meal plan for the day, its meals and Swap; else the recipe picks.
+                if !model.meals.meals(on: night.day).isEmpty {
+                    MealPlanSection(day: night.day, meals: model.meals)
+                } else {
                 if night.meals.isEmpty { emptyLine("No recipes") }
                 ForEach(night.meals, id: \.self) { meal in
                     let pick = dayPicks.first { $0.type == Pick.typeMeal && $0.ref == meal }
@@ -319,6 +323,7 @@ struct NightView: View {
                             add(type: Pick.typeMeal, ref: meal)
                         }
                     }
+                }
                 }
             }
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {

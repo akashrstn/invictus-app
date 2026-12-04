@@ -182,7 +182,10 @@ struct TodayView: View {
                 let isCurrent = summary.lead == .current(id: id)
                 NowCard(block: block, isCurrent: isCurrent, now: now,
                         onPrimary: { model.startTimer(blockId: block.id) },
-                        onDone: { model.focus.actions?.done(block.id) },
+                        onDone: {
+                    model.focus.actions?.done(block.id)
+                    if block.linkType == "recipe" { model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title) }
+                },
                         quiet: !isCurrent && !summary.missed.isEmpty)
                     .id(block.id)
                     .transition(.opacity)
@@ -300,8 +303,17 @@ struct TodayView: View {
         return BlockCardActions(
             // Start and Open timer both open the focus timer (Start also marks the block started).
             start: { id in model.startTimer(blockId: id) },
-            done: { id in actions.done(id) },
-            undo: { id in actions.notDone(id) },
+            done: { id in
+                actions.done(id)
+                if let b = blocks.first(where: { $0.id == id }), b.linkType == "recipe" {
+                    model.meals.ateFromBlock(day: b.day, recipe: b.link, title: b.title)
+                }
+            },
+            undo: { id in
+                let meal = blocks.first(where: { $0.id == id && $0.linkType == "recipe" && $0.state == Block.stateDone })
+                actions.notDone(id)
+                if let b = meal { model.meals.ateFromBlock(day: b.day, recipe: b.link, title: b.title, done: false) }
+            },
             notNeeded: { id in actions.notNeeded(id) },
             replan: { openReplan() },
             openTimer: { id in model.startTimer(blockId: id) },

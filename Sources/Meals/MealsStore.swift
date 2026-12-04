@@ -1,0 +1,83 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// The meal plan the night screen and "What should I eat" show: the cached meals object, with
+/// the swaps and marks made on this phone laid on top until the server's answer catches up.
+/// Owned by AppModel; `perform` is wired to the sync engine's queue, so it works with no signal.
+@MainActor
+@Observable
+final class MealsStore {
+    private(set) var payload: MealsPayload
+    /// Meal id -> recipe swapped to here and not yet in a server answer.
+    private(set) var localSwaps: [String: String] = [:]
+    /// Meal id -> state (ate, skipped, planned) set here and not yet in a server answer.
+    private(set) var localStates: [String: String] = [:]
+
+    @ObservationIgnored var perform: ((ActionDraft) -> Void)?
+
+    init(container: ModelContainer?) {
+        let state = container.flatMap { try? SyncState.current(in: $0.mainContext) }
+        self.payload = MealsPayload.fromCache(state?.mealsJSON)
+    }
+
+    init(payload: MealsPayload) {
+        self.payload = payload
+    }
+
+    /// A fresh object from a sync. A local change the server now shows is dropped; one it does
+    /// not show yet stays (its action is still queued).
+    func serverUpdate(_ fresh: MealsPayload) {
+        payload = fresh
+        let all = fresh.days.flatMap(\.meals)
+        localSwaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
+        localStates = localStates.filter { id, state in all.first { $0.id == id }?.state != state }
+    }
+
+    /// A meal with this phone's changes on top.
+    func current(_ meal: PlannedMeal) -> PlannedMeal {
+        var m = meal
+        if let r = localSwaps[meal.id] { m.recipe = r; m.source = "swap" }
+        if let s = localStates[meal.id] { m.state = s }
+        return m
+    }
+
+    func meals(on day: String) -> [PlannedMeal] { payload.meals(on: day).map(current) }
+
+    /// The next meal to eat: the server's next, unless it was eaten or skipped here, in which case
+    /// the next planned meal after it.
+    var next: PlannedMeal? {
+        let all = payload.days.flatMap(\.meals).map(current)
+            .sorted { ($0.day, $0.slotOrder) < ($1.day, $1.slotOrder) }
+        guard let server = payload.next else { return nil }
+        let mine = current(server)
+        if mine.state == "planned" { return mine }
+        return all.first { ($0.day, $0.slotOrder) > (server.day, server.slotOrder) && $0.state == "planned" && !$0.isOpen }
+    }
+
+    func swap(_ meal: PlannedMeal, to recipe: String) {
+        guard recipe != current(meal).recipe else { return }
+        localSwaps[meal.id] = recipe
+        perform?(ActionDraft(type: "swap_meal", data: ["id": meal.id, "recipe": recipe]))
+    }
+
+    /// Ate it (or undo with `done: false`).
+    func ate(_ meal: PlannedMeal, done: Bool = true) {
+        localStates[meal.id] = done ? "ate" : "planned"
+        perform?(ActionDraft(type: "ate", data: ["id": meal.id, "done": done]))
+    }
+
+    func skip(_ meal: PlannedMeal) {
+        localStates[meal.id] = "skipped"
+        perform?(ActionDraft(type: "skip_meal", data: ["id": meal.id]))
+    }
+
+    /// "Ate it" from a meal block on the timeline: the planned meal with the block's recipe that
+    /// day, if there is one. Returns whether one was marked.
+    @discardableResult
+    func ateFromBlock(day: String, recipe: String?, title: String?, done: Bool = true) -> Bool {
+        guard let meal = payload.meal(day: day, recipe: recipe, title: title) else { return false }
+        ate(meal, done: done)
+        return true
+    }
+}

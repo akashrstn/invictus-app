@@ -28,6 +28,8 @@ final class AppModel {
     let money: MoneyStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
+    /// The meal plan, swaps, Ate it and What should I eat (N12).
+    let meals: MealsStore
     /// The Sunday week screen's state (N9).
     let week: WeekStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
@@ -64,6 +66,7 @@ final class AppModel {
 
         self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
         self.routines = RoutinesStore(container: container)
+        self.meals = MealsStore(container: container)
         self.week = WeekStore(container: container)
 
         self.gym = GymStore(container: container)
@@ -231,6 +234,9 @@ final class AppModel {
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
+        let mealStore = meals
+        made.onMeals = { payload in mealStore.serverUpdate(payload) }
+        meals.perform = { [weak made] draft in made?.perform(draft) }
         let weekStore = week
         made.onWeek = { payload in weekStore.serverUpdate(payload) }
         week.perform = { [weak made] draft in made?.perform(draft) }
@@ -248,6 +254,7 @@ final class AppModel {
         gym.perform = nil
         money.fetch = nil
         routines.perform = nil
+        meals.perform = nil
         week.perform = nil
     }
 }

@@ -17,12 +17,22 @@ struct CaptureSheet: View {
     @State private var photo: PhotosPickerItem?
     @State private var showingCamera = false
     @State private var loadingPhoto = false
+    @State private var showingWhatToEat = false
     @FocusState private var textFocused: Bool
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    // N12: "What should I eat?" opens in place of the + sheet's form (Close comes back to it).
     var body: some View {
+        if showingWhatToEat {
+            WhatToEatSheet(meals: model.meals, onClose: { showingWhatToEat = false })
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 Text("Add")
@@ -30,6 +40,10 @@ struct CaptureSheet: View {
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen.capture")
+                // N12: the next planned meal, or what the Pantry can make.
+                Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .accessibilityIdentifier("capture.whattoeat")
                 kindSwitch
                 if kind == .photo {
                     photoChoices

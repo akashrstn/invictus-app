@@ -42,6 +42,8 @@ final class SyncEngine {
     @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
     /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
     @ObservationIgnored var onRoutines: (@MainActor (RoutinesPayload) -> Void)?
+    /// Called with each meals object a sync brings (MealsStore takes it, N12).
+    @ObservationIgnored var onMeals: (@MainActor (MealsPayload) -> Void)?
     /// Called with each week object a sync brings (WeekStore takes it, N9).
     @ObservationIgnored var onWeek: (@MainActor (WeekPayload) -> Void)?
 
@@ -329,6 +331,10 @@ final class SyncEngine {
         if let routines = response.routines {
             state.routinesJSON = routines.cacheData()
             onRoutines?(routines)
+        }
+        if let meals = response.meals {
+            state.mealsJSON = meals.cacheData()
+            onMeals?(meals)
         }
         // The week object (N9): kept as it was when the server sends none (an older server).
         if let week = response.week {

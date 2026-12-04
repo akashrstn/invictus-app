@@ -45,6 +45,9 @@ final class FixtureServer: @unchecked Sendable {
     private let gymState = FixtureGym()
     /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
     private var routineSteps: [String: Bool] = [:]
+    /// Night 12: meal states and swaps by meal id ("<day>|<slot>"), on the invented meal plan.
+    private var mealStates: [String: String] = [:]
+    private var mealSwaps: [String: String] = [:]
     /// Night 9: the Sunday week (Sources/Fixture/FixtureWeek.swift).
     private var week = FixtureWeek()
     /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
@@ -343,6 +346,7 @@ final class FixtureServer: @unchecked Sendable {
             "night": nightLocked(),
             "gym": gymState.payload(today: today),
             "routines": routinesLocked(),
+            "meals": mealsLocked(),
             "week": week.payload(today: today),
             "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
             // Fixture-only feed: the real server does not send deadlines yet.
@@ -383,6 +387,58 @@ final class FixtureServer: @unchecked Sendable {
         let short: [[String: Any]] = [["name": "Morning", "reason": "6 of 14 days so far"]]
         let routines: [[String: Any]] = [evening, morning]
         return ["routines": routines, "can_add": false, "short": short, "runs": runs]
+    }
+
+    // MARK: - Meals (night 12, invented)
+
+    /// A meal's state on the fixture server (tests): planned, ate or skipped.
+    func mealState(_ id: String) -> String { locked { mealStates[id] ?? "planned" } }
+    /// The recipe a meal was swapped to on the fixture server (tests).
+    func mealSwap(_ id: String) -> String? { locked { mealSwaps[id] } }
+
+    /// The meals object: today's breakfast already eaten, a batch of lentil soup tonight whose
+    /// leftover is tomorrow's lunch, and the porridge the pantry can make.
+    private func mealsLocked() -> [String: Any] {
+        let tomorrow = DayKey.key(today, addingDays: 1)
+        let plan: [(String, String, String, String, String, Double)] = [
+            (today, "breakfast", "07:00", "Porridge", "cook", 12),
+            (today, "lunch", "15:15", "Rice and beans", "cook", 18),
+            (today, "dinner", "18:30", "Lentil soup", "cook", 20),
+            (tomorrow, "breakfast", "08:30", "Porridge", "cook", 12),
+            (tomorrow, "lunch", "12:30", "Lentil soup", "leftover", 20),
+            (tomorrow, "dinner", "18:30", "Rice and beans", "cook", 18),
+        ]
+        var byDay: [String: [[String: Any]]] = [:]
+        var ordered: [[String: Any]] = []
+        for (day, slot, at, recipe, source, protein) in plan {
+            let id = "\(day)|\(slot)"
+            var state = mealStates[id] ?? "planned"
+            if id == "\(today)|breakfast" && mealStates[id] == nil { state = "ate" }
+            let swapped = mealSwaps[id]
+            let row: [String: Any] = ["id": id, "day": day, "slot": slot, "at": at, "recipe": swapped ?? recipe,
+                                      "source": swapped == nil ? source : "swap", "protein_g": protein,
+                                      "kcal": 450, "cost_gbp": 1.2, "cost_partial": false, "state": state]
+            byDay[day, default: []].append(row)
+            ordered.append(row)
+        }
+        let nowClock = TimelineLayout.clock(clock())
+        let next = ordered.first { row in
+            guard (row["state"] as? String) == "planned" else { return false }
+            if (row["day"] as? String) != today { return true }
+            let at = row["at"] as? String ?? "00:00"
+            let parts = at.split(separator: ":").compactMap { Int($0) }
+            let late = (parts.first ?? 0) * 60 + (parts.last ?? 0) + 90
+            let nowParts = nowClock.split(separator: ":").compactMap { Int($0) }
+            return late >= (nowParts.first ?? 0) * 60 + (nowParts.last ?? 0)
+        }
+        let days: [[String: Any]] = [today, tomorrow].map { ["day": $0, "meals": byDay[$0] ?? []] }
+        let options: [String: Any] = ["breakfast": ["Porridge"], "lunch": [String](), "dinner": ["Lentil soup", "Rice and beans"]]
+        let pantry: [[String: Any]] = [["recipe": "Porridge", "servings": 4, "protein_g": 12]]
+        var out: [String: Any] = ["week": today, "days": days, "protein_target": 120, "budget_gbp": NSNull(),
+                                  "relaxed": ["Breakfast repeats a recipe within 3 days on 6 days: only 1 breakfast recipe to choose from."],
+                                  "stuck": [[String: Any]](), "options": options, "from_pantry": pantry]
+        out["next"] = next ?? NSNull()
+        return out
     }
 
     // MARK: - Actions
@@ -502,6 +558,21 @@ final class FixtureServer: @unchecked Sendable {
                 dropped = nil
             } else {
                 dropped = "bad step"
+            }
+        case "ate", "skip_meal":
+            if let meal = data["id"] as? String {
+                let undo = (data["done"] as? Bool) == false
+                mealStates[meal] = undo ? "planned" : (type == "ate" ? "ate" : "skipped")
+                dropped = nil
+            } else {
+                dropped = "bad id"
+            }
+        case "swap_meal":
+            if let meal = data["id"] as? String, let recipe = data["recipe"] as? String {
+                mealSwaps[meal] = recipe
+                dropped = nil
+            } else {
+                dropped = "missing recipe"
             }
         case "add_capture", "undo_capture", "review_capture", "approve_draft", "resolve_review":
             let outcome = captureActionLocked(type, data)

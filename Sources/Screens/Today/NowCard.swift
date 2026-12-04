@@ -142,10 +142,12 @@ struct NowCard: View {
                 .buttonStyle(OnFillButtonStyle(area: block.area, primary: !quiet))
                 .accessibilityIdentifier(block.state == Block.stateStarted ? "block.\(block.id).timer" : "block.\(block.id).start")
                 .accessibilityHint("Opens the focus timer for \(block.title)")
-            Button("Done", action: onDone)
+            // N12: a meal block's Done reads "Ate it".
+            let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
+            Button(doneTitle, action: onDone)
                 .buttonStyle(OnFillButtonStyle(area: block.area, primary: false))
                 .accessibilityIdentifier("block.\(block.id).done")
-                .accessibilityLabel("Done: \(block.title)")
+                .accessibilityLabel("\(doneTitle): \(block.title)")
         }
     }
 }
