@@ -44,23 +44,23 @@ final class GymUITests: XCTestCase {
         let first = app.buttons["gym.set.1"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         XCTAssertEqual(first.value as? String, "to do")
-        first.tap()
+        press(first, in: app)
 
         XCTAssertTrue(app.staticTexts["screen.gym.log"].waitForExistence(timeout: 5))
         let reps = app.staticTexts["gym.reps.value"]
         XCTAssertEqual(reps.label, "5")
         XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "60")
-        app.buttons["gym.reps.plus"].tap()
+        press(app.buttons["gym.reps.plus"], in: app)
         XCTAssertEqual(reps.label, "6")
-        app.buttons["gym.weight.plus"].tap()
+        press(app.buttons["gym.weight.plus"], in: app)
         XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "62.5")
-        app.buttons["gym.saveSet"].tap()
+        press(app.buttons["gym.saveSet"], in: app)
 
         // Saving moves on to set 2; back on the exercise, set 1 is ticked.
         let title = app.staticTexts["screen.gym.log"]
         let moved = expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)
         wait(for: [moved], timeout: 5)
-        app.buttons["gym.back"].tap()
+        press(app.buttons["gym.back"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
@@ -68,16 +68,16 @@ final class GymUITests: XCTestCase {
 
     func testUseTheSuggestedTarget() {
         let app = launch()
-        app.buttons["gym.split.Pull"].tap()
+        press(app.buttons["gym.split.Pull"], in: app)
         let row = app.buttons["gym.row.Cable row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        press(row, in: app)
 
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["gym.suggestion"].waitForExistence(timeout: 5))
         let use = app.buttons["gym.useTarget"]
         XCTAssertTrue(use.exists)
-        use.tap()
+        press(use, in: app)
         XCTAssertFalse(app.buttons["gym.useTarget"].waitForExistence(timeout: 2))
 
         press(app.buttons["gym.set.1"], in: app)
