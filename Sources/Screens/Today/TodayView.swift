@@ -26,6 +26,7 @@ struct TodayView: View {
     /// opening it again shows what he chose (a draft is never lost).
     @State private var showingReplan = false
     @State private var showingEarlier = false
+    @State private var justFinished: Set<String> = []
     @State private var replanChoices: [String: ReplanChoice] = [:]
     /// "Moved 2 blocks" for a few seconds after he confirms.
     @State private var replannedLine: String?
@@ -38,6 +39,10 @@ struct TodayView: View {
     }
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
+
+    private var finishedById: [String: Bool] {
+        Dictionary(blocks.map { ($0.id, $0.isFinished) }, uniquingKeysWith: { first, _ in first })
+    }
 
     var body: some View {
         Group {
@@ -66,6 +71,11 @@ struct TodayView: View {
             replanSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+        }
+        // A block he ticks off while Today is open stays in view (with its undo) rather than
+        // folding away under Earlier at once; it folds the next time Today opens.
+        .onChange(of: finishedById) { old, new in
+            for (id, finished) in new where finished && old[id] == false { justFinished.insert(id) }
         }
         .onChange(of: model.focus.replanRequested, initial: true) { _, requested in
             guard requested else { return }
@@ -112,7 +122,9 @@ struct TodayView: View {
                             today.first { $0.id == id }?.kind == "fixed" ? nil : id
                         }
                         // Finished blocks already over fold into one line; Open all shows them.
-                        let earlier = today.filter { $0.isFinished && ($0.end.map { $0 <= now } ?? false) }
+                        let earlier = today.filter {
+                            $0.isFinished && !justFinished.contains($0.id) && ($0.end.map { $0 <= now } ?? false)
+                        }
                         let folded = !earlier.isEmpty && !showingEarlier && openMode != .open
                         if !earlier.isEmpty {
                             EarlierRow(titles: earlier.map(\.title), open: !folded) {
