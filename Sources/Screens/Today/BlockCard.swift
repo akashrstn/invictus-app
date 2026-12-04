@@ -197,10 +197,12 @@ struct BlockCard: View {
                             .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary))
                             .accessibilityIdentifier("block.\(block.id).start")
                     }
-                    Button("Done") { actions.done(block.id) }
+                    // N12: a meal block's Done reads "Ate it" (it also marks the meal plan).
+                    let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
+                    Button(doneTitle) { actions.done(block.id) }
                         .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).done")
-                        .accessibilityLabel("Done: \(block.title)")
+                        .accessibilityLabel("\(doneTitle): \(block.title)")
                 }
                 row {
                     Button("Not needed") { actions.notNeeded(block.id) }
