@@ -12,6 +12,8 @@ struct SettingsView: View {
     var onDone: (() -> Void)? = nil
     /// The Stage 2 previews row; shown only behind the debug flag.
     var onPreviews: (() -> Void)? = nil
+    /// N16: opens the Stuck list.
+    var onStuck: (() -> Void)? = nil
     /// N7: what captures do by themselves, and the audit log.
     var onAutonomy: (() -> Void)? = nil
     var onActivity: (() -> Void)? = nil
@@ -52,6 +54,26 @@ struct SettingsView: View {
                     row("App version", version, id: "settings.version")
                 }
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+
+                if let onStuck {
+                    Button(action: onStuck) {
+                        HStack {
+                            Text("Stuck list")
+                                .foregroundStyle(palette.ink)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(palette.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .scaledFont(Tokens.Text.md)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .frame(minHeight: Tokens.Size.control)
+                        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.stuck")
+                }
 
                 if onAutonomy != nil || onActivity != nil {
                     VStack(spacing: 0) {
@@ -218,6 +240,7 @@ struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var showingPreviews = false
+    @State private var showingStuck = false
     @State private var showingAutonomy = false
     @State private var showingActivity = false
 
@@ -238,10 +261,16 @@ struct SettingsScreen: View {
                      },
                      onDone: { dismiss() },
                      onPreviews: previewsAction,
+                     onStuck: { showingStuck = true },
                      onAutonomy: { showingAutonomy = true },
                      onActivity: { showingActivity = true })
             .sheet(isPresented: $showingPreviews) {
                 Stage2PreviewsView()
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showingStuck) {
+                StuckListView(onDone: { showingStuck = false })
+                    .environment(model)
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showingAutonomy) {

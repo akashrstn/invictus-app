@@ -90,7 +90,8 @@ final class APIClient {
 
     // MARK: - Plumbing
 
-    private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
+    // Internal (not private) so the N16 search and Stuck list calls in Sources/Search can use them.
+    func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
                              body: [String: Any]? = nil, authorised: Bool = true) throws -> URLRequest {
         let endpoint = baseURL.appendingPathComponent("app/v1/" + path)
         guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
@@ -113,7 +114,7 @@ final class APIClient {
         return request
     }
 
-    private func perform(_ request: URLRequest) async throws -> Data {
+    func perform(_ request: URLRequest) async throws -> Data {
         let answer: (Data, URLResponse)
         do {
             answer = try await session.data(for: request)
@@ -132,7 +133,7 @@ final class APIClient {
         }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         do {

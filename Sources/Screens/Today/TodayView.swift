@@ -105,7 +105,8 @@ struct TodayView: View {
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
-                    SearchStub()
+                    // N16: the search pull-down (Sources/Screens/Search/SearchPanel.swift).
+                    SearchPanel(onClose: { showingSearch = false })
                 }
                 header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
                 status
@@ -167,9 +168,9 @@ struct TodayView: View {
             .padding(.bottom, 160)
         }
         .refreshable {
+            // Pulling down syncs and opens search, which stays open until its close button.
             showingSearch = true
             await model.refresh()
-            showingSearch = false
         }
     }
 
@@ -494,27 +495,5 @@ struct GearButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(warning ? "Settings, the app needs refreshing soon" : "Settings")
         .accessibilityIdentifier("gear")
-    }
-}
-
-/// Search pulls down from the top. A disabled field until search arrives.
-struct SearchStub: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s2) {
-            Image(systemName: "magnifyingglass")
-            Text("Search comes in a later update")
-            Spacer()
-        }
-        .scaledFont(Tokens.Text.md)
-        .foregroundStyle(palette.muted)
-        .padding(.horizontal, Tokens.Space.s4)
-        .frame(minHeight: Tokens.Size.target)
-        .background(Capsule().fill(palette.paper3))
-        .opacity(Tokens.Alpha.disabled)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("search.stub")
     }
 }

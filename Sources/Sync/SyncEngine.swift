@@ -31,7 +31,8 @@ final class SyncEngine {
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
     private let container: ModelContainer
-    /// The API, also used directly for reads that are not synced (N7: the audit log).
+    /// The API, also used directly for reads that are not synced (N7: the audit log; N16: search
+    /// and the Stuck list, online only).
     let api: APIClient
     private let now: () -> Date
     @ObservationIgnored private var monitor: NWPathMonitor?
