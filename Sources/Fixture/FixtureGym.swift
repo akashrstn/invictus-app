@@ -9,6 +9,8 @@ final class FixtureGym {
     private(set) var sets: [[String: Any]] = []
     private(set) var choices: [String: String] = [:]
     private(set) var targets: [String: Double] = [:]
+    /// Target reps accepted with a target (the server holds the accepted target as the suggestion).
+    private var targetReps: [String: Int] = [:]
     /// Gym actions applied (not counting duplicates, which the server answers before this).
     private(set) var appliedCount = 0
 
@@ -95,6 +97,11 @@ final class FixtureGym {
             if ex.name == "Cable row" && targets[ex.name] == nil {
                 row["suggestion"] = ["weight": 52.5, "reps": 8, "change": "up",
                                      "reason": "10 reps on every set at 50 kg, twice in a row."]
+            } else if targets.keys.contains(ex.name) {
+                var suggestion: [String: Any] = ["change": "hold", "reason": "The target you set after the last session."]
+                if let weight { suggestion["weight"] = weight }
+                if let reps = targetReps[ex.name] { suggestion["reps"] = reps }
+                row["suggestion"] = suggestion
             } else {
                 var suggestion: [String: Any] = ["change": "none", "reason": "No sessions yet, so start at the note's weight."]
                 if let weight { suggestion["weight"] = weight }
@@ -151,6 +158,7 @@ final class FixtureGym {
         case "set_next_target":
             guard let exercise = data["exercise"] as? String else { return .some("missing exercise") }
             targets[exercise] = data["weight"] as? Double
+            targetReps[exercise] = data["reps"] as? Int
         default:
             return nil
         }
