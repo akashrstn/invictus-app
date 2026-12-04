@@ -190,10 +190,12 @@ struct SyncResponse: Decodable {
     let lock: LockRow?
     /// Routine notes, counts and today's step ticks (N11). Missing: nil, the cached copy stays.
     let routines: RoutinesPayload?
+    /// The Sunday week screen's data (N9). Missing: nil, the cached copy stays.
+    let week: WeekPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, routines
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, routines, week
     }
 
     init(from decoder: Decoder) throws {
@@ -208,6 +210,7 @@ struct SyncResponse: Decodable {
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
         lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
         routines = try? c.decodeIfPresent(RoutinesPayload.self, forKey: .routines)
+        week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
     }
 }
 
