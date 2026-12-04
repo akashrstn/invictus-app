@@ -31,7 +31,8 @@ final class SyncEngine {
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
     private let container: ModelContainer
-    private let api: APIClient
+    /// Read by the N16 search and Stuck list screens, which ask the server directly (online only).
+    let api: APIClient
     private let now: () -> Date
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var pathWasSatisfied = true

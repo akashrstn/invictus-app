@@ -1,7 +1,8 @@
 import Foundation
 
 /// An in-process stand-in for the server, holding invented data only. It answers the same
-/// paths with the same JSON shapes: pair, pair/request, sync and actions under /app/v1.
+/// paths with the same JSON shapes: pair, pair/request, sync and actions under /app/v1 (and, from
+/// N16, search and stuck, answered by FixtureSearch).
 /// The app uses it when launched with `-fixtureServer`; unit tests use it directly.
 ///
 /// Requests reach it through `FixtureURLProtocol`, registered on the session that
@@ -51,6 +52,8 @@ final class FixtureServer: @unchecked Sendable {
     private var reviewRows: [[String: Any]] = FixtureServer.seedReview
     private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
     private var uploadCount = 0
+    /// N16: search and the Stuck list (Sources/Fixture/FixtureSearch.swift).
+    private let searchFixture = FixtureSearch()
     /// How long after send_inbox the flipped plan state shows: long enough that only a later
     /// sync (coming back to the front) sees it, not the one that sent the action.
     static let planDelay: TimeInterval = 8
@@ -251,6 +254,14 @@ final class FixtureServer: @unchecked Sendable {
             guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }
             uploadCount += 1
             return answer(201, ["name": UUID().uuidString.lowercased() + ".jpg", "size": body.count])
+        case ("GET", "/app/v1/search"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let (status, object) = searchFixture.search(query.first { $0.name == "q" }?.value ?? "")
+            return answer(status, object)
+        case ("GET", "/app/v1/stuck"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, searchFixture.stuck())
         case ("POST", "/app/v1/actions"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             actionRequests += 1
@@ -481,6 +492,8 @@ final class FixtureServer: @unchecked Sendable {
             } else {
                 dropped = "bad step"
             }
+        case "clear_stuck":
+            dropped = searchFixture.clear(data)
         case "add_capture", "undo_capture", "review_capture", "approve_draft", "resolve_review":
             let outcome = captureActionLocked(type, data)
             seenActionIds.insert(id)
