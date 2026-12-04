@@ -95,8 +95,21 @@ final class SnapshotTests: XCTestCase {
 
     func testMoney() async throws {
         let model = try await filledModel()
+        let payload = try moneyPayload()
+        model.money.set(.init(payload: payload, fetchedAt: Date()))
         let view = TabShell(selection: .money).environment(model).modelContainer(model.container)
         assertRendered(Snapshot.write(view, name: "money"))
+        model.money.set(nil)
+    }
+
+    func testMoneyAccounts() throws {
+        let view = MoneyAccountsPage(payload: try moneyPayload(), back: {})
+        assertRendered(Snapshot.write(view, name: "money-accounts"))
+    }
+
+    private func moneyPayload() throws -> MoneyPayload {
+        let json = FixtureMoney.payload(today: MoneyFormat.today(Date()))
+        return try MoneyPayload.decode(JSONSerialization.data(withJSONObject: json))
     }
 
     func testPairing() async throws {
