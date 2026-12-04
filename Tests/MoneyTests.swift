@@ -28,7 +28,7 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(p.expectedPay.first?.expectedBy, "2026-12-10")
     }
 
-    func testAnOlderServerWithoutTheN14ListsStillDecodes() throws {
+    func testOlderServerShapeDecodes() throws {
         let json = """
         {"month":"2026-12","spent_pence":1500,"in_pence":0,"by_category":[],"unknown_share":0,
          "lisa":null,"bills":[],"late_pay":[{"shift_day":"2026-11-01","expected_by":"2026-11-15","days_late":19}]}
