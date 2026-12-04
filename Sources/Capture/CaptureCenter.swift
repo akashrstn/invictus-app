@@ -129,7 +129,9 @@ final class CaptureCenter {
 
     /// The queue's answer for an applied action: an add_capture sorted on its own gets the toast.
     func actionApplied(type: String, result: ActionResult) {
-        guard type == "add_capture", result.undoable == true, let captureId = result.captureId else { return }
+        // N7: a capture filed at the "do quietly" level shows no toast (Settings > Activity has it).
+        guard type == "add_capture", result.undoable == true, result.quiet != true,
+              let captureId = result.captureId else { return }
         show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: result.line ?? "Sorted"))
     }
 

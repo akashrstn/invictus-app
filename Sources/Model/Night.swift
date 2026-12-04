@@ -321,9 +321,15 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
     let suggestion: String?
     /// A draft's first step.
     let first: String?
+    /// N7: a summarised link, screenshot or video: the summary the summariser wrote (Markdown),
+    /// its one-line title, and "title only" when it could not read the source.
+    var summary: String? = nil
+    var summaryTitle: String? = nil
+    var summaryRead: String? = nil
 
     init(id: String, kind: String, title: String, line: String, choices: [String], captureId: String? = nil,
-         suggestion: String? = nil, first: String? = nil) {
+         suggestion: String? = nil, first: String? = nil, summary: String? = nil, summaryTitle: String? = nil,
+         summaryRead: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -332,9 +338,14 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
         self.captureId = captureId
         self.suggestion = suggestion
         self.first = first
+        self.summary = summary
+        self.summaryTitle = summaryTitle
+        self.summaryRead = summaryRead
     }
 
-    enum CodingKeys: String, CodingKey { case id, kind, title, line, choices, captureId, suggestion, first }
+    enum CodingKeys: String, CodingKey {
+        case id, kind, title, line, choices, captureId, suggestion, first, summary, summaryTitle, summaryRead
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -346,6 +357,9 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
         captureId = try? c.decodeIfPresent(String.self, forKey: .captureId)
         suggestion = try? c.decodeIfPresent(String.self, forKey: .suggestion)
         first = try? c.decodeIfPresent(String.self, forKey: .first)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+        summaryTitle = try? c.decodeIfPresent(String.self, forKey: .summaryTitle)
+        summaryRead = try? c.decodeIfPresent(String.self, forKey: .summaryRead)
     }
 }
 
