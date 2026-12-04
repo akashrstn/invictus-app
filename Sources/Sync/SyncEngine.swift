@@ -102,6 +102,23 @@ final class SyncEngine {
         }
     }
 
+    /// POST /uploads for a capture's image (N6). Throws APIError.offline with no network.
+    func upload(_ image: Data, contentType: String) async throws -> String {
+        do {
+            let name = try await api.upload(image, contentType: contentType)
+            isOffline = false
+            return name
+        } catch {
+            if (error as? APIError) == .offline { isOffline = true }
+            throw error
+        }
+    }
+
+    /// Queues an action without starting a sync (the caller syncs once after a batch).
+    func enqueueOnly(_ draft: ActionDraft) -> Bool {
+        (try? queue.enqueue(draft)) != nil
+    }
+
     /// Queues an action (the cache shows it at once) and tries to send it.
     func perform(_ draft: ActionDraft) {
         do {
