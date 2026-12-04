@@ -207,6 +207,16 @@ struct WeekChunkRow: View {
     let onToggle: () -> Void
     let onDay: (String?) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSnapshot) private var isSnapshot
+
+    private func dayLabel(_ palette: Tokens.Palette) -> some View {
+        Text(chunk.day.map(WeekWords.weekday) ?? "Any day")
+            .scaledFont(Tokens.Text.sm, weight: .semibold)
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, Tokens.Space.s3)
+            .frame(minHeight: Tokens.Size.target)
+            .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
+    }
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
@@ -239,19 +249,16 @@ struct WeekChunkRow: View {
             .accessibilityLabel("\(chunk.board) \(chunk.title)")
             .accessibilityValue(chunk.picked ? "Picked for next week" : "Not picked")
             .accessibilityIdentifier("week.chunk.\(chunk.id)")
-            if chunk.picked {
+            if chunk.picked && isSnapshot {
+                dayLabel(palette)
+            } else if chunk.picked {
                 Menu {
                     Button("Any day") { onDay(nil) }
                     ForEach(days, id: \.self) { day in
                         Button(WeekWords.day(day)) { onDay(day) }
                     }
                 } label: {
-                    Text(chunk.day.map(WeekWords.weekday) ?? "Any day")
-                        .scaledFont(Tokens.Text.sm, weight: .semibold)
-                        .foregroundStyle(palette.ink)
-                        .padding(.horizontal, Tokens.Space.s3)
-                        .frame(minHeight: Tokens.Size.target)
-                        .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
+                    dayLabel(palette)
                 }
                 .accessibilityLabel("Day for \(chunk.title)")
                 .accessibilityIdentifier("week.chunk.day.\(chunk.id)")
@@ -266,6 +273,7 @@ struct WeekCarriedSheet: View {
     let store: WeekStore
     let onClose: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSnapshot) private var isSnapshot
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
@@ -288,7 +296,7 @@ struct WeekCarriedSheet: View {
             Text("Do it Monday, put it on another day, or drop it.")
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
-            ScrollView {
+            ScreenScroll {
                 VStack(spacing: Tokens.Space.s3) {
                     ForEach(tasks) { task in
                         row(task, days: days, palette: palette)
@@ -320,16 +328,21 @@ struct WeekCarriedSheet: View {
                 choice("Monday", selected: task.decision == "do", id: "weekCarried.do.\(task.id)", palette: palette) {
                     store.decide(task, decision: "do")
                 }
-                Menu {
-                    ForEach(days, id: \.self) { day in
-                        Button(WeekWords.day(day)) { store.decide(task, decision: "schedule", day: day) }
+                let laterLabel = choiceLabel(task.decision == "schedule" ? (task.day.map(WeekWords.weekday) ?? "Later") : "Later",
+                                             selected: task.decision == "schedule", palette: palette)
+                if isSnapshot {
+                    laterLabel
+                } else {
+                    Menu {
+                        ForEach(days, id: \.self) { day in
+                            Button(WeekWords.day(day)) { store.decide(task, decision: "schedule", day: day) }
+                        }
+                    } label: {
+                        laterLabel
                     }
-                } label: {
-                    choiceLabel(task.decision == "schedule" ? (task.day.map(WeekWords.weekday) ?? "Later") : "Later",
-                                selected: task.decision == "schedule", palette: palette)
+                    .disabled(task.decision == "drop")
+                    .accessibilityIdentifier("weekCarried.schedule.\(task.id)")
                 }
-                .disabled(task.decision == "drop")
-                .accessibilityIdentifier("weekCarried.schedule.\(task.id)")
                 choice("Drop", selected: task.decision == "drop", id: "weekCarried.drop.\(task.id)", palette: palette) {
                     store.decide(task, decision: "drop")
                 }
