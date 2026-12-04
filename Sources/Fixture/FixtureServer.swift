@@ -37,6 +37,8 @@ final class FixtureServer: @unchecked Sendable {
     private var requests = 0
     private var actionRequests = 0
     private var syncRequests = 0
+    /// Night 14: GET /app/v1/money calls.
+    private var moneyRequests = 0
     private var applied = 0
     private var today = ""
     /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
@@ -167,6 +169,8 @@ final class FixtureServer: @unchecked Sendable {
     var actionRequestCount: Int { locked { actionRequests } }
     /// Requests to /sync that were answered.
     var syncRequestCount: Int { locked { syncRequests } }
+    /// GET /app/v1/money calls (tests).
+    var moneyRequestCount: Int { locked { moneyRequests } }
     /// Actions that got the result `applied`.
     var appliedCount: Int { locked { applied } }
     var marker: Int { locked { seq } }
@@ -246,6 +250,10 @@ final class FixtureServer: @unchecked Sendable {
                 offline = true
             }
             return reply
+        case ("GET", "/app/v1/money"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            moneyRequests += 1
+            return answer(200, FixtureMoney.payload(today: FixtureMoney.londonToday(Date())))
         case ("POST", "/app/v1/uploads"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }
