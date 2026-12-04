@@ -18,6 +18,8 @@ struct TodayView: View {
     @State private var showingSearch = false
     @State private var showingSmallTasks = false
     @State private var showingNight = false
+    /// The routine block opened to its steps (N11).
+    @State private var routineBlockId: String?
     /// Blocks tapped open or shut, against what is open by default.
     @State private var toggled: Set<String> = []
     /// Collapse all / Open all: what a block is by default before any single tap.
@@ -64,6 +66,11 @@ struct TodayView: View {
             SmallTasksView()
                 .environment(model)
                 .modelContainer(model.container)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: Binding(get: { routineBlockId != nil }, set: { if !$0 { routineBlockId = nil } })) {
+            routineSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -274,6 +281,18 @@ struct TodayView: View {
         )
     }
 
+    /// The routine sheet for the opened routine block; Done and Not done go through the block's
+    /// own tick, so the timeline and the routine agree.
+    @ViewBuilder
+    private var routineSheet: some View {
+        if let id = routineBlockId, let block = blocks.first(where: { $0.id == id }) {
+            let actions = model.engine.map { BlockActions(engine: $0) }
+            RoutineSheet(block: block, routines: model.routines,
+                         onDone: { actions?.done($0) }, onUndo: { actions?.notDone($0) },
+                         onClose: { routineBlockId = nil })
+        }
+    }
+
     /// The block buttons, through BlockActions on the engine's queue.
     private func blockActions(dayKey: String) -> BlockCardActions {
         guard let engine = model.engine else { return BlockCardActions() }
@@ -285,7 +304,8 @@ struct TodayView: View {
             undo: { id in actions.notDone(id) },
             notNeeded: { id in actions.notNeeded(id) },
             replan: { openReplan() },
-            openTimer: { id in model.startTimer(blockId: id) }
+            openTimer: { id in model.startTimer(blockId: id) },
+            openRoutine: { id in routineBlockId = id }
         )
     }
 

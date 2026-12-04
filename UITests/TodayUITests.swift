@@ -9,7 +9,7 @@ final class TodayUITests: XCTestCase {
 
     /// The block rows only (`block.<id>`), not their buttons (`block.<id>.start` and so on).
     static func blockRows(in app: XCUIApplication) -> XCUIElementQuery {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND NOT (identifier CONTAINS '.start' OR identifier CONTAINS '.done' OR identifier CONTAINS '.replan' OR identifier CONTAINS '.timer' OR identifier CONTAINS '.notneeded' OR identifier CONTAINS '.undo')"))
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND NOT (identifier CONTAINS '.start' OR identifier CONTAINS '.done' OR identifier CONTAINS '.replan' OR identifier CONTAINS '.timer' OR identifier CONTAINS '.notneeded' OR identifier CONTAINS '.undo' OR identifier CONTAINS '.steps')"))
     }
 
     /// Opens the folded finished blocks, if the clock has put any under "Earlier".
