@@ -1,0 +1,138 @@
+import XCTest
+@testable import Invictus
+
+/// N14: the Money tab's payload, timeline, formatting and cache. Every figure is invented.
+@MainActor
+final class MoneyTests: XCTestCase {
+    private func fixturePayload(today: String = "2026-12-04") throws -> MoneyPayload {
+        let data = try JSONSerialization.data(withJSONObject: FixtureMoney.payload(today: today))
+        return try MoneyPayload.decode(data)
+    }
+
+    private func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    // MARK: - Payload
+
+    func testDecodesTheServerShape() throws {
+        let p = try fixturePayload()
+        XCTAssertEqual(p.month, "2026-12")
+        XCTAssertEqual(p.spentPence, 31050)
+        XCTAssertEqual(p.inPence, 48000)
+        XCTAssertEqual(p.byCategory.first, MoneyPayload.Category(category: "groceries", spentPence: 12000))
+        XCTAssertEqual(p.byAccount.map(\.name), ["Invented current", "Invented card", "Apple Pay"])
+        XCTAssertEqual(p.lisa, MoneyPayload.Lisa(month: "2026-12", amountPence: 250000))
+        XCTAssertEqual(p.bills.count, 3)
+        XCTAssertEqual(p.bills[0].showOn, "2026-12-04")
+        XCTAssertNil(p.bills[1].hisDate)
+        XCTAssertEqual(p.latePay.first?.daysLate, 5)
+        XCTAssertEqual(p.expectedPay.first?.expectedBy, "2026-12-10")
+    }
+
+    func testAnOlderServerWithoutTheN14ListsStillDecodes() throws {
+        let json = """
+        {"month":"2026-12","spent_pence":1500,"in_pence":0,"by_category":[],"unknown_share":0,
+         "lisa":null,"bills":[],"late_pay":[{"shift_day":"2026-11-01","expected_by":"2026-11-15","days_late":19}]}
+        """
+        let p = try MoneyPayload.decode(Data(json.utf8))
+        XCTAssertEqual(p.byAccount, [])
+        XCTAssertEqual(p.expectedPay, [])
+        XCTAssertNil(p.latePay[0].amountPence)
+    }
+
+    // MARK: - Timeline
+
+    func testLatePayLeadsThenEverythingByDate() throws {
+        let items = MoneyTimeline.items(try fixturePayload(), today: "2026-12-04")
+        XCTAssertEqual(items.map(\.title), ["Shift pay", "Phone bill", "Gym membership", "Expected pay", "Rent"])
+        XCTAssertEqual(items.map(\.chip), ["Late 5 days", "Fri 4 Dec", "Mon 7 Dec", "Thu 10 Dec", "Tue 15 Dec"])
+        XCTAssertEqual(items.map(\.warns), [true, true, true, false, false])
+        XCTAssertEqual(items.map(\.amountPence), [12000, -2000, -2500, 18000, -60000])
+    }
+
+    func testCrimsonForPastAndUpToThreeDaysAhead() {
+        XCTAssertTrue(MoneyTimeline.warns("2026-12-01", today: "2026-12-04"))
+        XCTAssertTrue(MoneyTimeline.warns("2026-12-07", today: "2026-12-04"))
+        XCTAssertFalse(MoneyTimeline.warns("2026-12-08", today: "2026-12-04"))
+    }
+
+    func testPayWithNoRateShowsNoSum() {
+        let p = MoneyPayload(month: "2026-12", spentPence: 0, inPence: 0,
+                             expectedPay: [.init(shiftDay: "2026-12-01", expectedBy: "2026-12-15", amountPence: 0)])
+        XCTAssertNil(MoneyTimeline.items(p, today: "2026-12-04").first?.amountPence)
+    }
+
+    // MARK: - Formatting
+
+    func testPounds() {
+        XCTAssertEqual(MoneyFormat.pounds(0), "£0")
+        XCTAssertEqual(MoneyFormat.pounds(5), "£0.05")
+        XCTAssertEqual(MoneyFormat.pounds(52000), "£520")
+        XCTAssertEqual(MoneyFormat.pounds(123456), "£1,234.56")
+        XCTAssertEqual(MoneyFormat.pounds(123456789), "£1,234,567.89")
+        XCTAssertEqual(MoneyFormat.pounds(-2000, signed: true), "−£20")
+        XCTAssertEqual(MoneyFormat.pounds(12000, signed: true), "+£120")
+    }
+
+    func testDatesAndUpdatedLine() {
+        XCTAssertEqual(MoneyFormat.day("2026-12-04"), "Fri 4 Dec")
+        XCTAssertEqual(MoneyFormat.month("2026-12"), "December")
+        XCTAssertEqual(MoneyFormat.firstOfMonth("2026-12"), "1 December")
+        XCTAssertEqual(MoneyFormat.category("eating out"), "Eating out")
+        let now = date("2026-12-04T12:00:00Z")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-12-04T08:10:00Z"), now: now), "Updated today at 08:10")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-12-03T21:40:00Z"), now: now), "Updated yesterday at 21:40")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-11-30T09:00:00Z"), now: now), "Updated Mon 30 Nov at 09:00")
+        // London summer time: 07:10 UTC is 08:10 BST
+        XCTAssertEqual(MoneyFormat.updated(date("2026-07-01T07:10:00Z"), now: date("2026-07-01T12:00:00Z")), "Updated today at 08:10")
+        XCTAssertEqual(MoneyFormat.today(date("2026-07-01T23:30:00Z")), "2026-07-02")
+    }
+
+    // MARK: - Store
+
+    func testStoreKeepsTheLastFiguresOnDiskAndAcrossLaunches() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("money-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var clock = date("2026-12-04T08:10:00Z")
+        let store = MoneyStore(cacheURL: url, now: { clock })
+        let payload = try fixturePayload()
+        var calls = 0
+        store.fetch = { calls += 1; return payload }
+        await store.refresh()
+        XCTAssertEqual(store.payload, payload)
+        XCTAssertEqual(store.fetchedAt, clock)
+        // within a minute: not asked again
+        clock = clock.addingTimeInterval(30)
+        await store.refresh()
+        XCTAssertEqual(calls, 1)
+        // a failure keeps the figures and their time
+        clock = clock.addingTimeInterval(120)
+        store.fetch = { throw APIError.offline }
+        await store.refresh()
+        XCTAssertTrue(store.lastFailed)
+        XCTAssertEqual(store.payload, payload)
+        XCTAssertEqual(store.fetchedAt, date("2026-12-04T08:10:00Z"))
+        // a new launch reads them back
+        let again = MoneyStore(cacheURL: url, now: { clock })
+        XCTAssertEqual(again.payload, payload)
+        XCTAssertEqual(again.fetchedAt, date("2026-12-04T08:10:00Z"))
+        // forgetting the phone removes them
+        again.set(nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testMoneyCallThroughTheFixtureServer() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let payload = try await api.money()
+        XCTAssertEqual(payload.spentPence, 31050)
+        XCTAssertEqual(server.moneyRequestCount, 1)
+        let stranger = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { "wrong" })
+        do {
+            _ = try await stranger.money()
+            XCTFail("a wrong token must be refused")
+        } catch {
+            XCTAssertEqual(error as? APIError, .unauthorised)
+        }
+    }
+}

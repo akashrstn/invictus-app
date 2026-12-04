@@ -22,6 +22,9 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
+    let money: MoneyStore
+
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
     var lockHoldsScreen = false
@@ -41,6 +44,8 @@ final class AppModel {
         // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
         self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
                                           systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
+
+        self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -108,6 +113,7 @@ final class AppModel {
     func unpair() {
         stopEngine()
         tokens.clear()
+        money.set(nil)
         let context = container.mainContext
         if let state = try? SyncState.current(in: context) {
             state.deviceId = nil
@@ -189,6 +195,7 @@ final class AppModel {
         made.onSynced = { [weak self] in self?.syncFinished() }
         engine = made
         focus.actions = BlockActions(engine: made)
+        money.fetch = { try await api.money() }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -199,5 +206,6 @@ final class AppModel {
         engine?.stopNetworkMonitor()
         engine = nil
         focus.actions = nil
+        money.fetch = nil
     }
 }

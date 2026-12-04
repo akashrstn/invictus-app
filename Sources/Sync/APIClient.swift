@@ -56,6 +56,17 @@ final class APIClient {
         return try decode(ActionsResponse.self, from: data).results
     }
 
+    /// GET /app/v1/money: this month's totals and categories, bills ahead and shift pay (N14).
+    func money() async throws -> MoneyPayload {
+        let request = try makeRequest("GET", path: "money")
+        let data = try await perform(request)
+        do {
+            return try MoneyPayload.decode(data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
     // MARK: - Plumbing
 
     private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
