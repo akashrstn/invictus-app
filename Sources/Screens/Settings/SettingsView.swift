@@ -75,6 +75,18 @@ struct SettingsView: View {
                 Button("Unpair") { confirmingUnpair = true }
                     .buttonStyle(PillButtonStyle(primary: false))
                     .accessibilityIdentifier("settings.unpair")
+
+                // Night 10: the gym's progression rule follows UpLift's idea (MIT); the notice is
+                // also in ThirdParty/UpLift-LICENSE.txt.
+                VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                    Text("Acknowledgements")
+                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                    Text("The gym's progression rule is adapted from UpLift (strength-training) by Daniel Kuhlwein, MIT licence, Copyright (c) 2025 Daniel Kuhlwein.")
+                        .font(.system(size: Tokens.Text.sm))
+                        .foregroundStyle(palette.muted)
+                        .accessibilityIdentifier("settings.acknowledgements")
+                }
             }
             .padding(Tokens.Space.s4)
         }
