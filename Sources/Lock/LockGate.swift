@@ -91,7 +91,8 @@ struct LockGate<Content: View>: View {
         let target = DayKey.key(today, addingDays: 1)
         let snapshot = caches.first?.snapshot
         var local = LockLocal()
-        local.timerRunning = model.focus.timer != nil
+        // A gym session being logged counts like a running timer (D57).
+        local.timerRunning = model.focus.timer != nil || model.gym.isRunning
         for action in queued where action.type == "skip_plan" {
             if let day = action.dataObject["day"] as? String { local.queuedSkipDays.insert(day) }
         }

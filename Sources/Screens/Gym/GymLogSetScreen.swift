@@ -1,0 +1,189 @@
+import SwiftUI
+
+/// Pick 14B: two thumb columns, reps on the left and weight on the right, each with a tall plus
+/// above the number and a tall minus below, last session's best under each number. Save set is
+/// the main button in the day's accent. Works offline: the set is saved on the phone and queued.
+struct GymLogSetScreen: View {
+    @Environment(AppModel.self) private var model
+    let split: GymSplit
+    let slot: GymSlot
+    let setNo: Int
+    @Binding var route: GymRoute
+    @State private var reps: Int = 0
+    @State private var weight: Double? = nil
+    @State private var ready = false
+
+    var body: some View {
+        let gym = model.gym
+        let palette = Tokens.Palette.dark
+        let accent = GymAccent.color(for: split.name)
+        let name = gym.chosen(slot)
+        let ex = gym.exercise(name)
+        let logged = gym.loggedSets(name, split: split.name)
+        let planned = max(slot.plannedSets, setNo)
+        let position = (split.slots.firstIndex(of: slot) ?? 0) + 1
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+            HStack {
+                GymBackButton(title: name) { route = .exercise(slot: slot.key) }
+                Spacer()
+                Text("\(position) of \(split.slots.count)")
+                    .font(.system(size: Tokens.Text.sm))
+                    .foregroundStyle(palette.muted)
+            }
+            HStack(spacing: Tokens.Space.s3) {
+                Text("Set \(setNo) of \(planned)")
+                    .font(.display(Tokens.Text.xxl))
+                    .foregroundStyle(palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("screen.gym.log")
+                Spacer()
+                HStack(spacing: Tokens.Space.s1) {
+                    ForEach(1...planned, id: \.self) { n in
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(logged.contains { $0.setNo == n } ? accent : palette.neutral)
+                            .frame(width: 22, height: 8)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            let others = logged.filter { $0.setNo != setNo }
+            if !others.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(others) { set in
+                        HStack {
+                            Text("Set \(set.setNo)").foregroundStyle(palette.muted).frame(width: 52, alignment: .leading)
+                            Text(GymLogSetScreen.line(set, unit: ex.unit))
+                                .font(.display(Tokens.Text.md, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.ink)
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(accent).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: Tokens.Size.target)
+                    }
+                }
+                .padding(.horizontal, Tokens.Space.s4)
+                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            }
+            Spacer(minLength: Tokens.Space.s3)
+            HStack(alignment: .top, spacing: Tokens.Space.s3) {
+                GymStepperColumn(
+                    title: "Reps", value: "\(reps)", unit: nil,
+                    last: ex.best.map { "Last best \($0.reps)" },
+                    id: "reps",
+                    plus: { reps = min(reps + 1, 200) },
+                    minus: { reps = max(reps - 1, 0) })
+                GymStepperColumn(
+                    title: "Weight", value: weight.map { GymFormat.number($0) } ?? "None", unit: weight == nil ? nil : ex.unit,
+                    last: ex.best.flatMap { $0.weight }.map { "Last best \(GymFormat.number($0)) \(ex.unit)" },
+                    id: "weight",
+                    plus: { weight = ((weight ?? 0) + ex.step).rounded(toPlaces: 2) },
+                    minus: {
+                        guard let current = weight else { return }
+                        let next = (current - ex.step).rounded(toPlaces: 2)
+                        weight = next > 0 ? next : nil
+                    })
+            }
+            HStack(spacing: Tokens.Space.s3) {
+                if logged.contains(where: { $0.setNo == setNo }) {
+                    Button("Clear") {
+                        gym.clear(exercise: name, setNo: setNo, split: split.name)
+                        route = .exercise(slot: slot.key)
+                    }
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .frame(width: 110)
+                    .accessibilityIdentifier("gym.clearSet")
+                }
+                Button("Save set") {
+                    let target = gym.target(for: slot, exercise: name)
+                    gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
+                    route = setNo < planned ? .log(slot: slot.key, setNo: setNo + 1) : .exercise(slot: slot.key)
+                }
+                .buttonStyle(GymAccentButtonStyle(accent: accent))
+                .accessibilityIdentifier("gym.saveSet")
+            }
+            // Leaves room for the floating + at the bottom right.
+            .padding(.trailing, 72)
+            .padding(.bottom, Tokens.Space.s4)
+        }
+        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.top, Tokens.Space.s4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { fill(gym: gym, name: name) }
+        .onChange(of: setNo) { _, _ in fill(gym: gym, name: name) }
+    }
+
+    /// Starts from the set already logged, else the target (the accepted weight and target reps).
+    private func fill(gym: GymStore, name: String) {
+        if let done = gym.loggedSets(name, split: split.name).first(where: { $0.setNo == setNo }) {
+            reps = done.reps
+            weight = done.weight
+        } else {
+            let target = gym.target(for: slot, exercise: name)
+            reps = target.reps
+            weight = target.weight
+        }
+        ready = true
+    }
+
+    static func line(_ set: LocalGymSet, unit: String) -> String {
+        guard let weight = GymFormat.weight(set.weight, unit: unit) else { return "\(set.reps) reps" }
+        return "\(set.reps) reps at \(weight)"
+    }
+}
+
+/// One thumb column: a tall plus, the number (unit beside it), last best, a tall minus.
+struct GymStepperColumn: View {
+    let title: String
+    let value: String
+    let unit: String?
+    let last: String?
+    let id: String
+    let plus: () -> Void
+    let minus: () -> Void
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        VStack(spacing: Tokens.Space.s2) {
+            Text(title).font(.system(size: Tokens.Text.md, weight: .semibold)).foregroundStyle(palette.ink)
+            stepButton("plus", action: plus).accessibilityIdentifier("gym.\(id).plus")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(value)
+                    .font(.display(Tokens.Text.hero))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .accessibilityIdentifier("gym.\(id).value")
+                if let unit { Text(unit).font(.display(Tokens.Text.xl)) }
+            }
+            .foregroundStyle(palette.ink)
+            .padding(.top, Tokens.Space.s2)
+            Text(last ?? " ")
+                .font(.system(size: Tokens.Text.sm))
+                .foregroundStyle(palette.muted)
+            stepButton("minus", action: minus).accessibilityIdentifier("gym.\(id).minus")
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: Tokens.Text.xxl, weight: .bold))
+                .foregroundStyle(Tokens.Palette.dark.ink)
+                .frame(maxWidth: .infinity, minHeight: 72)
+                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(Tokens.Palette.dark.ink.opacity(Tokens.Alpha.wash)))
+                .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(symbol == "plus" ? "\(title) up" : "\(title) down")
+    }
+}
+
+extension Double {
+    /// Rounded to `places` decimals, to keep weights free of float noise (62.5, not 62.49999).
+    func rounded(toPlaces places: Int) -> Double {
+        let factor = pow(10, Double(places))
+        return (self * factor).rounded() / factor
+    }
+}

@@ -167,10 +167,12 @@ struct SyncResponse: Decodable {
     let settings: [String: LooseText]?
     /// The server's lock inputs at its clock (Sources/Lock/LockCache.swift).
     let lock: LockRow?
+    /// The Gym tab's data (N10). Missing or unreadable: nil, and the phone keeps its cached copy.
+    let gym: GymPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, gym
     }
 
     init(from decoder: Decoder) throws {
@@ -184,6 +186,7 @@ struct SyncResponse: Decodable {
         night = try? c.decodeIfPresent(NightPayload.self, forKey: .night)
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
         lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
+        gym = try? c.decodeIfPresent(GymPayload.self, forKey: .gym)
     }
 }
 

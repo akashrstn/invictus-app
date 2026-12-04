@@ -22,6 +22,9 @@ final class AppModel {
     /// The focus timer, one at a time; kept across launches.
     let focus: FocusTimerController
 
+    /// The Gym tab's data and the session being logged (N10).
+    let gym: GymStore
+
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
     var lockHoldsScreen = false
@@ -41,6 +44,8 @@ final class AppModel {
         // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
         self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
                                           systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
+
+        self.gym = GymStore(container: container)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -189,6 +194,9 @@ final class AppModel {
         made.onSynced = { [weak self] in self?.syncFinished() }
         engine = made
         focus.actions = BlockActions(engine: made)
+        let gymStore = gym
+        made.onGym = { payload in gymStore.serverUpdate(payload) }
+        gym.perform = { [weak made] draft in made?.perform(draft) }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -199,5 +207,6 @@ final class AppModel {
         engine?.stopNetworkMonitor()
         engine = nil
         focus.actions = nil
+        gym.perform = nil
     }
 }

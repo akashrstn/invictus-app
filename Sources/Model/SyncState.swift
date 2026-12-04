@@ -14,6 +14,10 @@ final class SyncState {
     /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
     /// so an older store migrates by itself.
     var nightJSON: Data?
+    /// The last `gym` object from the server, as JSON (GymPayload's cache form). Optional too.
+    var gymJSON: Data?
+    /// The gym session being logged on this phone (LocalGymSession as JSON), kept across launches.
+    var gymLocalJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId
