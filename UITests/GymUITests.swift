@@ -1,0 +1,88 @@
+import XCTest
+
+/// Night 10: the Gym tab against the fixture server's invented splits. Start the next exercise,
+/// log a set with the thumb columns, see it ticked, then take a suggested target.
+final class GymUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        // A fixed afternoon: before about 08:00 the morning planning sheet covers the tab.
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
+        app.launch()
+        let tab = app.buttons["tab.gym"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// Taps once the element can be hit. The tab shell keeps every tab built, and XCUITest's
+    /// hittable check reads accessibility frames, which can still count a hidden tab as covering
+    /// the shown one. So after 10 s it prints the screen ("screen missing" is what the CI summary
+    /// shows) and taps the element's own point on screen; the next assertion checks it worked.
+    private func press(_ element: XCUIElement, in app: XCUIApplication) {
+        let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: element)
+        if XCTWaiter().wait(for: [hittable], timeout: 10) == .completed {
+            element.tap()
+            return
+        }
+        print("screen missing: \(element) reported covered; tapping its point\n\(app.debugDescription)")
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    func testStartLogASetAndSeeItTicked() {
+        let app = launch()
+        let next = app.staticTexts["gym.next.name"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertEqual(next.label, "Barbell floor press")
+
+        press(app.buttons["gym.next.start"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        let first = app.buttons["gym.set.1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertEqual(first.value as? String, "to do")
+        press(first, in: app)
+
+        XCTAssertTrue(app.staticTexts["screen.gym.log"].waitForExistence(timeout: 5))
+        let reps = app.staticTexts["gym.reps.value"]
+        XCTAssertEqual(reps.label, "5")
+        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "60")
+        press(app.buttons["gym.reps.plus"], in: app)
+        XCTAssertEqual(reps.label, "6")
+        press(app.buttons["gym.weight.plus"], in: app)
+        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "62.5")
+        press(app.buttons["gym.saveSet"], in: app)
+
+        // Saving moves on to set 2; back on the exercise, set 1 is ticked.
+        let title = app.staticTexts["screen.gym.log"]
+        let moved = expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)
+        wait(for: [moved], timeout: 5)
+        press(app.buttons["gym.back"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
+        XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
+    }
+
+    func testUseTheSuggestedTarget() {
+        let app = launch()
+        press(app.buttons["gym.split.Pull"], in: app)
+        let row = app.buttons["gym.row.Cable row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        press(row, in: app)
+
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["gym.suggestion"].waitForExistence(timeout: 5))
+        let use = app.buttons["gym.useTarget"]
+        XCTAssertTrue(use.exists)
+        press(use, in: app)
+        XCTAssertFalse(app.buttons["gym.useTarget"].waitForExistence(timeout: 2))
+
+        press(app.buttons["gym.set.1"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.log"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "52.5")
+        XCTAssertEqual(app.staticTexts["gym.reps.value"].label, "8")
+    }
+}

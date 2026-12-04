@@ -38,6 +38,8 @@ final class SyncEngine {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
+    /// Called with each gym object a sync brings (GymStore takes it).
+    @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
     /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
     @ObservationIgnored var onRoutines: (@MainActor (RoutinesPayload) -> Void)?
     /// Called with each meals object a sync brings (MealsStore takes it, N12).
@@ -320,6 +322,11 @@ final class SyncEngine {
         let nightNow = response.night ?? .empty
         state.nightJSON = nightNow.cacheData()
         night = nightNow
+        // The gym object: kept as it was when the server sends none (an older server).
+        if let gym = response.gym {
+            state.gymJSON = gym.cacheData()
+            onGym?(gym)
+        }
         // The routines object: kept as it was when the server sends none (an older server).
         if let routines = response.routines {
             state.routinesJSON = routines.cacheData()
