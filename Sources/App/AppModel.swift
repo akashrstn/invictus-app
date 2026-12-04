@@ -24,8 +24,12 @@ final class AppModel {
 
     /// The Gym tab's data and the session being logged (N10).
     let gym: GymStore
+    /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
+    let money: MoneyStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
+    /// The Sunday week screen's state (N9).
+    let week: WeekStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
@@ -58,7 +62,9 @@ final class AppModel {
             self.capture = CaptureCenter()
         }
 
+        self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
         self.routines = RoutinesStore(container: container)
+        self.week = WeekStore(container: container)
 
         self.gym = GymStore(container: container)
 
@@ -128,6 +134,7 @@ final class AppModel {
     func unpair() {
         stopEngine()
         tokens.clear()
+        money.set(nil)
         let context = container.mainContext
         if let state = try? SyncState.current(in: context) {
             state.deviceId = nil
@@ -220,9 +227,13 @@ final class AppModel {
         let gymStore = gym
         made.onGym = { payload in gymStore.serverUpdate(payload) }
         gym.perform = { [weak made] draft in made?.perform(draft) }
+        money.fetch = { try await api.money() }
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
+        let weekStore = week
+        made.onWeek = { payload in weekStore.serverUpdate(payload) }
+        week.perform = { [weak made] draft in made?.perform(draft) }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -235,6 +246,8 @@ final class AppModel {
         engine = nil
         focus.actions = nil
         gym.perform = nil
+        money.fetch = nil
         routines.perform = nil
+        week.perform = nil
     }
 }
