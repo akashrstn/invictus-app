@@ -30,6 +30,13 @@ struct FocusTimerState: Codable, Equatable {
     }
 
     /// Whole minutes left, a part minute counting as one.
+    /// "24:37", or "1:05:00" from an hour up; "0:00" once the time is up.
+    func clockLeft(at date: Date) -> String {
+        let total = Int(max(0, remaining(at: date)).rounded(.up))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
     func minutesLeft(at date: Date) -> Int {
         let seconds = remaining(at: date)
         if seconds <= 0 { return 0 }

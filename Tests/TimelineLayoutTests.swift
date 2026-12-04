@@ -169,4 +169,23 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 0, stuck: 1), "1 thing stuck")
         XCTAssertNil(TimelineLayout.footerLine(smallTasks: 0, stuck: 0))
     }
+
+    @MainActor
+    func testCollapseAllAndOpenAll() {
+        // Auto: the current and the first open block are open.
+        XCTAssertTrue(TodayView.isOpen(role: .current, finished: false, mode: .auto, tapped: false))
+        XCTAssertTrue(TodayView.isOpen(role: .firstOpen, finished: false, mode: .auto, tapped: false))
+        XCTAssertFalse(TodayView.isOpen(role: .plain, finished: false, mode: .auto, tapped: false))
+        // Collapse all: only the current one.
+        XCTAssertTrue(TodayView.isOpen(role: .current, finished: false, mode: .collapsed, tapped: false))
+        XCTAssertFalse(TodayView.isOpen(role: .firstOpen, finished: false, mode: .collapsed, tapped: false))
+        XCTAssertFalse(TodayView.isOpen(role: .plain, finished: false, mode: .collapsed, tapped: false))
+        // Open all: every block not ticked off, plus the current one; a ticked block closes.
+        XCTAssertTrue(TodayView.isOpen(role: .plain, finished: false, mode: .open, tapped: false))
+        XCTAssertFalse(TodayView.isOpen(role: .plain, finished: true, mode: .open, tapped: false))
+        XCTAssertTrue(TodayView.isOpen(role: .current, finished: true, mode: .open, tapped: false))
+        // A tap still flips one block.
+        XCTAssertTrue(TodayView.isOpen(role: .plain, finished: false, mode: .collapsed, tapped: true))
+        XCTAssertFalse(TodayView.isOpen(role: .plain, finished: false, mode: .open, tapped: true))
+    }
 }
