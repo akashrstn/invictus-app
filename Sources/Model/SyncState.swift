@@ -14,6 +14,10 @@ final class SyncState {
     /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
     /// so an older store migrates by itself.
     var nightJSON: Data?
+    /// The last `gym` object from the server, as JSON (GymPayload's cache form). Optional too.
+    var gymJSON: Data?
+    /// The gym session being logged on this phone (LocalGymSession as JSON), kept across launches.
+    var gymLocalJSON: Data?
     /// The last `routines` object from the server (RoutinesPayload's cache form, N11). Optional too.
     var routinesJSON: Data?
     /// The last `week` object from the server (WeekPayload's cache form, N9). Optional too.

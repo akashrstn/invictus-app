@@ -41,6 +41,8 @@ final class FixtureServer: @unchecked Sendable {
     private var moneyRequests = 0
     private var applied = 0
     private var today = ""
+    /// Night 10: the gym splits, exercises and session (invented).
+    private let gymState = FixtureGym()
     /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
     private var routineSteps: [String: Bool] = [:]
     /// Night 9: the Sunday week (Sources/Fixture/FixtureWeek.swift).
@@ -175,6 +177,12 @@ final class FixtureServer: @unchecked Sendable {
     var moneyRequestCount: Int { locked { moneyRequests } }
     /// Actions that got the result `applied`.
     var appliedCount: Int { locked { applied } }
+    /// Gym sets the fixture server holds for an exercise (tests).
+    func gymSets(exercise: String) -> [[String: Any]] { locked { gymState.storedSets(exercise: exercise) } }
+    /// Gym actions applied (tests).
+    var gymAppliedCount: Int { locked { gymState.appliedCount } }
+    /// The exercise targets accepted (tests).
+    var gymTargets: [String: Double] { locked { gymState.targets } }
     var marker: Int { locked { seq } }
     var todayKey: String { locked { today } }
 
@@ -333,6 +341,7 @@ final class FixtureServer: @unchecked Sendable {
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
+            "gym": gymState.payload(today: today),
             "routines": routinesLocked(),
             "week": week.payload(today: today),
             "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
@@ -503,7 +512,11 @@ final class FixtureServer: @unchecked Sendable {
             for (key, value) in outcome.extra { answer[key] = value }
             return answer
         default:
-            dropped = "unknown action"
+            if let result = gymState.act(type: type, data: data, at: stamp()) {
+                dropped = result
+            } else {
+                dropped = "unknown action"
+            }
         }
 
         // Applied or dropped, the answer is final: the same id again is a duplicate.
