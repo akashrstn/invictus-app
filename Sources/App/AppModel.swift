@@ -26,6 +26,8 @@ final class AppModel {
     let money: MoneyStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
+    /// The Sunday week screen's state (N9).
+    let week: WeekStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
@@ -60,6 +62,7 @@ final class AppModel {
 
         self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
         self.routines = RoutinesStore(container: container)
+        self.week = WeekStore(container: container)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -221,6 +224,9 @@ final class AppModel {
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
         routines.perform = { [weak made] draft in made?.perform(draft) }
+        let weekStore = week
+        made.onWeek = { payload in weekStore.serverUpdate(payload) }
+        week.perform = { [weak made] draft in made?.perform(draft) }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -234,5 +240,6 @@ final class AppModel {
         focus.actions = nil
         money.fetch = nil
         routines.perform = nil
+        week.perform = nil
     }
 }

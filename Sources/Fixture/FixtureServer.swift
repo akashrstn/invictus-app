@@ -43,6 +43,8 @@ final class FixtureServer: @unchecked Sendable {
     private var today = ""
     /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
     private var routineSteps: [String: Bool] = [:]
+    /// Night 9: the Sunday week (Sources/Fixture/FixtureWeek.swift).
+    private var week = FixtureWeek()
     /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
     private var planAfterSend: (state: String, reasons: [String])?
     private var inboxSentAt: Date?
@@ -332,6 +334,7 @@ final class FixtureServer: @unchecked Sendable {
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
             "routines": routinesLocked(),
+            "week": week.payload(today: today),
             "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
@@ -481,6 +484,8 @@ final class FixtureServer: @unchecked Sendable {
             } else {
                 dropped = "reason too short"
             }
+        case "week_decide", "week_pick_chunk", "week_done":
+            dropped = week.apply(type: type, data: data, today: today)
         case "tick_routine_step":
             if let routine = data["routine"] as? String, let day = data["day"] as? String,
                let step = data["step"] as? Int, let done = data["done"] as? Bool, step >= 1 {

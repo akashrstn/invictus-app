@@ -157,7 +157,7 @@ struct LockGate<Content: View>: View {
         case .nightLocked:
             night
         case .weekThenNight:
-            WeekScreenPlaceholder { weekDone(target: route.target) }
+            WeekView(store: model.week) { weekDone(target: route.target) }
         case .runningOnly:
             // The tab shell shows the focus timer over this, with the "plan after this" line.
             RunningOnlyPlaceholder(openTimer: openTimerAction())
