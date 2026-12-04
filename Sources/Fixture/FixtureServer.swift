@@ -45,6 +45,12 @@ final class FixtureServer: @unchecked Sendable {
     private var planAfterSend: (state: String, reasons: [String])?
     private var inboxSentAt: Date?
     private var inboxSends = 0
+    /// N6: captures by id ({type, title, route, state}), the review inbox, and the captures sorted
+    /// on their own (newest first), as the night's `inbox` and `sorted`.
+    private var captureRows: [String: [String: Any]] = [:]
+    private var reviewRows: [[String: Any]] = FixtureServer.seedReview
+    private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
+    private var uploadCount = 0
     /// How long after send_inbox the flipped plan state shows: long enough that only a later
     /// sync (coming back to the front) sees it, not the one that sent the action.
     static let planDelay: TimeInterval = 8
@@ -240,6 +246,11 @@ final class FixtureServer: @unchecked Sendable {
                 offline = true
             }
             return reply
+        case ("POST", "/app/v1/uploads"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }
+            uploadCount += 1
+            return answer(201, ["name": UUID().uuidString.lowercased() + ".jpg", "size": body.count])
         case ("POST", "/app/v1/actions"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             actionRequests += 1
@@ -470,6 +481,14 @@ final class FixtureServer: @unchecked Sendable {
             } else {
                 dropped = "bad step"
             }
+        case "add_capture", "undo_capture", "review_capture", "approve_draft", "resolve_review":
+            let outcome = captureActionLocked(type, data)
+            seenActionIds.insert(id)
+            if let reason = outcome.dropped { return ["id": id, "result": "dropped", "reason": reason] }
+            applied += 1
+            var answer: [String: Any] = ["id": id, "result": "applied"]
+            for (key, value) in outcome.extra { answer[key] = value }
+            return answer
         default:
             dropped = "unknown action"
         }
@@ -529,25 +548,8 @@ final class FixtureServer: @unchecked Sendable {
             ($0["state"] as? String) == "open" && ($0["carried_days"] as? Int ?? 0) > 0
         }.map { ["id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? ""] }
 
-        let picks = (tables["inbox_picks"] ?? []).filter {
-            ($0["day"] as? String) == day && $0["removed_at"] == nil
-        }
-        let inbox: [[String: Any]] = picks.map { pick in
-            let type = pick["type"] as? String ?? ""
-            let ref = pick["ref"] as? String ?? ""
-            let title: String
-            switch type {
-            case "chunk":
-                let name = FixtureServer.nightChunks.first { ($0["id"] as? String) == ref }?["title"] as? String ?? ref
-                if let at = pick["slot_start"] as? String { title = name + " at " + at } else { title = name }
-            case "meal": title = "Meal: " + ref
-            case "gym":
-                let name = FixtureServer.nightSplits.first { ($0["id"] as? String) == ref }?["name"] as? String ?? ref
-                title = "Gym: " + name
-            default: title = "Wish: " + (pick["text"] as? String ?? "")
-            }
-            return ["id": pick["id"] as? String ?? "", "title": title]
-        }
+        // The review inbox (N6), as the real server sends it: kind, line and choices per item.
+        let inbox = reviewRows
 
         var plan: [String: Any] = ["state": "none", "reasons": [String](), "inbox_version": inboxSends]
         if let flip = planAfterSend, let sent = inboxSentAt, clock().timeIntervalSince(sent) >= FixtureServer.planDelay {
@@ -562,6 +564,7 @@ final class FixtureServer: @unchecked Sendable {
             "gym_splits": FixtureServer.nightSplits,
             "special_dates": [["date": today, "title": "A friend's birthday"]],
             "inbox": inbox,
+            "sorted": sortedRows,
             "plan": plan,
             "events": [["start": "14:00", "end": "15:00", "title": "Module B lab", "end_given": true]],
             "gaps": [
@@ -570,6 +573,130 @@ final class FixtureServer: @unchecked Sendable {
                 ["start": "15:00", "end": "23:00", "min": 480],
             ],
         ]
+    }
+
+    // MARK: - Capture and the review inbox (N6, invented)
+
+    static let captureChoices = ["event", "task", "thought", "quote", "summary", "bin"]
+
+    static let seedReview: [[String: Any]] = [
+        ["id": "rvc-cap-seed-1", "kind": "capture", "title": "Screenshot of a timetable change",
+         "line": "No clear date and time", "choices": captureChoices, "capture_id": "cap-seed-1"],
+        ["id": "draft-cmoda-04", "kind": "draft", "title": "Module A: write up practice set 3",
+         "line": "Module A draft, 50 min", "choices": ["approve", "edit", "bin"],
+         "first": "Open your marked answers (5 min)"],
+        ["id": "rv-seed-ns", "kind": "next_step", "title": "Sort the loft", "line": "Next step with no area",
+         "choices": ["task", "bin"]],
+    ]
+
+    static let seedSorted: [[String: Any]] = [
+        ["id": "cap-seed-2", "title": "Shift at Example Cafe, Sat 10:00", "route": "event", "state": "routed"],
+    ]
+
+    /// How many images were uploaded.
+    var uploadsReceived: Int { locked { uploadCount } }
+    /// A capture as the fixture filed it: type, title, route, state.
+    func capture(id: String) -> [String: Any]? { locked { captureRows[id] } }
+    /// The review inbox item ids.
+    var reviewIds: [String] { locked { reviewRows.compactMap { $0["id"] as? String } } }
+
+    private static func routeLine(_ route: String, area: String? = nil) -> String {
+        switch route {
+        case "thought": return "Saved as a thought"
+        case "task": return "Added to Small tasks" + (area.map { " (\($0))" } ?? "")
+        case "summary": return "Waiting for a summary"
+        case "event": return "Added to Events"
+        case "quote": return "Saved to Sources"
+        case "bin": return "Binned"
+        default: return "In the review inbox"
+        }
+    }
+
+    /// A short version of the real router: thoughts, tasks with an area and links file themselves;
+    /// the rest waits in the review inbox. Returns nil-or-reason and the answer's extra fields.
+    private func captureActionLocked(_ type: String, _ data: [String: Any]) -> (dropped: String?, extra: [String: Any]) {
+        let areas = ["Faith", "Education", "Interests", "Free time"]
+        switch type {
+        case "add_capture":
+            guard let id = data["id"] as? String, !id.isEmpty else { return ("missing id", [:]) }
+            if let row = captureRows[id] { return (nil, ["existing": true, "capture_id": id, "route": row["route"] ?? ""]) }
+            let kind = data["type"] as? String ?? ""
+            let text = (data["text"] as? String) ?? (data["url"] as? String) ?? ""
+            guard !text.isEmpty || data["upload_name"] != nil else { return ("empty capture", [:]) }
+            let title = text.isEmpty ? (kind == "photo" ? "Photo" : "Screenshot") : String(text.prefix(80))
+            let area = data["area"] as? String
+            let route: String
+            switch kind {
+            case "thought": route = "thought"
+            case "link": route = "summary"
+            case "task": route = (area.map { areas.contains($0) } ?? false) ? "task" : "review"
+            default: route = "review"
+            }
+            fileCaptureLocked(id: id, kind: kind, title: title, route: route, area: area)
+            return (nil, ["capture_id": id, "route": route, "line": FixtureServer.routeLine(route, area: area),
+                          "undoable": route != "review", "state": route == "review" ? "in_review" : "routed"])
+        case "undo_capture":
+            guard let id = data["capture_id"] as? String, var row = captureRows[id] else { return ("no such capture", [:]) }
+            guard let route = row["route"] as? String, route != "review" else { return ("nothing to undo", [:]) }
+            if route == "task" { remove(id: "cap-" + id, from: "small_tasks") }
+            row["route"] = "review"
+            row["state"] = "in_review"
+            captureRows[id] = row
+            sortedRows.removeAll { ($0["id"] as? String) == id }
+            reviewRows.append(["id": "rvc-" + id, "kind": "capture", "title": row["title"] ?? "",
+                               "line": "Undone", "choices": FixtureServer.captureChoices, "capture_id": id])
+            return (nil, ["capture_id": id, "state": "in_review"])
+        case "review_capture":
+            guard let id = data["capture_id"] as? String else { return ("missing capture_id", [:]) }
+            guard let choice = data["choice"] as? String, FixtureServer.captureChoices.contains(choice) else {
+                return ("bad choice", [:])
+            }
+            guard reviewRows.contains(where: { ($0["capture_id"] as? String) == id }) else { return ("already sorted", [:]) }
+            let area = data["area"] as? String
+            if choice == "task", !(area.map { areas.contains($0) } ?? false) { return ("bad area", [:]) }
+            let title = (data["title"] as? String) ?? (reviewRows.first { ($0["capture_id"] as? String) == id }?["title"] as? String) ?? ""
+            reviewRows.removeAll { ($0["capture_id"] as? String) == id }
+            fileCaptureLocked(id: id, kind: captureRows[id]?["type"] as? String ?? "text", title: title, route: choice, area: area)
+            return (nil, ["capture_id": id, "route": choice, "line": FixtureServer.routeLine(choice, area: area),
+                          "undoable": true])
+        case "approve_draft", "resolve_review":
+            guard let id = data["item_id"] as? String, reviewRows.contains(where: { ($0["id"] as? String) == id }) else {
+                return ("no such item", [:])
+            }
+            let choice = data["choice"] as? String ?? ""
+            if type == "resolve_review", choice == "task" {
+                guard let area = data["area"] as? String, areas.contains(area) else { return ("bad area", [:]) }
+                let title = reviewRows.first { ($0["id"] as? String) == id }?["title"] as? String ?? ""
+                put(["id": "rv-task-" + id, "title": title, "area": area, "created_day": today, "state": "open",
+                     "carried_days": 0, "source": "next_steps"], in: "small_tasks")
+            }
+            if type == "approve_draft", choice == "edit", (data["title"] as? String ?? "").isEmpty { return ("missing title", [:]) }
+            reviewRows.removeAll { ($0["id"] as? String) == id }
+            return (nil, ["item_id": id, "choice": choice])
+        default:
+            return ("unknown action", [:])
+        }
+    }
+
+    private func fileCaptureLocked(id: String, kind: String, title: String, route: String, area: String?) {
+        captureRows[id] = ["type": kind, "title": title, "route": route,
+                           "state": route == "review" ? "in_review" : (route == "bin" ? "binned" : "routed")]
+        switch route {
+        case "review":
+            reviewRows.append(["id": "rvc-" + id, "kind": "capture", "title": title, "line": "Needs you",
+                               "choices": FixtureServer.captureChoices, "capture_id": id])
+        case "task":
+            put(["id": "cap-" + id, "title": title, "area": area ?? "Free time", "created_day": today, "state": "open",
+                 "carried_days": 0, "source": "capture"], in: "small_tasks")
+            sortedRows.insert(["id": id, "title": title, "route": route, "state": "routed"], at: 0)
+        case "bin":
+            break
+        default:
+            sortedRows.insert(["id": id, "title": title, "route": route, "state": "routed"], at: 0)
+        }
+        // The night changes with every capture: a sync must see it even when no table row moved.
+        seq += 1
+        log.append((seq: seq, table: "captures", id: id))
     }
 
     private func setBlockState(_ data: [String: Any], to state: String) -> String? {

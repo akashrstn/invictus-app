@@ -56,6 +56,17 @@ final class APIClient {
         return try decode(ActionsResponse.self, from: data).results
     }
 
+    /// POST /app/v1/uploads: one image as the body (N6 capture). Returns the name the server gave it,
+    /// which an add_capture action then names.
+    func upload(_ image: Data, contentType: String) async throws -> String {
+        var request = try makeRequest("POST", path: "uploads")
+        request.httpBody = image
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 60
+        let data = try await perform(request)
+        return try decode(UploadResponse.self, from: data).name
+    }
+
     // MARK: - Plumbing
 
     private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
@@ -150,6 +161,16 @@ struct ActionResult: Decodable, Equatable {
     /// applied | dropped | duplicate | error
     let result: String
     let reason: String?
+    /// N6: an add_capture's answer: where the router put it, the line for the undo toast, and
+    /// whether Undo can take it back.
+    var captureId: String? = nil
+    var route: String? = nil
+    var line: String? = nil
+    var undoable: Bool? = nil
+}
+
+struct UploadResponse: Decodable {
+    let name: String
 }
 
 struct SyncResponse: Decodable {

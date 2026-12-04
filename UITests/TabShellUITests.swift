@@ -27,8 +27,34 @@ final class TabShellUITests: XCTestCase {
 
         app.buttons["plus"].tap()
         XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Capture comes in a later update"].exists)
-        XCTAssertFalse(app.buttons["capture.thought"].isEnabled)
+        XCTAssertTrue(app.buttons["capture.kind.thought"].exists)
+        XCTAssertFalse(app.buttons["capture.save"].isEnabled, "Save waits for some text")
+    }
+
+    /// N6: a thought typed in the + sheet is saved, sorted by the server, and Undo is offered.
+    func testPlusSavesAThoughtAndOffersUndo() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launch()
+
+        let plus = app.buttons["plus"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
+        plus.tap()
+        let text = app.textViews["capture.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Try the new bus route")
+        let save = app.buttons["capture.save"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        let toast = app.descendants(matching: .any)["capture.toast"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 20))
+        let undo = app.buttons["capture.toast.action"]
+        XCTAssertTrue(undo.exists)
+        undo.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: toast)
+        waitForExpectations(timeout: 10)
     }
 
     func testGearOpensSettings() {
