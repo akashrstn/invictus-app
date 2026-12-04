@@ -42,6 +42,43 @@ struct ActionDraft {
         if let slotMin { data["slot_min"] = slotMin }
         return ActionDraft(type: "add_pick", data: data)
     }
+    // MARK: N6 capture and the review inbox
+
+    /// A capture from the + sheet, the share sheet or the capture intent. `type` is one of
+    /// thought, task, text, link, screenshot, photo; the server routes it (src/capture/route.js).
+    static func addCapture(id: String, type: String, text: String? = nil, url: String? = nil,
+                           uploadName: String? = nil, area: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["id": id, "type": type]
+        if let text { data["text"] = text }
+        if let url { data["url"] = url }
+        if let uploadName { data["upload_name"] = uploadName }
+        if let area { data["area"] = area }
+        return ActionDraft(type: "add_capture", data: data)
+    }
+    static func undoCapture(_ id: String) -> ActionDraft { ActionDraft(type: "undo_capture", data: ["capture_id": id]) }
+    /// His choice for a capture in the review inbox: event, task (with area), thought, quote, summary, bin.
+    static func reviewCapture(_ id: String, choice: String, area: String? = nil, title: String? = nil,
+                              date: String? = nil, start: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["capture_id": id, "choice": choice]
+        if let area { data["area"] = area }
+        if let title { data["title"] = title }
+        if let date { data["date"] = date }
+        if let start { data["start"] = start }
+        return ActionDraft(type: "review_capture", data: data)
+    }
+    /// A chunk draft: approve, edit (with the new title) or bin.
+    static func approveDraft(_ itemId: String, choice: String, title: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["item_id": itemId, "choice": choice]
+        if let title { data["title"] = title }
+        return ActionDraft(type: "approve_draft", data: data)
+    }
+    /// A carried task or Next steps line with no area: task (with area) or bin.
+    static func resolveReview(_ itemId: String, choice: String, area: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["item_id": itemId, "choice": choice]
+        if let area { data["area"] = area }
+        return ActionDraft(type: "resolve_review", data: data)
+    }
+
     static func removePick(_ id: String) -> ActionDraft { ActionDraft(type: "remove_pick", data: ["pick_id": id]) }
     /// "Send to Claude": the server renders the day's inbox file.
     static func sendInbox(day: String) -> ActionDraft { ActionDraft(type: "send_inbox", data: ["day": day]) }
@@ -84,6 +121,9 @@ final class ActionQueue {
     private let context: ModelContext
     private let api: APIClient
     private let now: () -> Date
+    /// Called for each action the server applied (not a duplicate), with its answer: the undo
+    /// toast hangs off an add_capture's route (N6).
+    @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
 
@@ -399,6 +439,7 @@ final class ActionQueue {
                 let outcome = resultById[action.id]?.result ?? "error"
                 switch outcome {
                 case "applied", "duplicate":
+                    if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
                     context.delete(action)
                 case "dropped":
                     try revertOptimistic(action)
@@ -452,6 +493,9 @@ final class ActionQueue {
         case "remove_pick": what = "A removed pick"
         case "send_inbox": what = "Sending the inbox"
         case "skip_plan": what = "Not tonight"
+        case "add_capture": what = "A capture"
+        case "undo_capture": what = "An undo"
+        case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
         default: what = "A change"
         }
         var line = what

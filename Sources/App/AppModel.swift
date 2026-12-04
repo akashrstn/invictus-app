@@ -24,6 +24,8 @@ final class AppModel {
 
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
+    /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
+    let capture: CaptureCenter
 
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
@@ -44,6 +46,15 @@ final class AppModel {
         // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
         self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
                                           systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
+        // Unit tests and fixture runs keep their captures in a folder of their own, emptied at
+        // launch, so a test never sends what another left behind.
+        if options.isUnitTestHost || options.fixtureServer {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FixtureCaptures", isDirectory: true)
+            if options.resetState || options.isUnitTestHost { try? FileManager.default.removeItem(at: folder) }
+            self.capture = CaptureCenter(outbox: CaptureOutbox(folder: folder))
+        } else {
+            self.capture = CaptureCenter()
+        }
 
         self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
 
@@ -127,6 +138,8 @@ final class AppModel {
         isActive = (phase == .active)
         if isActive {
             engine?.sceneBecameActive()
+            // The share sheet or the capture intent may have left captures in the outbox.
+            Task { await capture.drain() }
         } else {
             engine?.sceneBecameInactive()
         }
@@ -152,6 +165,8 @@ final class AppModel {
     /// After every successful sync: the pending notifications are rebuilt from the cached blocks
     /// (and the focus timer's end notification put back).
     private func syncFinished() {
+        // Online again: an image waiting in the outbox can go now.
+        if capture.waiting > 0 { Task { await capture.drain() } }
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
         // Most syncs (one after every tap) change nothing the notifications or the widget show.
         let night = engine?.night ?? .empty
@@ -193,6 +208,10 @@ final class AppModel {
         let api = APIClient(baseURL: url, session: makeSession(), token: { store.token })
         let made = SyncEngine(container: container, api: api)
         made.onSynced = { [weak self] in self?.syncFinished() }
+        made.queue.onApplied = { [weak self] action, result in
+            self?.capture.actionApplied(type: action.type, result: result)
+        }
+        capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
         money.fetch = { try await api.money() }
@@ -202,6 +221,7 @@ final class AppModel {
     }
 
     private func stopEngine() {
+        capture.engine = nil
         engine?.sceneBecameInactive()
         engine?.stopNetworkMonitor()
         engine = nil
