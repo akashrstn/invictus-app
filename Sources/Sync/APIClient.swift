@@ -56,6 +56,17 @@ final class APIClient {
         return try decode(ActionsResponse.self, from: data).results
     }
 
+    /// GET /app/v1/money: this month's totals and categories, bills ahead and shift pay (N14).
+    func money() async throws -> MoneyPayload {
+        let request = try makeRequest("GET", path: "money")
+        let data = try await perform(request)
+        do {
+            return try MoneyPayload.decode(data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
     /// POST /app/v1/uploads: one image as the body (N6 capture). Returns the name the server gave it,
     /// which an add_capture action then names.
     func upload(_ image: Data, contentType: String) async throws -> String {
@@ -191,10 +202,12 @@ struct SyncResponse: Decodable {
     let lock: LockRow?
     /// Routine notes, counts and today's step ticks (N11). Missing: nil, the cached copy stays.
     let routines: RoutinesPayload?
+    /// The Sunday week screen's data (N9). Missing: nil, the cached copy stays.
+    let week: WeekPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, routines
+        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, routines, week
     }
 
     init(from decoder: Decoder) throws {
@@ -209,6 +222,7 @@ struct SyncResponse: Decodable {
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
         lock = try? c.decodeIfPresent(LockRow.self, forKey: .lock)
         routines = try? c.decodeIfPresent(RoutinesPayload.self, forKey: .routines)
+        week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
     }
 }
 

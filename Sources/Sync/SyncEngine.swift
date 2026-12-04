@@ -41,6 +41,8 @@ final class SyncEngine {
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
     /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
     @ObservationIgnored var onRoutines: (@MainActor (RoutinesPayload) -> Void)?
+    /// Called with each week object a sync brings (WeekStore takes it, N9).
+    @ObservationIgnored var onWeek: (@MainActor (WeekPayload) -> Void)?
 
     init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         let context = container.mainContext
@@ -321,6 +323,11 @@ final class SyncEngine {
         if let routines = response.routines {
             state.routinesJSON = routines.cacheData()
             onRoutines?(routines)
+        }
+        // The week object (N9): kept as it was when the server sends none (an older server).
+        if let week = response.week {
+            state.weekJSON = week.cacheData()
+            onWeek?(week)
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try queue.reapplyOptimistic()
