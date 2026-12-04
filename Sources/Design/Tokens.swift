@@ -6,7 +6,7 @@ import SwiftUI
 enum Tokens {
     /// The raw #RRGGBB strings behind every colour, for tests and debugging.
     enum Hex {
-        static let education = "#E8175D"
+        static let education = "#E3175B"
         static let faith = "#7B4FE0"
         static let interests = "#0C969C"
         static let free = "#3BA4F0"

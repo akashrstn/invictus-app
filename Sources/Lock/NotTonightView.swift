@@ -20,12 +20,12 @@ struct NotTonightView: View {
         let ready = NotTonightRule.isValid(reason)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text("Not tonight because …")
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.notTonight")
             TextField("finish the sentence", text: $reason)
-                .font(.system(size: Tokens.Text.md))
+                .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.ink)
                 .padding(Tokens.Space.s3)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
@@ -34,14 +34,14 @@ struct NotTonightView: View {
                 .accessibilityIdentifier("notTonight.reason")
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 Text("What it costs")
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.muted)
                 ForEach(NotTonightRule.costs(picksWaiting: picksWaiting), id: \.self) { line in
                     HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                         Text("·").accessibilityHidden(true)
                         Text(line).fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.system(size: Tokens.Text.sm))
+                    .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.ink)
                 }
             }

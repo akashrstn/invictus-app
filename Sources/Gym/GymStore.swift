@@ -45,7 +45,7 @@ final class GymStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let newId: () -> String
 
-    init(container: ModelContainer?, now: @escaping () -> Date = { Date() },
+    init(container: ModelContainer?, now: @escaping () -> Date = { AppClock.now() },
          newId: @escaping () -> String = { UUID().uuidString.lowercased() }) {
         self.context = container?.mainContext
         self.now = now

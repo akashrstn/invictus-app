@@ -21,6 +21,10 @@ struct LaunchOptions: Equatable {
     var lockClock: String?
     var lockInputs: String?
     var nightLock: String?
+    /// `-fixtureClock HH:MM`: the app's clock in fixture mode (AppClock).
+    var fixtureClock: String?
+    /// `-scheme light|dark`: forces the colour scheme (screenshots).
+    var scheme: String?
 
     init(arguments: [String], environment: [String: String]) {
         fixtureServer = arguments.contains("-fixtureServer")
@@ -41,6 +45,8 @@ struct LaunchOptions: Equatable {
         lockClock = LaunchOptions.value(after: "-lockClock", in: arguments)
         lockInputs = LaunchOptions.value(after: "-lockInputs", in: arguments)
         nightLock = LaunchOptions.value(after: "-nightLock", in: arguments)
+        fixtureClock = LaunchOptions.value(after: "-fixtureClock", in: arguments)
+        scheme = LaunchOptions.value(after: "-scheme", in: arguments)
     }
 
     /// The argument that follows a flag, if any.

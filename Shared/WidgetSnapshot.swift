@@ -16,20 +16,28 @@ struct WidgetSnapshot: Codable, Equatable {
     var current: Item?
     var next: Item?
     var writtenAt: Date
+    /// Every block of the day still to come when it was written, so the widget stays right all
+    /// day without the app writing again (older snapshots have none: then current and next).
+    var later: [Item]? = nil
 
-    /// From the day's blocks not yet finished (any order): the one on at `date`, and the first
-    /// one starting after it.
+    /// From the day's blocks not yet finished (any order): the one on at `date`, the first one
+    /// starting after it, and all of them that have not ended.
     static func make(items: [Item], at date: Date) -> WidgetSnapshot {
         let sorted = items.sorted { $0.start < $1.start }
         let current = sorted.first { $0.start <= date && date < $0.end }
         let next = sorted.first { $0.start > date }
-        return WidgetSnapshot(current: current, next: next, writtenAt: date)
+        return WidgetSnapshot(current: current, next: next, writtenAt: date, later: sorted.filter { $0.end > date })
     }
 
-    /// What to show at a later moment from the same snapshot: the next block becomes the one on
-    /// once it starts, and the current one drops off when it ends.
+    private var all: [Item] {
+        if let later, !later.isEmpty { return later }
+        return [current, next].compactMap { $0 }
+    }
+
+    /// What to show at a later moment from the same snapshot: whichever block is on, and the
+    /// first one starting after that moment.
     func shown(at date: Date) -> (now: Item?, next: Item?) {
-        let items = [current, next].compactMap { $0 }
+        let items = all
         let now = items.first { $0.start <= date && date < $0.end }
         let after = items.first { $0.start > date }
         return (now, after)
@@ -37,7 +45,7 @@ struct WidgetSnapshot: Codable, Equatable {
 
     /// The moments after `date` when what the widget shows changes, in order.
     func changeDates(after date: Date) -> [Date] {
-        let moments = [current?.start, current?.end, next?.start, next?.end].compactMap { $0 }
+        let moments = all.flatMap { [$0.start, $0.end] }
         return Array(Set(moments.filter { $0 > date })).sorted()
     }
 }

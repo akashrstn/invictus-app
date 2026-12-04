@@ -56,7 +56,7 @@ struct TimelineColumn<Card: View>: View {
                 Color.clear.frame(width: railWidth, height: height)
                 ForEach(labels, id: \.label) { hour in
                     Text(hour.label)
-                        .font(.system(size: Tokens.Text.xs, weight: .medium).monospacedDigit())
+                        .scaledFont(Tokens.Text.xs, weight: .medium, digits: true)
                         .foregroundStyle(palette.muted)
                         .fixedSize()
                         .offset(y: max(0, hour.mark.offset - 7))
@@ -68,7 +68,8 @@ struct TimelineColumn<Card: View>: View {
         }
         .overlay(alignment: .topLeading) {
             if let nowMark, nowMark.segment == segment {
-                NowLine(time: TimelineLayout.clock(now))
+                // Over a block card, only the rail carries the mark, so no text is struck through.
+                NowLine(time: TimelineLayout.clock(now), across: !isBlock(segment))
                     .padding(.leading, railWidth - 7)
                     .offset(y: nowMark.offset - 4)
             }
@@ -76,9 +77,15 @@ struct TimelineColumn<Card: View>: View {
     }
 }
 
-/// The now marker: a dot on the rail and a line across.
+private func isBlock(_ segment: TimelineLayout.Segment) -> Bool {
+    if case .block = segment { return true }
+    return false
+}
+
+/// The now marker: a dot on the rail and a line across (or a short tick when over a card).
 struct NowLine: View {
     let time: String
+    var across = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -89,7 +96,8 @@ struct NowLine: View {
                 .frame(width: 8, height: 8)
             Rectangle()
                 .fill(palette.ink)
-                .frame(height: 2)
+                .frame(width: across ? nil : 10, height: 2)
+            if !across { Spacer(minLength: 0) }
         }
         .frame(height: 8)
         .allowsHitTesting(false)
@@ -113,7 +121,7 @@ struct BannerCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .font(.system(size: Tokens.Text.md, weight: .semibold))
+        .scaledFont(Tokens.Text.md, weight: .semibold)
         .foregroundStyle(palette.ink)
         .padding(Tokens.Space.s4)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
@@ -132,13 +140,13 @@ struct NightEntryRow: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: "moon.stars")
-                    .font(.system(size: 18, weight: .semibold))
+                    .scaledFont(18, weight: .semibold)
                     .accessibilityHidden(true)
                 Text("Plan tomorrow")
-                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(14, weight: .semibold)
                     .foregroundStyle(palette.muted)
             }
             .foregroundStyle(palette.ink)
@@ -162,10 +170,10 @@ struct PlanningStub: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text("No plan for today yet")
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
             Text("Plan in a chat")
-                .font(.system(size: Tokens.Text.md))
+                .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
         }
         .padding(Tokens.Space.s5)
@@ -190,7 +198,7 @@ struct DueSection: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
             Text("Due")
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.due")
@@ -204,17 +212,17 @@ struct DueSection: View {
                                 Circle()
                                     .fill(palette.ink)
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .scaledFont(11, weight: .bold)
                                     .foregroundStyle(palette.paper)
                             }
                         }
                         .frame(width: 22, height: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(deadline.title)
-                                .font(.system(size: Tokens.Text.md, weight: .semibold))
+                                .scaledFont(Tokens.Text.md, weight: .semibold)
                                 .foregroundStyle(palette.ink)
                             Text(TimelineLayout.dueLabel(deadline.due, today: today))
-                                .font(.system(size: Tokens.Text.sm))
+                                .scaledFont(Tokens.Text.sm)
                                 .foregroundStyle(palette.muted)
                         }
                         Spacer(minLength: 0)
@@ -227,5 +235,31 @@ struct DueSection: View {
                 .accessibilityValue(deadline.ticked ? "ticked" : "not ticked")
             }
         }
+    }
+}
+
+/// A plain card with a heading and a line: the day done, and other quiet states.
+struct QuietCard: View {
+    let title: String
+    let detail: String
+    let identifier: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            Text(title)
+                .scaledDisplay(Tokens.Text.xl, digits: false)
+                .foregroundStyle(palette.ink)
+            Text(detail)
+                .scaledFont(Tokens.Text.md)
+                .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Tokens.Space.s5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper3))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
     }
 }

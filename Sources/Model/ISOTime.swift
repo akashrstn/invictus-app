@@ -41,11 +41,12 @@ enum ISOTime {
 enum DayKey {
     static let timeZone: TimeZone = TimeZone(identifier: "Europe/London") ?? .gmt
 
-    static var calendar: Calendar {
+    /// Made once: building a Calendar on every use showed up on Today's render path.
+    static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar
-    }
+    }()
 
     /// The day key a moment belongs to: before 04:00 it is still the day before.
     static func key(for date: Date) -> String {

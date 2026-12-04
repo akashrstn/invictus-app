@@ -14,7 +14,7 @@ struct NowProvider: TimelineProvider {
         let now = Date()
         return WidgetSnapshot(
             current: WidgetSnapshot.Item(title: "Module A: read chapter 2", start: now.addingTimeInterval(-1200),
-                                         end: now.addingTimeInterval(2400), areaHex: "#E8175D",
+                                         end: now.addingTimeInterval(2400), areaHex: "#E3175B",
                                          firstStep: "Open the book at page 31"),
             next: WidgetSnapshot.Item(title: "Shift at Example Cafe", start: now.addingTimeInterval(3600),
                                       end: now.addingTimeInterval(7200), areaHex: "#A39B92", firstStep: nil),

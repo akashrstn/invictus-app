@@ -1,0 +1,53 @@
+import XCTest
+@testable import Invictus
+
+/// What Today leads with on the fixture day at different moments, and which blocks Replan asks about.
+final class NowSummaryTests: XCTestCase {
+    private let day = "2027-01-12"
+
+    private func block(_ id: String, _ from: (Int, Int), _ to: (Int, Int), kind: String = "study",
+                       state: String = Block.statePlanned) -> Block {
+        Block(id: id, day: day,
+              startAt: ISOTime.string(from: DayKey.date(day: day, hour: from.0, minute: from.1)!),
+              endAt: ISOTime.string(from: DayKey.date(day: day, hour: to.0, minute: to.1)!),
+              title: id, kind: kind, state: state)
+    }
+
+    private var blocks: [Block] {
+        [block("porridge", (7, 0), (7, 30), kind: "health", state: Block.stateDone),
+         block("moduleA", (8, 0), (9, 30)),
+         block("shift", (10, 0), (15, 0), kind: "fixed"),
+         block("lunch", (15, 15), (15, 45), kind: "health"),
+         block("gym", (17, 0), (18, 0), kind: "health")]
+    }
+
+    private func at(_ h: Int, _ m: Int) -> Date { DayKey.date(day: day, hour: h, minute: m)! }
+
+    func testTheBlockOnNowLeads() {
+        let summary = NowSummary.make(blocks, now: at(8, 20))
+        XCTAssertEqual(summary.lead, .current(id: "moduleA"))
+        XCTAssertEqual(summary.missed, [], "the block on now is not missed")
+        XCTAssertEqual(summary.featuredId, "moduleA")
+    }
+
+    func testInAGapTheNextBlockLeadsAndMissedOnesAreListed() {
+        let summary = NowSummary.make(blocks, now: at(16, 10))
+        XCTAssertEqual(summary.lead, .next(id: "gym"))
+        XCTAssertEqual(summary.missed, ["moduleA", "lunch"])
+    }
+
+    func testAFixedBlockOnNowLeadsButIsNeverMissed() {
+        let summary = NowSummary.make(blocks, now: at(11, 0))
+        XCTAssertEqual(summary.lead, .current(id: "shift"))
+        XCTAssertEqual(summary.missed, ["moduleA"])
+    }
+
+    func testEarlyMorningAndAfterTheLastBlock() {
+        // Porridge is already done, so at 06:30 Module A is next.
+        XCTAssertEqual(NowSummary.make(blocks, now: at(6, 30)).lead, .next(id: "moduleA"))
+        let late = NowSummary.make(blocks, now: at(22, 0))
+        XCTAssertEqual(late.lead, .dayDone)
+        XCTAssertEqual(late.missed, ["moduleA", "lunch", "gym"])
+        XCTAssertEqual(NowSummary.make([], now: at(9, 0)).lead, .noPlan)
+    }
+}

@@ -54,9 +54,12 @@ struct BlockCard: View {
     var onToggle: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
-    private var ink: Color { block.area.ink(palette) }
+    /// Text on the card: the area's ink, or the page ink once the fill has faded (finished).
+    private var ink: Color { block.isFinished ? palette.ink : block.area.ink(palette) }
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
 
@@ -73,7 +76,7 @@ struct BlockCard: View {
             .accessibilityIdentifier("block.\(block.id)")
             .accessibilityLabel(block.title)
             .accessibilityValue(BlockCard.stateText(block.state))
-            .accessibilityHint(expanded ? "Closes the block" : "Opens the block")
+            .accessibilityHint(timeText.map { "\($0). " } ?? "")
 
             if expanded {
                 details
@@ -82,8 +85,17 @@ struct BlockCard: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(block.area.fill(palette)))
-        .opacity(block.isFinished ? Tokens.Alpha.disabled : 1)
+        // A finished block fades its fill, not its text, so the title still reads (7:1 or more).
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+            .fill(block.isFinished ? AnyShapeStyle(block.area.fill(palette).opacity(Tokens.Alpha.disabled))
+                                   : AnyShapeStyle(block.area.fill(palette))))
+        .animation(Motion.state(reduceMotion), value: expanded)
+    }
+
+    /// "08:00 to 09:30", read by VoiceOver with the block.
+    private var timeText: String? {
+        guard let start = block.start, let end = block.end else { return nil }
+        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))" + (expanded ? ", tap to close" : ", tap to open")
     }
 
     /// "done", "not needed", "started" or "planned": what VoiceOver and the UI tests read.
@@ -101,20 +113,20 @@ struct BlockCard: View {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                 Text(block.title)
                     .strikethrough(isDone)
-                    .font(.system(size: Tokens.Text.md, weight: .semibold))
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
                     .lineLimit(expanded ? nil : 1)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if role == .current, let item = item {
                     Text("\(TimelineLayout.minutesLeft(item, now: now)) min left")
-                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .monospacedDigit()
                 }
             }
             if !expanded, TimelineLayout.showsStep(minutes: block.minutes), let step = block.firstStep, !step.isEmpty {
                 Text(step)
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -132,19 +144,19 @@ struct BlockCard: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             if role == .current, let item = item {
                 Text("\(TimelineLayout.minutesLeft(item, now: now)) min left, until \(TimelineLayout.clock(item.end))")
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(ink)
                     .accessibilityIdentifier("block.\(block.id).left")
             } else if let start = block.start, let end = block.end {
                 Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))")
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(ink)
             }
             if let step = block.firstStep, !step.isEmpty {
                 Text(step)
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -152,41 +164,47 @@ struct BlockCard: View {
         }
     }
 
-    /// Current: Open timer and Done, then Not needed and Replan from now. Another open block:
-    /// Start and Done, then Not needed and Replan from now. A finished block: the way back.
+    /// Current: Open timer and Done, then Not needed and Replan. Another open block: Start and
+    /// Done, then Not needed and Replan. A finished block: the way back. Two per row with labels
+    /// that never shrink; one per row at the largest text sizes. Pills use the card's own ink.
     @ViewBuilder
     private var buttons: some View {
+        let area = block.isFinished ? BlockArea.neutral : block.area
         if block.isFinished {
             Button(undoTitle) { actions.undo(block.id) }
-                .buttonStyle(PillButtonStyle(primary: false))
+                .buttonStyle(OnFillButtonStyle(area: .neutral, primary: false))
                 .accessibilityIdentifier("block.\(block.id).undo")
+                .accessibilityLabel("\(undoTitle): \(block.title)")
         } else {
+            let stacked = typeSize.isAccessibilitySize
+            let row = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
             VStack(spacing: Tokens.Space.s2) {
-                HStack(spacing: Tokens.Space.s2) {
+                row {
                     if role == .current {
-                        Button("Open timer") { actions.openTimer(block.id) }
-                            .buttonStyle(PillButtonStyle(primary: true))
+                        Button(block.state == Block.stateStarted ? "Open timer" : "Start") { actions.openTimer(block.id) }
+                            .buttonStyle(OnFillButtonStyle(area: area, primary: true))
                             .accessibilityIdentifier("block.\(block.id).timer")
                     } else {
                         Button("Start") { actions.start(block.id) }
-                            .buttonStyle(PillButtonStyle(primary: startIsPrimary))
+                            .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary))
                             .accessibilityIdentifier("block.\(block.id).start")
                     }
                     Button("Done") { actions.done(block.id) }
-                        .buttonStyle(PillButtonStyle(primary: false))
+                        .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).done")
+                        .accessibilityLabel("Done: \(block.title)")
                 }
-                HStack(spacing: Tokens.Space.s2) {
+                row {
                     Button("Not needed") { actions.notNeeded(block.id) }
-                        .buttonStyle(PillButtonStyle(primary: false))
+                        .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).notneeded")
-                    Button("Replan from now") { actions.replan() }
-                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityLabel("Not needed: \(block.title)")
+                    Button("Replan") { actions.replan() }
+                        .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).replan")
+                        .accessibilityHint("Choose Now, Later or Keep for each missed block")
                 }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
         }
     }
 }

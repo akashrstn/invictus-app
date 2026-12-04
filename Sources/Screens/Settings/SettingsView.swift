@@ -23,14 +23,14 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Settings")
-                        .font(.display(Tokens.Text.xxl))
+                        .scaledDisplay(Tokens.Text.xxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.settings")
                     Spacer()
                     if let onDone {
                         Button("Done", action: onDone)
-                            .font(.system(size: Tokens.Text.md, weight: .semibold))
+                            .scaledFont(Tokens.Text.md, weight: .semibold)
                             .foregroundStyle(palette.ink)
                             .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
                             .accessibilityIdentifier("settings.done")
@@ -111,7 +111,7 @@ struct SettingsView: View {
                 .truncationMode(.middle)
                 .accessibilityIdentifier(id)
         }
-        .font(.system(size: Tokens.Text.md))
+        .scaledFont(Tokens.Text.md)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
     }
@@ -133,11 +133,11 @@ struct SignatureCard: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                 Text("\(days)")
-                    .font(.display(Tokens.Text.xxxl))
+                    .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .monospacedDigit()
                     .foregroundStyle(accent)
                 Text(days == 1 ? "day until the app needs refreshing" : "days until the app needs refreshing")
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.ink)
             }
             .accessibilityElement(children: .combine)
@@ -154,7 +154,7 @@ struct SignatureCard: View {
 
             HStack {
                 Text(clock.byLabel())
-                    .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.muted)
                 Spacer()
                 if warning {

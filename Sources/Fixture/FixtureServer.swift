@@ -54,7 +54,7 @@ final class FixtureServer: @unchecked Sendable {
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
-    init(now: @escaping () -> Date = { Date() }) {
+    init(now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
@@ -345,6 +345,8 @@ final class FixtureServer: @unchecked Sendable {
         case "replan_from_now":
             _ = replacePlanLocked(day: data["day"] as? String ?? today)
             dropped = nil
+        case "replan_blocks":
+            dropped = replanBlocksLocked(data)
         case "add_small_task":
             if let taskId = data["id"] as? String {
                 if row(in: "small_tasks", id: taskId) == nil {
@@ -606,6 +608,32 @@ final class FixtureServer: @unchecked Sendable {
         tables[table] = rows
         seq += 1
         log.append((seq: seq, table: table, id: id))
+    }
+
+    /// The real server's replan_blocks, checked only for what the phone saw (the server's own
+    /// tests cover the rest): all of it or none.
+    private func replanBlocksLocked(_ data: [String: Any]) -> String? {
+        guard let moves = data["moves"] as? [[String: Any]], !moves.isEmpty else { return "no moves" }
+        for move in moves {
+            guard let id = move["block_id"] as? String, let block = row(in: "blocks", id: id) else { return "stale" }
+            if (block["state"] as? String) != "planned" { return "stale" }
+            if (block["start_at"] as? String) != (move["seen_start_at"] as? String)
+                || (block["end_at"] as? String) != (move["seen_end_at"] as? String) { return "stale" }
+        }
+        for move in moves {
+            guard let id = move["block_id"] as? String, var block = row(in: "blocks", id: id) else { continue }
+            switch move["choice"] as? String {
+            case "now":
+                block["start_at"] = move["start_at"]
+                block["end_at"] = move["end_at"]
+            case "later":
+                block["state"] = "not_needed"
+            default:
+                continue
+            }
+            put(block, in: "blocks")
+        }
+        return nil
     }
 
     private func todayBlocksLocked() -> [[String: Any]] {

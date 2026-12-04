@@ -13,18 +13,18 @@ struct EmptyStateView: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text(title)
-                .font(.display(Tokens.Text.xxxl))
+                .scaledDisplay(Tokens.Text.xxxl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(identifier)
             Spacer()
             VStack(spacing: Tokens.Space.s3) {
                 Image(systemName: symbol)
-                    .font(.system(size: 40, weight: .semibold))
+                    .scaledFont(40, weight: .semibold)
                     .foregroundStyle(palette.muted)
                     .accessibilityHidden(true)
                 Text(line)
-                    .font(.system(size: Tokens.Text.md))
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
                     .multilineTextAlignment(.center)
             }
