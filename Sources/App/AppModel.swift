@@ -24,6 +24,8 @@ final class AppModel {
 
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
+    /// Routine notes and the steps ticked on this phone (N11).
+    let routines: RoutinesStore
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
@@ -57,6 +59,7 @@ final class AppModel {
         }
 
         self.money = MoneyStore(cacheURL: (options.fixtureServer || options.isUnitTestHost) ? nil : MoneyStore.defaultCacheURL)
+        self.routines = RoutinesStore(container: container)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -215,6 +218,9 @@ final class AppModel {
         engine = made
         focus.actions = BlockActions(engine: made)
         money.fetch = { try await api.money() }
+        let routineStore = routines
+        made.onRoutines = { payload in routineStore.serverUpdate(payload) }
+        routines.perform = { [weak made] draft in made?.perform(draft) }
         serverAddress = url.absoluteString
         made.startNetworkMonitor()
         if isActive { made.sceneBecameActive() }
@@ -227,5 +233,6 @@ final class AppModel {
         engine = nil
         focus.actions = nil
         money.fetch = nil
+        routines.perform = nil
     }
 }

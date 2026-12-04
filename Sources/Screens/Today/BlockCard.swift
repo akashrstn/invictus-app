@@ -32,6 +32,8 @@ struct BlockCardActions {
     var notNeeded: (String) -> Void = { _ in }
     var replan: () -> Void = {}
     var openTimer: (String) -> Void = { _ in }
+    /// A routine block opens to its steps (N11).
+    var openRoutine: (String) -> Void = { _ in }
 }
 
 /// One block on the timeline: an area-coloured rounded rectangle, at least as tall as its slot.
@@ -159,6 +161,12 @@ struct BlockCard: View {
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(ink)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if block.linkType == "routine" {
+                Button("Steps") { actions.openRoutine(block.id) }
+                    .buttonStyle(OnFillButtonStyle(area: block.isFinished ? .neutral : block.area, primary: false))
+                    .accessibilityIdentifier("block.\(block.id).steps")
+                    .accessibilityLabel("Steps: \(block.title)")
             }
             buttons
         }
