@@ -38,6 +38,8 @@ final class SyncEngine {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
+    /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
+    @ObservationIgnored var onRoutines: (@MainActor (RoutinesPayload) -> Void)?
 
     init(container: ModelContainer, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         let context = container.mainContext
@@ -297,6 +299,11 @@ final class SyncEngine {
         let nightNow = response.night ?? .empty
         state.nightJSON = nightNow.cacheData()
         night = nightNow
+        // The routines object: kept as it was when the server sends none (an older server).
+        if let routines = response.routines {
+            state.routinesJSON = routines.cacheData()
+            onRoutines?(routines)
+        }
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try queue.reapplyOptimistic()
         try context.save()

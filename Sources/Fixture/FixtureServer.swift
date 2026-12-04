@@ -39,6 +39,8 @@ final class FixtureServer: @unchecked Sendable {
     private var syncRequests = 0
     private var applied = 0
     private var today = ""
+    /// Night 11: routine steps ticked, "<routine>|<day>|<step>" -> done (invented routines).
+    private var routineSteps: [String: Bool] = [:]
     /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
     private var planAfterSend: (state: String, reasons: [String])?
     private var inboxSentAt: Date?
@@ -310,10 +312,46 @@ final class FixtureServer: @unchecked Sendable {
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
+            "routines": routinesLocked(),
             "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
         ]
+    }
+
+    // MARK: - Routines (night 11, invented)
+
+    /// Steps ticked on the fixture server for a routine on a day (tests).
+    func routineStepsTicked(routine: String, day: String) -> [Int] {
+        locked { routineSteps.filter { $0.value && $0.key.hasPrefix("\(routine)|\(day)|") }
+            .compactMap { Int($0.key.split(separator: "|").last ?? "") }.sorted() }
+    }
+
+    /// The routines object: the fixture day's routine block links "Evening reset"; one more
+    /// routine is still new, so a new routine is not offered yet.
+    private func routinesLocked() -> [String: Any] {
+        let steps = ["Put the dark wash on", "Wipe the kitchen side", "Clear the desk"]
+        var runs: [[String: Any]] = []
+        let ticked = routineSteps.filter { $0.key.hasPrefix("Evening reset|\(today)|") }
+        if !ticked.isEmpty {
+            let stepRows: [[String: Any]] = ticked.compactMap { entry -> [String: Any]? in
+                guard let n = Int(entry.key.split(separator: "|").last ?? "") else { return nil }
+                return ["step": n, "done": entry.value]
+            }.sorted { ($0["step"] as? Int ?? 0) < ($1["step"] as? Int ?? 0) }
+            let run: [String: Any] = ["routine": "Evening reset", "day": today, "done": false, "steps": stepRows]
+            runs.append(run)
+        }
+        let everyDay = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        let eveningRate: [String: Any] = ["history_days": 20, "due": 14, "done": 12, "percent": 85, "held": true]
+        let morningRate: [String: Any] = ["history_days": 6, "due": 6, "done": 5, "percent": 83, "held": false,
+                                          "short": "6 of 14 days so far"]
+        let evening: [String: Any] = ["name": "Evening reset", "status": "active", "anchor": "after Gym", "length": 30,
+                                      "days": everyDay, "steps": steps, "rate": eveningRate]
+        let morning: [String: Any] = ["name": "Morning", "status": "active", "anchor": "after wake", "length": 15,
+                                      "days": everyDay, "steps": ["Glass of water", "Brush teeth"], "rate": morningRate]
+        let short: [[String: Any]] = [["name": "Morning", "reason": "6 of 14 days so far"]]
+        let routines: [[String: Any]] = [evening, morning]
+        return ["routines": routines, "can_add": false, "short": short, "runs": runs]
     }
 
     // MARK: - Actions
@@ -423,6 +461,14 @@ final class FixtureServer: @unchecked Sendable {
                 dropped = nil
             } else {
                 dropped = "reason too short"
+            }
+        case "tick_routine_step":
+            if let routine = data["routine"] as? String, let day = data["day"] as? String,
+               let step = data["step"] as? Int, let done = data["done"] as? Bool, step >= 1 {
+                routineSteps["\(routine)|\(day)|\(step)"] = done
+                dropped = nil
+            } else {
+                dropped = "bad step"
             }
         default:
             dropped = "unknown action"
