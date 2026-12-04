@@ -47,8 +47,11 @@ final class FixtureServer: @unchecked Sendable {
     private var inboxSends = 0
     /// N6: captures by id ({type, title, route, state}), the review inbox, and the captures sorted
     /// on their own (newest first), as the night's `inbox` and `sorted`.
-    private var captureRows: [String: [String: Any]] = [:]
-    private var reviewRows: [[String: Any]] = FixtureServer.seedReview
+    private var captureRows: [String: [String: Any]] = [
+        "cap-seed-2": ["type": "text", "title": "Shift at Example Cafe, Sat 10:00", "route": "event", "state": "routed"],
+        "cap-seed-3": ["type": "link", "title": "https://example.com/watch/demo-chords", "route": "summary", "state": "summarised"],
+    ]
+    private var reviewRows: [[String: Any]] = FixtureServer.seedReview + [FixtureServer.seedSummarised]
     private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
     private var uploadCount = 0
     /// How long after send_inbox the flipped plan state shows: long enough that only a later
@@ -251,6 +254,9 @@ final class FixtureServer: @unchecked Sendable {
             guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }
             uploadCount += 1
             return answer(201, ["name": UUID().uuidString.lowercased() + ".jpg", "size": body.count])
+        case ("GET", "/app/v1/audit"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, ["rows": auditLocked(), "more": false])
         case ("POST", "/app/v1/actions"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             actionRequests += 1
@@ -589,6 +595,37 @@ final class FixtureServer: @unchecked Sendable {
          "choices": ["task", "bin"]],
     ]
 
+    /// N7: a summarised link waiting in the review inbox (invented).
+    static let seedSummarised: [String: Any] = [
+        "id": "rvc-cap-seed-3", "kind": "capture", "title": "https://example.com/watch/demo-chords",
+        "line": "Summarised: suggests Small tasks (Free time)",
+        "choices": ["task", "thought", "quote", "event", "keep", "bin"], "capture_id": "cap-seed-3",
+        "suggestion": "task", "area": "Free time", "summary_title": "Demo chord video", "summary_read": "full",
+        "summary": "## What it is\nAn invented video about three guitar chords.\n\n## Five most useful points\n"
+            + "1. Start with G, C and D.\n2. Keep the thumb behind the neck.\n3. Strum down on each beat.\n"
+            + "4. Switch chords slowly first.\n5. Practise five minutes a day.\n\n## Dated\nNothing dated.\n\n"
+            + "## Suggested route\nA Small task in Free time: practise the three chords.",
+    ]
+
+    /// N7: the audit log, newest first (invented). The capture filing can be undone.
+    private func auditLocked() -> [[String: Any]] {
+        var rows: [[String: Any]] = []
+        let seedUndone = captureRows["cap-seed-2"]?["route"] as? String == "review"
+        if seedUndone {
+            rows.append(["id": "audit-undo-seed-2", "at": "2026-12-07T09:05:00.000Z", "who": "You",
+                         "line": "Capture undone", "detail": "Shift at Example Cafe, Sat 10:00"])
+        }
+        rows.append(["id": "audit-seed-3", "at": "2026-12-07T09:02:00.000Z", "who": "Invictus",
+                     "line": "Capture summarised", "detail": "Demo chord video"])
+        var filed: [String: Any] = ["id": "audit-seed-2", "at": "2026-12-07T09:01:00.000Z", "who": "Invictus",
+                                    "line": "Added to Events, 2026-12-12 10:00", "detail": "Shift at Example Cafe, Sat 10:00"]
+        if !seedUndone { filed["undo"] = ["type": "undo_capture", "data": ["capture_id": "cap-seed-2"]] }
+        rows.append(filed)
+        rows.append(["id": "audit-seed-1", "at": "2026-12-06T22:10:00.000Z", "who": "You",
+                     "line": "Replanned from now", "detail": NSNull()])
+        return rows
+    }
+
     static let seedSorted: [[String: Any]] = [
         ["id": "cap-seed-2", "title": "Shift at Example Cafe, Sat 10:00", "route": "event", "state": "routed"],
     ]
@@ -648,7 +685,7 @@ final class FixtureServer: @unchecked Sendable {
             return (nil, ["capture_id": id, "state": "in_review"])
         case "review_capture":
             guard let id = data["capture_id"] as? String else { return ("missing capture_id", [:]) }
-            guard let choice = data["choice"] as? String, FixtureServer.captureChoices.contains(choice) else {
+            guard let choice = data["choice"] as? String, (FixtureServer.captureChoices + ["keep"]).contains(choice) else {
                 return ("bad choice", [:])
             }
             guard reviewRows.contains(where: { ($0["capture_id"] as? String) == id }) else { return ("already sorted", [:]) }

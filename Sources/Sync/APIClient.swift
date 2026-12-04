@@ -67,6 +67,16 @@ final class APIClient {
         return try decode(UploadResponse.self, from: data).name
     }
 
+    /// GET /app/v1/audit (N7): the audit log, newest first, a page at a time. `before` is the
+    /// previous page's `before`.
+    func audit(before: String? = nil, limit: Int = 50) async throws -> AuditPage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        let request = try makeRequest("GET", path: "audit", query: query)
+        let data = try await perform(request)
+        return try decode(AuditPage.self, from: data)
+    }
+
     // MARK: - Plumbing
 
     private func makeRequest(_ method: String, path: String, query: [URLQueryItem] = [],
@@ -167,6 +177,8 @@ struct ActionResult: Decodable, Equatable {
     var route: String? = nil
     var line: String? = nil
     var undoable: Bool? = nil
+    /// N7: filed at the "do quietly" level, so no toast.
+    var quiet: Bool? = nil
 }
 
 struct UploadResponse: Decodable {

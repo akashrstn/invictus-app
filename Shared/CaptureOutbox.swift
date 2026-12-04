@@ -117,23 +117,36 @@ struct CaptureOutbox {
 
 #if canImport(UIKit)
 /// A capture's image as it is sent: JPEG, at most 2000 px on its long side (design note: the phone
-/// resizes before upload; the server takes at most 8 MB).
+/// resizes before upload; the server takes at most 8 MB), and under 1 MB (N7: the server copies it
+/// as it is into the vault for the summariser, and that copy must be under 1 MB).
 enum CaptureImage {
     static let maxPixels: CGFloat = 2000
+    static let maxBytes = 1_000_000
+    private static let qualities: [CGFloat] = [0.8, 0.65, 0.5, 0.35]
 
     static func prepare(_ data: Data) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
         let size = image.size
         let longest = max(size.width, size.height)
         guard longest > 0 else { return nil }
-        let scale = min(1, maxPixels / longest)
-        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: target))
+        var scale = min(1, maxPixels / longest)
+        var last: Data? = nil
+        // Lower the quality first, then the size, until the JPEG is under 1 MB.
+        for _ in 0..<6 {
+            let target = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
+            let format = UIGraphicsImageRendererFormat.default()
+            format.scale = 1
+            let resized = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+                image.draw(in: CGRect(origin: .zero, size: target))
+            }
+            for quality in qualities {
+                guard let jpeg = resized.jpegData(compressionQuality: quality) else { return nil }
+                last = jpeg
+                if jpeg.count < maxBytes { return jpeg }
+            }
+            scale *= 0.75
         }
-        return resized.jpegData(compressionQuality: 0.8)
+        return last
     }
 }
 #endif

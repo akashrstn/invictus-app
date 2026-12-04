@@ -106,6 +106,9 @@ struct ReviewInboxSection: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("night.review.item.\(item.id)")
+            if let summary = item.summary, !summary.isEmpty {
+                SummaryPreview(itemId: item.id, summary: summary)
+            }
             buttons(item)
         }
         .padding(Tokens.Space.s4)
@@ -242,6 +245,7 @@ struct ReviewInboxSection: View {
         case "thought": return "Thought"
         case "quote": return "Quote"
         case "summary": return "Summarise"
+        case "keep": return "Keep"
         case "bin": return "Bin"
         default: return choice.capitalized
         }
@@ -250,7 +254,8 @@ struct ReviewInboxSection: View {
     private func symbol(_ item: ReviewEntry) -> String {
         switch item.kind {
         case ReviewEntry.kindDraft: return "square.stack"
-        case ReviewEntry.kindCapture: return "tray"
+        case ReviewEntry.kindCapture: return item.summary == nil ? "tray" : "doc.text"
+        case "quiet_application": return "envelope"
         default: return "checkmark.circle"
         }
     }

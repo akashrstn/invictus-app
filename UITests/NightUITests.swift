@@ -163,6 +163,15 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["night.review.item.rvc-cap-seed-1"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["night.review.sorted.cap-seed-2"].exists)
+        // N7: a summarised link shows its summary, folded until opened.
+        let summary = app.descendants(matching: .any)["night.review.rvc-cap-seed-3.summary"]
+        TodayUITests.scrollTo(summary, in: app)
+        XCTAssertTrue(summary.exists)
+        XCTAssertFalse(app.staticTexts["5. Practise five minutes a day."].exists, "folded")
+        let toggle = app.buttons["night.review.rvc-cap-seed-3.summary.toggle"]
+        TodayUITests.scrollTo(toggle, in: app)
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].waitForExistence(timeout: 5))
 
         let approve = app.buttons["night.review.draft-cmoda-04.approve"]
         TodayUITests.scrollTo(approve, in: app)
