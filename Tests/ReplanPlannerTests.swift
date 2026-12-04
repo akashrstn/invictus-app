@@ -95,7 +95,7 @@ final class ReplanPlannerTests: XCTestCase {
         XCTAssertEqual(choices, ["short": .now, "board": .later, "plain": .keep])
         let entries = p.preview(choices)
         XCTAssertTrue(ReplanPlanner.canConfirm(entries))
-        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Starts at the next free time.")
+        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Fits the gap before rest.")
     }
 
     func testNoRoomBlocksConfirmUntilChanged() {

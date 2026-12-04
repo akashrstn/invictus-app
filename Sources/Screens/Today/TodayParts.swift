@@ -68,7 +68,8 @@ struct TimelineColumn<Card: View>: View {
         }
         .overlay(alignment: .topLeading) {
             if let nowMark, nowMark.segment == segment {
-                NowLine(time: TimelineLayout.clock(now))
+                // Over a block card, only the rail carries the mark, so no text is struck through.
+                NowLine(time: TimelineLayout.clock(now), across: !isBlock(segment))
                     .padding(.leading, railWidth - 7)
                     .offset(y: nowMark.offset - 4)
             }
@@ -76,9 +77,15 @@ struct TimelineColumn<Card: View>: View {
     }
 }
 
-/// The now marker: a dot on the rail and a line across.
+private func isBlock(_ segment: TimelineLayout.Segment) -> Bool {
+    if case .block = segment { return true }
+    return false
+}
+
+/// The now marker: a dot on the rail and a line across (or a short tick when over a card).
 struct NowLine: View {
     let time: String
+    var across = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -89,7 +96,8 @@ struct NowLine: View {
                 .frame(width: 8, height: 8)
             Rectangle()
                 .fill(palette.ink)
-                .frame(height: 2)
+                .frame(width: across ? nil : 10, height: 2)
+            if !across { Spacer(minLength: 0) }
         }
         .frame(height: 8)
         .allowsHitTesting(false)

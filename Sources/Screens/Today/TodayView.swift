@@ -25,6 +25,7 @@ struct TodayView: View {
     /// The replan sheet, and his choices in it: kept after a cancel or a refused replan, so
     /// opening it again shows what he chose (a draft is never lost).
     @State private var showingReplan = false
+    @State private var showingEarlier = false
     @State private var replanChoices: [String: ReplanChoice] = [:]
     /// "Moved 2 blocks" for a few seconds after he confirms.
     @State private var replannedLine: String?
@@ -109,7 +110,18 @@ struct TodayView: View {
                         let featured = summary.featuredId.flatMap { id in
                             today.first { $0.id == id }?.kind == "fixed" ? nil : id
                         }
-                        timeline(today, dayKey: dayKey, now: now, featured: featured)
+                        // Finished blocks already over fold into one line; Open all shows them.
+                        let earlier = today.filter { $0.isFinished && ($0.end.map { $0 <= now } ?? false) }
+                        let folded = !earlier.isEmpty && !showingEarlier && openMode != .open
+                        if !earlier.isEmpty {
+                            EarlierRow(titles: earlier.map(\.title), open: !folded) {
+                                withAnimation(Motion.state(reduceMotion)) { showingEarlier.toggle() }
+                            }
+                        }
+                        let shown = folded ? today.filter { block in !earlier.contains { $0.id == block.id } } : today
+                        if !shown.isEmpty {
+                            timeline(shown, dayKey: dayKey, now: now, featured: featured)
+                        }
                     }
                 }
                 if !due.isEmpty {

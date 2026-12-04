@@ -264,3 +264,34 @@ struct StatusLine: View {
         .contentShape(Rectangle())
     }
 }
+
+/// "Earlier: Porridge, done" or "Earlier: 3 done": the finished part of the day in one quiet
+/// line that opens it, so the screen starts with what is next.
+struct EarlierRow: View {
+    let titles: [String]
+    let open: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        let text = titles.count == 1 ? "Earlier: \(titles[0]), done" : "Earlier: \(titles.count) done"
+        Button(action: action) {
+            HStack(spacing: Tokens.Space.s2) {
+                Text(open ? "Hide earlier" : text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: open ? "chevron.up" : "chevron.down")
+                    .accessibilityHidden(true)
+            }
+            .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+            .foregroundStyle(palette.muted)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(open ? "Hide earlier blocks" : text)
+        .accessibilityHint(open ? "" : "Shows finished blocks")
+        .accessibilityIdentifier("today.earlier")
+    }
+}

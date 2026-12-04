@@ -220,8 +220,11 @@ struct ReplanPlanner {
                 if case let .slot(s, e) = other.destination { around.append((other.item.title, s, e)) }
             }
             let before = around.first { $0.end == start }
-            let after = around.first { $0.start == end }
+            // Only what stays put counts as after: a block moved here later is named on its own row.
+            let staying = items.filter { !leaving.contains($0.id) && $0.state != Block.stateNotNeeded }
+            let after = staying.first { $0.start == end }
             if let before, let after { return "Fits exactly between \(before.title) and \(after.title)." }
+            if let after { return "Fits the gap before \(after.title)." }
             if let before { return "Right after \(before.title)." }
             if start == earliest { return "Starts at the next free time." }
             return "The first free time it fits."

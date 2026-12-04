@@ -12,6 +12,15 @@ final class TodayUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND NOT (identifier CONTAINS '.start' OR identifier CONTAINS '.done' OR identifier CONTAINS '.replan' OR identifier CONTAINS '.timer' OR identifier CONTAINS '.notneeded' OR identifier CONTAINS '.undo')"))
     }
 
+    /// Opens the folded finished blocks, if the clock has put any under "Earlier".
+    static func openEarlier(in app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        let earlier = app.buttons["today.earlier"]
+        if earlier.waitForExistence(timeout: 3), earlier.label.hasPrefix("Earlier") {
+            earlier.tap()
+        }
+    }
+
     /// Swipes up until the element can be tapped and sits clear of the floating tab bar and +,
     /// a few times at most, then lets the scroll settle (a tap during a fling only stops it).
     static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
@@ -33,7 +42,8 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["gear"].exists)
 
-        // The fixture day has 7 blocks, Porridge done.
+        // The fixture day has 7 blocks, Porridge done (folded under Earlier once it is over).
+        TodayUITests.openEarlier(in: app)
         let rows = TodayUITests.blockRows(in: app)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(rows.count, 7)
@@ -65,6 +75,7 @@ final class TodayUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState"]
         app.launch()
 
+        TodayUITests.openEarlier(in: app)
         let rows = TodayUITests.blockRows(in: app)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
         // Porridge is done, so it is never open by default; opened, it offers the way back.
