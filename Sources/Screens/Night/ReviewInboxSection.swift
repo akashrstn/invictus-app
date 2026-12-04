@@ -1,0 +1,319 @@
+import SwiftUI
+
+/// The review inbox on the night screen (N6 task 7, N8 task 4; design pick 10C, needs you first).
+/// What the server could not place comes first, each with its choices; what was sorted on its own
+/// in the last day follows, quieter, with Undo. A choice is an action: the item leaves the list
+/// at once, and comes back on the next sync only if the server turned the choice down (then the
+/// one-line notice says why).
+struct ReviewInboxSection: View {
+    let items: [ReviewEntry]
+    let sorted: [SortedCapture]
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+
+    /// Items chosen on this screen, hidden until the next sync answers.
+    @State private var hidden = Set<String>()
+    @State private var choosing: ReviewEntry?
+    @State private var areaFor: ReviewEntry?
+    @State private var editing: ReviewEntry?
+    @State private var editTitle = ""
+    @State private var eventFor: ReviewEntry?
+
+    private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
+    private var needs: [ReviewEntry] { items.filter { !hidden.contains($0.id) } }
+    private var done: [SortedCapture] { sorted.filter { !hidden.contains("sorted:" + $0.id) } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+            Text("Review inbox")
+                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .foregroundStyle(palette.muted)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("night.review.inbox")
+            Text(needs.isEmpty ? "Nothing needs you" : "Needs you (\(needs.count))")
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
+                .foregroundStyle(palette.muted)
+                .accessibilityIdentifier("night.review.needs")
+            ForEach(needs) { item in
+                card(item)
+            }
+            if !done.isEmpty {
+                Text("Sorted on its own (\(done.count))")
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
+                    .foregroundStyle(palette.muted)
+                    .padding(.top, Tokens.Space.s2)
+                ForEach(done) { capture in
+                    sortedRow(capture)
+                }
+            }
+        }
+        .onChange(of: items) { _, _ in hidden.removeAll() }
+        .onChange(of: sorted) { _, _ in hidden.removeAll() }
+        .confirmationDialog("File it as", isPresented: isPresented($choosing), titleVisibility: .visible,
+                            presenting: choosing) { item in
+            captureChoices(item)
+        }
+        .confirmationDialog("Which area?", isPresented: isPresented($areaFor), titleVisibility: .visible,
+                            presenting: areaFor) { item in
+            ForEach(SmallTaskRules.areas, id: \.self) { area in
+                Button(area) { chooseTask(item, area: area) }
+            }
+        }
+        .alert("Edit the chunk", isPresented: isPresented($editing), presenting: editing) { item in
+            TextField("Title", text: $editTitle)
+            Button("Approve") { approveEdited(item) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its id, length and first step stay.")
+        }
+        .sheet(item: $eventFor) { item in
+            ReviewEventSheet(item: item) { title, date, start in
+                eventFor = nil
+                settle(item, .reviewCapture(item.captureId ?? "", choice: "event", title: title, date: date, start: start))
+            } onCancel: {
+                eventFor = nil
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: - Needs you
+
+    private func card(_ item: ReviewEntry) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+            HStack(alignment: .top, spacing: Tokens.Space.s3) {
+                Image(systemName: symbol(item))
+                    .scaledFont(18)
+                    .foregroundStyle(palette.ink)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(item.line)
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                    if let first = item.first, !first.isEmpty {
+                        Text("First step: " + first)
+                            .scaledFont(Tokens.Text.sm)
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("night.review.item.\(item.id)")
+            buttons(item)
+        }
+        .padding(Tokens.Space.s4)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func buttons(_ item: ReviewEntry) -> some View {
+        HStack(spacing: Tokens.Space.s2) {
+            switch item.kind {
+            case ReviewEntry.kindDraft:
+                choiceButton("Approve", id: "\(item.id).approve", primary: true) {
+                    settle(item, .approveDraft(item.id, choice: "approve"))
+                }
+                choiceButton("Edit", id: "\(item.id).edit") {
+                    editTitle = item.title
+                    editing = item
+                }
+                choiceButton("Bin", id: "\(item.id).bin") {
+                    settle(item, .approveDraft(item.id, choice: "bin"))
+                }
+            case ReviewEntry.kindCapture:
+                if let suggestion = item.suggestion, suggestion != "review", item.choices.contains(suggestion) {
+                    choiceButton(label(for: suggestion), id: "\(item.id).suggested", primary: true) {
+                        choose(item, suggestion)
+                    }
+                }
+                choiceButton("Choose", id: "\(item.id).choose") { choosing = item }
+                choiceButton("Bin", id: "\(item.id).bin") { choose(item, "bin") }
+            default:
+                choiceButton("Make it a task", id: "\(item.id).task", primary: true) { areaFor = item }
+                choiceButton("Bin", id: "\(item.id).bin") {
+                    settle(item, .resolveReview(item.id, choice: "bin"))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func captureChoices(_ item: ReviewEntry) -> some View {
+        ForEach(item.choices.filter { $0 != "bin" }, id: \.self) { choice in
+            Button(label(for: choice)) { choose(item, choice) }
+        }
+        Button("Bin", role: .destructive) { choose(item, "bin") }
+        Button("Later", role: .cancel) {}
+    }
+
+    private func choose(_ item: ReviewEntry, _ choice: String) {
+        guard let captureId = item.captureId else { return }
+        switch choice {
+        case "task": areaFor = item
+        case "event": eventFor = item
+        default: settle(item, .reviewCapture(captureId, choice: choice))
+        }
+    }
+
+    private func chooseTask(_ item: ReviewEntry, area: String) {
+        if item.kind == ReviewEntry.kindCapture, let captureId = item.captureId {
+            settle(item, .reviewCapture(captureId, choice: "task", area: area))
+        } else {
+            settle(item, .resolveReview(item.id, choice: "task", area: area))
+        }
+    }
+
+    private func approveEdited(_ item: ReviewEntry) {
+        let title = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        settle(item, .approveDraft(item.id, choice: title == item.title ? "approve" : "edit",
+                                   title: title == item.title ? nil : title))
+    }
+
+    private func settle(_ item: ReviewEntry, _ draft: ActionDraft) {
+        hidden.insert(item.id)
+        model.engine?.perform(draft)
+    }
+
+    // MARK: - Sorted on its own
+
+    private func sortedRow(_ capture: SortedCapture) -> some View {
+        HStack(spacing: Tokens.Space.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(capture.title)
+                    .scaledFont(Tokens.Text.md)
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(2)
+                Text(capture.line)
+                    .scaledFont(Tokens.Text.sm)
+                    .foregroundStyle(palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button {
+                hidden.insert("sorted:" + capture.id)
+                model.engine?.perform(.undoCapture(capture.id))
+            } label: {
+                Text("Undo")
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
+                    .foregroundStyle(palette.ink)
+                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("night.review.sorted.\(capture.id).undo")
+        }
+        .opacity(0.85)
+        .accessibilityIdentifier("night.review.sorted.\(capture.id)")
+    }
+
+    // MARK: - Pieces
+
+    private func choiceButton(_ title: String, id: String, primary: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(primary ? palette.buttonInk : palette.ink)
+                .padding(.horizontal, Tokens.Space.s3)
+                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                .background(Capsule().fill(primary ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("night.review.\(id)")
+    }
+
+    private func label(for choice: String) -> String {
+        switch choice {
+        case "event": return "Event"
+        case "task": return "Small task"
+        case "thought": return "Thought"
+        case "quote": return "Quote"
+        case "summary": return "Summarise"
+        case "bin": return "Bin"
+        default: return choice.capitalized
+        }
+    }
+
+    private func symbol(_ item: ReviewEntry) -> String {
+        switch item.kind {
+        case ReviewEntry.kindDraft: return "square.stack"
+        case ReviewEntry.kindCapture: return "tray"
+        default: return "checkmark.circle"
+        }
+    }
+
+    private func isPresented(_ binding: Binding<ReviewEntry?>) -> Binding<Bool> {
+        Binding(get: { binding.wrappedValue != nil }, set: { if !$0 { binding.wrappedValue = nil } })
+    }
+}
+
+/// "Event" from the review inbox: a title, a date and a start time, filled from the capture where
+/// the server could read them.
+struct ReviewEventSheet: View {
+    let item: ReviewEntry
+    let onSave: (_ title: String, _ date: String, _ start: String) -> Void
+    let onCancel: () -> Void
+
+    @State private var title: String
+    @State private var when: Date
+    @Environment(\.colorScheme) private var scheme
+
+    init(item: ReviewEntry, onSave: @escaping (String, String, String) -> Void, onCancel: @escaping () -> Void) {
+        self.item = item
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _title = State(initialValue: item.title)
+        let base = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        _when = State(initialValue: Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base)
+    }
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+            Text("Add to Events")
+                .scaledDisplay(Tokens.Text.xl, digits: false)
+                .foregroundStyle(palette.ink)
+                .accessibilityIdentifier("review.event")
+            TextField("Title", text: $title)
+                .scaledFont(Tokens.Text.md)
+                .padding(.horizontal, Tokens.Space.s3)
+                .frame(minHeight: Tokens.Size.control)
+                .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
+                .accessibilityIdentifier("review.event.title")
+            DatePicker("Starts", selection: $when, displayedComponents: [.date, .hourAndMinute])
+                .scaledFont(Tokens.Text.md)
+                .accessibilityIdentifier("review.event.when")
+            HStack(spacing: Tokens.Space.s2) {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .accessibilityIdentifier("review.event.cancel")
+                Button("Add") {
+                    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
+                    let date = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+                    let start = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+                    let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onSave(clean.isEmpty ? item.title : clean, date, start)
+                }
+                .buttonStyle(PillButtonStyle())
+                .accessibilityIdentifier("review.event.add")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Tokens.Space.s4)
+        .padding(.top, Tokens.Space.s4)
+        .background(palette.paper.ignoresSafeArea())
+    }
+}

@@ -31,6 +31,8 @@ targets:
         product: Sentry
       # An app extension: XcodeGen embeds it in Invictus.app/PlugIns.
       - target: InvictusWidget
+      # N6: the share extension, embedded the same way.
+      - target: InvictusShare
     # The App Group the widget reads its snapshot from. CI builds unsigned, so it is not
     # enforced there; SideStore signs it (unverified on a free Apple ID: the app works without it).
     entitlements:
@@ -64,6 +66,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.widget
         # NSExtension cannot be set by an INFOPLIST_KEY; the file holds it, the rest is generated.
         INFOPLIST_FILE: Widget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Invictus
+        SKIP_INSTALL: YES
+  InvictusShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+        excludes: ["Info.plist", "*.entitlements"]
+      # Only the outbox: the rest of Shared/ is the widget's and the Live Activity's.
+      - path: Shared/CaptureOutbox.swift
+    entitlements:
+      path: Share/InvictusShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.akashrstn.invictus]
+    settings:
+      base:
+        # Fixed on purpose (night cards, fixed facts): a free Apple ID allows 10 new App IDs a week.
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.akashrstn.invictus.share
+        # NSExtension cannot be set by an INFOPLIST_KEY; the file holds it, the rest is generated.
+        INFOPLIST_FILE: Share/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Invictus
         SKIP_INSTALL: YES
   InvictusTests:

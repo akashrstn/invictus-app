@@ -221,9 +221,11 @@ struct NightView: View {
             let meals = dayPicks.filter { $0.type == Pick.typeMeal }.count
             let gym = dayPicks.contains { $0.type == Pick.typeGym } ? "gym picked" : "no gym"
             let wishes = dayPicks.filter { $0.type == Pick.typeWish }.count
-            return "\(meals) meals, \(gym), \(wishes) wishes"
+            return "\(meals) \(meals == 1 ? "meal" : "meals"), \(gym), \(wishes) \(wishes == 1 ? "wish" : "wishes")"
         case .inbox:
-            return dayPicks.count == 1 ? "1 pick" : "\(dayPicks.count) picks"
+            let picks = dayPicks.count == 1 ? "1 pick" : "\(dayPicks.count) picks"
+            let waiting = night.reviewItems.count
+            return waiting == 0 ? picks : "\(waiting) to review, " + picks
         }
     }
 
@@ -370,13 +372,18 @@ struct NightView: View {
                     .padding(.horizontal, Tokens.Space.s3)
                     .frame(minHeight: Tokens.Size.control)
                     .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
-                    Button("Add", action: addWish)
-                        .scaledFont(Tokens.Text.md, weight: .semibold)
-                        .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.control)
-                        .disabled(trimmedWish.isEmpty)
-                        .opacity(trimmedWish.isEmpty ? Tokens.Alpha.disabled : 1)
-                        .accessibilityIdentifier("night.wish.add")
+                    // The whole 48-point box takes the tap, not only the word (testers, 4 Dec).
+                    Button(action: addWish) {
+                        Text("Add")
+                            .scaledFont(Tokens.Text.md, weight: .semibold)
+                            .foregroundStyle(palette.ink)
+                            .frame(minWidth: Tokens.Size.control, minHeight: Tokens.Size.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(trimmedWish.isEmpty)
+                    .opacity(trimmedWish.isEmpty ? Tokens.Alpha.disabled : 1)
+                    .accessibilityIdentifier("night.wish.add")
                 }
             }
         }
@@ -473,6 +480,8 @@ struct NightView: View {
     private func inboxStep(_ night: NightPayload) -> some View {
         let lines = inboxLines(night)
         return VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+            // N6 / N8 task 4: captures, chunk drafts and tasks waiting for a decision.
+            ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                 sectionLabel("The inbox Claude will read", id: "night.inbox")
                 if lines.isEmpty { emptyLine("Nothing picked yet") }

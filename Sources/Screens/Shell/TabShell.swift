@@ -22,8 +22,8 @@ final class TabBarState {
     var isHidden = false
 }
 
-/// The app once paired: the current screen, a floating pill tab bar (56 high, 16 off the bottom,
-/// centred) and a floating + one row above it at the right. The focus timer covers the screen
+/// The app once paired: the current screen, and one floating row 16 off the bottom: the pill tab
+/// bar and the + beside it on the right. The focus timer covers the screen
 /// while it shows; the tab bar hides then, the + stays.
 struct TabShell: View {
     @Environment(AppModel.self) private var model
@@ -65,8 +65,21 @@ struct TabShell: View {
                 .zIndex(3)
             }
 
-            VStack(alignment: .trailing, spacing: Tokens.Space.s4) {
-                PlusButton { showingCapture = true }
+            // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
+            if let toast = model.capture.toast {
+                ToastLine(text: toast.line, id: "capture.toast", actionTitle: "Undo") {
+                    model.capture.undo(toast)
+                }
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                .transition(.opacity)
+                .zIndex(4)
+            }
+
+            // One row: the pill and the + beside it (testers, 4 Dec: a + one row above the pill
+            // covered buttons and text on the right edge). It stays at the bottom when the keyboard
+            // opens, so it never sits over a text field's Add button.
+            HStack(alignment: .center, spacing: Tokens.Space.s3) {
                 // Hidden while the timer shows or the lock holds the screen; the + stays.
                 let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
                 FloatingTabBar(selection: $selection)
@@ -74,12 +87,15 @@ struct TabShell: View {
                     .opacity(hideTabs ? 0 : 1)
                     .allowsHitTesting(!hideTabs)
                     .accessibilityHidden(hideTabs)
+                PlusButton { showingCapture = true }
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)
             .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .zIndex(2)
         }
+        .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
@@ -87,8 +103,16 @@ struct TabShell: View {
         .environment(tabBar)
         .sheet(isPresented: $showingCapture) {
             CaptureSheet()
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
+        .onReceive(NotificationCenter.default.publisher(for: CaptureIntentBridge.openSheet)) { _ in
+            _ = CaptureIntentBridge.consumeOpen()
+            showingCapture = true
+        }
+        .onAppear {
+            if CaptureIntentBridge.consumeOpen() { showingCapture = true }
         }
     }
 
@@ -146,8 +170,10 @@ struct FloatingTabBar: View {
                     Text(tab.title)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                        .padding(.horizontal, Tokens.Space.s5)
-                        .frame(minWidth: 84, minHeight: Tokens.Size.target)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .frame(minWidth: 76, minHeight: Tokens.Size.target)
                         .background {
                             if selected {
                                 Capsule().fill(palette.button)
@@ -191,62 +217,5 @@ struct PlusButton: View {
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
         .accessibilityLabel("Add")
         .accessibilityIdentifier("plus")
-    }
-}
-
-/// What + will capture. Disabled until capture arrives.
-struct CaptureSheet: View {
-    @Environment(\.colorScheme) private var scheme
-
-    private struct Row: Identifiable {
-        let id: String
-        let title: String
-        let symbol: String
-    }
-
-    private let rows = [
-        Row(id: "capture.thought", title: "Thought", symbol: "text.bubble"),
-        Row(id: "capture.task", title: "Task", symbol: "checkmark.circle"),
-        Row(id: "capture.photo", title: "Screenshot or photo", symbol: "photo"),
-    ]
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            Text("Add")
-                .scaledDisplay(Tokens.Text.xl, digits: false)
-                .foregroundStyle(palette.ink)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("screen.capture")
-            VStack(spacing: Tokens.Space.s2) {
-                ForEach(rows) { row in
-                    Button {} label: {
-                        HStack(spacing: Tokens.Space.s3) {
-                            Image(systemName: row.symbol)
-                                .frame(width: 24)
-                            Text(row.title)
-                            Spacer()
-                        }
-                        .scaledFont(Tokens.Text.md, weight: .semibold)
-                        .foregroundStyle(palette.ink)
-                        .padding(.horizontal, Tokens.Space.s4)
-                        .frame(minHeight: Tokens.Size.control)
-                        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(true)
-                    .opacity(Tokens.Alpha.disabled)
-                    .accessibilityIdentifier(row.id)
-                }
-            }
-            Text("Capture comes in a later update")
-                .scaledFont(Tokens.Text.sm)
-                .foregroundStyle(palette.muted)
-            Spacer(minLength: 0)
-        }
-        .padding(Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.paper.ignoresSafeArea())
     }
 }
