@@ -9,7 +9,8 @@ final class GymUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        // A fixed afternoon: before about 08:00 the morning planning sheet covers the tab.
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
         app.launch()
         let tab = app.buttons["tab.gym"]
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
