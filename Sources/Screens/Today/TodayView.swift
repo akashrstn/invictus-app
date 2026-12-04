@@ -182,7 +182,10 @@ struct TodayView: View {
                 let isCurrent = summary.lead == .current(id: id)
                 NowCard(block: block, isCurrent: isCurrent, now: now,
                         onPrimary: { model.startTimer(blockId: block.id) },
-                        onDone: { model.focus.actions?.done(block.id) },
+                        onDone: {
+                    model.focus.actions?.done(block.id)
+                    if block.linkType == "recipe" { model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title) }
+                },
                         quiet: !isCurrent && !summary.missed.isEmpty)
                     .id(block.id)
                     .transition(.opacity)

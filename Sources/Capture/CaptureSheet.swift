@@ -23,7 +23,16 @@ struct CaptureSheet: View {
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    // N12: "What should I eat?" opens in place of the + sheet's form (Close comes back to it).
     var body: some View {
+        if showingWhatToEat {
+            WhatToEatSheet(meals: model.meals, onClose: { showingWhatToEat = false })
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 Text("Add")
@@ -68,11 +77,6 @@ struct CaptureSheet: View {
                     }
                 }
             }
-        }
-        .sheet(isPresented: $showingWhatToEat) {
-            WhatToEatSheet(meals: model.meals, onClose: { showingWhatToEat = false })
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
         }
         .fullScreenCover(isPresented: $showingCamera) {
             CameraPicker { data in
