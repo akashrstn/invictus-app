@@ -70,7 +70,10 @@ struct ReviewInboxSection: View {
         .sheet(item: $eventFor) { item in
             ReviewEventSheet(item: item) { title, date, start in
                 eventFor = nil
-                settle(item, .reviewCapture(item.captureId ?? "", choice: "event", title: title, date: date, start: start))
+                // The capture's own end time goes with its own day and start, untouched.
+                let end = item.event.flatMap { $0.date == date && $0.start == start ? $0.end : nil }
+                settle(item, .reviewCapture(item.captureId ?? "", choice: "event", title: title, date: date, start: start,
+                                            end: end))
             } onCancel: {
                 eventFor = nil
             }
@@ -298,9 +301,16 @@ struct ReviewEventSheet: View {
         self.item = item
         self.onSave = onSave
         self.onCancel = onCancel
-        _title = State(initialValue: item.title)
-        let base = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        _when = State(initialValue: Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base)
+        _title = State(initialValue: item.summaryTitle ?? item.title)
+        _when = State(initialValue: ReviewEventSheet.firstMoment(item, now: AppClock.now()))
+    }
+
+    /// Where the date picker opens: the day and time the capture names, else tomorrow at 09:00
+    /// (testers, 5 Dec: it opened on 09:00 although the summary said "Wed 16 Dec, 13:00").
+    static func firstMoment(_ item: ReviewEntry, now: Date) -> Date {
+        if let named = item.event?.startDate { return named }
+        let base = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base
     }
 
     var body: some View {

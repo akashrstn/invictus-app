@@ -92,7 +92,7 @@ final class FixtureGym {
     /// Sessions logged here that hold done sets of an exercise, newest first, in the history shape
     /// (the real server lists the session being logged too).
     private func logged(_ exercise: String) -> [[String: Any]] {
-        sessions.reversed().compactMap { session in
+        sessions.reversed().compactMap { session -> [String: Any]? in
             let id = session["id"] as? String ?? ""
             let done = sets.filter { ($0["session_id"] as? String) == id && ($0["exercise"] as? String) == exercise }
                 .sorted { ($0["set_no"] as? Int ?? 0) < ($1["set_no"] as? Int ?? 0) }
@@ -111,7 +111,7 @@ final class FixtureGym {
         var best: (reps: Int, weight: Double?)?
         for set in session["sets"] as? [[String: Any]] ?? [] {
             let reps = set["reps"] as? Int ?? 0
-            let weight = (set["weight"] as? Double) ?? (set["weight"] as? Int).map(Double.init)
+            let weight = (set["weight"] as? Double) ?? (set["weight"] as? Int).map { Double($0) }
             let w = weight ?? -1
             let bw = best.map { $0.weight ?? -1 } ?? -Double.infinity
             if best == nil || w > bw || (w == bw && reps > best!.reps) { best = (reps, weight) }
@@ -135,7 +135,7 @@ final class FixtureGym {
             ]
             if let weight { row["weight"] = weight } else { row["weight"] = NSNull() }
             if !past.isEmpty {
-                row["best"] = FixtureGym.best(past[0]) ?? NSNull()
+                if let top = FixtureGym.best(past[0]) { row["best"] = top } else { row["best"] = NSNull() }
                 row["trend"] = past.reversed().map { session -> [String: Any] in
                     var point: [String: Any] = ["day": session["day"] ?? ""]
                     if let top = FixtureGym.best(session) {

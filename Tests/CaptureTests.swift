@@ -215,4 +215,22 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(ReviewChoiceRule.suggested(item("review")))
         XCTAssertNil(ReviewChoiceRule.suggested(item(nil)))
     }
+
+    func testTheEventSheetOpensOnTheDayAndTimeTheCaptureNames() throws {
+        let json = """
+        {"id":"rvc-1","kind":"capture","title":"https://example.com/fair","line":"Summarised","choices":["event","bin"],
+         "capture_id":"c1","summary":"## Dated","summary_title":"Demo careers fair",
+         "event":{"date":"2026-12-16","start":"13:00","end":"17:00"}}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let item = try decoder.decode(ReviewEntry.self, from: Data(json.utf8))
+        XCTAssertEqual(item.event, ReviewEventHint(date: "2026-12-16", start: "13:00", end: "17:00"))
+        let now = try XCTUnwrap(DayKey.date(day: "2026-12-05", hour: 20, minute: 0))
+        XCTAssertEqual(ReviewEventSheet.firstMoment(item, now: now), DayKey.date(day: "2026-12-16", hour: 13, minute: 0))
+        // No day in the capture: tomorrow, as before.
+        let plain = ReviewEntry(id: "rvc-2", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: ["event"])
+        XCTAssertNil(plain.event)
+        XCTAssertGreaterThan(ReviewEventSheet.firstMoment(plain, now: now), now)
+    }
 }

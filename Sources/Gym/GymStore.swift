@@ -62,15 +62,19 @@ final class GymStore {
         self.newId = newId
         let state = container.flatMap { try? SyncState.current(in: $0.mainContext) }
         self.payload = GymPayload.fromCache(state?.gymJSON)
+        var current: LocalGymSession?
+        var past: [LocalGymSession] = []
         if let data = state?.gymLocalJSON {
             if let saved = try? JSONDecoder().decode(LocalGymState.self, from: data) {
-                self.local = saved.current
-                self.earlier = saved.earlier
+                current = saved.current
+                past = saved.earlier
             } else {
                 // Saved before earlier sessions were kept: the one session alone.
-                self.local = try? JSONDecoder().decode(LocalGymSession.self, from: data)
+                current = try? JSONDecoder().decode(LocalGymSession.self, from: data)
             }
         }
+        self.local = current
+        self.earlier = past
     }
 
     // MARK: - From the server
