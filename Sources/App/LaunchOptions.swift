@@ -57,10 +57,8 @@ struct LaunchOptions: Equatable {
 
     /// What a tester build starts with. The AI testers (invictus-testers) cannot pass launch
     /// arguments, so their build sets `SWIFT_ACTIVE_COMPILATION_CONDITIONS=TESTERS` and the app
-    /// starts on fixtures, locked at 22:30 on the night screen. Every launch starts clean
-    /// (`-resetState`): a relaunch brings the lock back and resets what was logged, as the briefs
-    /// tell the testers (5 Dec: the lock stayed lifted after a relaunch). Never set for a real build.
-    static let testerArguments = ["-fixtureServer", "-resetState", "-nightLock", "on", "-lockClock", "22:30"]
+    /// starts on fixtures, locked at 22:30 on the night screen. Never set for a real build.
+    static let testerArguments = ["-fixtureServer", "-nightLock", "on", "-lockClock", "22:30"]
 
     /// The tester defaults go after the real arguments, so an argument given at launch wins.
     static func withTesterDefaults(_ arguments: [String]) -> [String] {

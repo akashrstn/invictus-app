@@ -9,6 +9,7 @@ struct AutonomyView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
     @Query private var settings: [Setting]
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
@@ -56,7 +57,11 @@ struct AutonomyView: View {
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Tokens.Space.s2) {
+            // Side by side; at the accessibility text sizes one under the other, so "Do and tell
+            // me" is not cut to "Do and..." (testers, 5 Dec).
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
+            layout {
                 ForEach(AutonomyLevel.allCases) { level in
                     choice(type, level, selected: current == level)
                 }
