@@ -23,10 +23,11 @@ struct CaptureSheet: View {
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    // N12: "What should I eat?" opens in place of the + sheet's form (Close comes back to it).
+    // N12: "What should I eat?" opens in place of the + sheet's form. Close closes the sheet: going
+    // back to the form put the keyboard up over a screen he did not ask for (testers, 5 Dec).
     var body: some View {
         if showingWhatToEat {
-            WhatToEatSheet(meals: model.meals, onClose: { showingWhatToEat = false })
+            WhatToEatSheet(meals: model.meals, onClose: { dismiss() })
         } else {
             form
         }

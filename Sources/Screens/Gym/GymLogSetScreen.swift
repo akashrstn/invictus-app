@@ -115,15 +115,19 @@ struct GymLogSetScreen: View {
 
     /// Starts from the set already logged, else the target (the accepted weight and target reps).
     private func fill(gym: GymStore, name: String) {
-        if let done = gym.loggedSets(name, split: split.name).first(where: { $0.setNo == setNo }) {
-            reps = done.reps
-            weight = done.weight
-        } else {
-            let target = gym.target(for: slot, exercise: name)
-            reps = target.reps
-            weight = target.weight
-        }
+        let first = GymLogSetScreen.firstValues(logged: gym.loggedSets(name, split: split.name), setNo: setNo,
+                                                target: gym.target(for: slot, exercise: name))
+        reps = first.reps
+        weight = first.weight
         ready = true
+    }
+
+    /// What the columns start on: the set as logged; else the target's reps with the weight of the
+    /// set saved just before (he keeps the bar loaded); else the target.
+    static func firstValues(logged: [LocalGymSet], setNo: Int, target: GymSet) -> GymSet {
+        if let done = logged.first(where: { $0.setNo == setNo }) { return GymSet(reps: done.reps, weight: done.weight) }
+        if let before = logged.last(where: { $0.setNo < setNo }) { return GymSet(reps: target.reps, weight: before.weight) }
+        return target
     }
 
     static func line(_ set: LocalGymSet, unit: String) -> String {

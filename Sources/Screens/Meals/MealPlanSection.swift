@@ -14,7 +14,7 @@ struct MealPlanSection: View {
         let todays = meals.meals(on: day)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             ForEach(todays) { meal in row(meal) }
-            if let note = MealPlanSection.footnote(meals.payload, day: day) {
+            if let note = MealPlanSection.footnote(meals.payload, day: day, meals: todays) {
                 Text(note)
                     .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
@@ -46,6 +46,7 @@ struct MealPlanSection: View {
                     }
                 } label: {
                     Text(meal.isOpen ? "Choose" : "Swap")
+                        .accessibilityLabel("\(meal.isOpen ? "Choose" : "Swap") \(meal.slot)")
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .padding(.horizontal, Tokens.Space.s3)
@@ -61,13 +62,16 @@ struct MealPlanSection: View {
     }
 
     /// "About 94 g protein of 127 g." and the first rule the planner had to relax, if any.
-    static func footnote(_ payload: MealsPayload, day: String) -> String? {
-        let todays = payload.meals(on: day).filter { $0.state != "skipped" }
+    /// `meals` is the day's meals as shown (with this phone's swaps on top); nil reads the payload's.
+    static func footnote(_ payload: MealsPayload, day: String, meals: [PlannedMeal]? = nil) -> String? {
+        let todays = (meals ?? payload.meals(on: day)).filter { $0.state != "skipped" }
         guard !todays.isEmpty else { return nil }
         var parts: [String] = []
         let protein = todays.compactMap(\.proteinG).reduce(0, +)
         if let target = payload.proteinTarget {
-            parts.append("About \(Int(protein.rounded())) g protein of \(Int(target.rounded())) g.")
+            // A meal swapped to a recipe whose protein is not known yet is left out and said so.
+            let unknown = todays.contains { !$0.isOpen && $0.proteinG == nil }
+            parts.append("About \(Int(protein.rounded())) g protein of \(Int(target.rounded())) g\(unknown ? ", not counting the swap yet" : "").")
         }
         if let first = payload.relaxed.first { parts.append(first) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")

@@ -279,6 +279,41 @@ final class GymTests: XCTestCase {
         XCTAssertFalse(chin.reason.contains("note's weight"), chin.reason)
     }
 
+    func testSuggestionHeadlineNeverShowsAQuestionMarkForReps() throws {
+        let payload = try fixturePayload()
+        let press = try split(payload, "Push").slots[0]
+        let none = GymSuggestion(weight: 60, reps: nil, change: "none", reason: "")
+        // The suggestion has no reps: the split's 3 x 5 stands in.
+        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg today?")
+        let gap = try split(payload, "Legs").slots[0]
+        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg today?")
+        XCTAssertNil(GymSuggestionCard.headline(slot: gap, suggestion: GymSuggestion(weight: nil, reps: nil, change: "none", reason: ""), unit: "kg"))
+        let up = GymSuggestion(weight: 52.5, reps: 8, change: "up", reason: "")
+        XCTAssertEqual(GymSuggestionCard.headline(slot: try split(payload, "Pull").slots[0], suggestion: up, unit: "kg"),
+                       "3 × 8 at 52.5 kg today?")
+    }
+
+    func testTheNextSetStartsOnTheWeightJustSaved() {
+        let target = GymSet(reps: 5, weight: 60)
+        let saved = LocalGymSet(id: "a", exercise: "Barbell floor press", setNo: 1, reps: 6, weight: 62.5, at: Date())
+        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [], setNo: 1, target: target), target)
+        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [saved], setNo: 2, target: target), GymSet(reps: 5, weight: 62.5))
+        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [saved], setNo: 1, target: target), GymSet(reps: 6, weight: 62.5))
+    }
+
+    func testADoneRowShowsWhatWasLifted() {
+        func set(_ n: Int, _ reps: Int, _ weight: Double?) -> LocalGymSet {
+            LocalGymSet(id: "s\(n)", exercise: "Cable row", setNo: n, reps: reps, weight: weight, at: Date())
+        }
+        XCTAssertNil(GymFormat.lifted([]))
+        let even = GymFormat.lifted([set(1, 8, 52.5), set(2, 8, 52.5), set(3, 8, 55)])
+        XCTAssertEqual(even?.setsReps, "3 × 8")
+        XCTAssertEqual(even?.weight, 55)
+        let mixed = GymFormat.lifted([set(1, 8, nil), set(2, 7, nil)])
+        XCTAssertEqual(mixed?.setsReps, "2 sets")
+        XCTAssertNil(mixed?.weight)
+    }
+
     // MARK: - Offline session, synced once
 
     func testOfflineSessionReachesTheServerOnce() async throws {

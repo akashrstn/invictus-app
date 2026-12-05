@@ -36,10 +36,15 @@ struct SummaryPreview: View {
                     .padding(.top, entry.element.heading && entry.offset > 0 ? Tokens.Space.s2 : 0)
             }
             if all.count > SummaryPreview.foldedLines {
-                Button(open ? "Show less" : "Read the summary") { open.toggle() }
-                    .scaledFont(Tokens.Text.sm, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                    .frame(minHeight: Tokens.Size.target)
+                // The frame is in the label, so the whole 44 point row takes the tap.
+                Button { open.toggle() } label: {
+                    Text(open ? "Show less" : "Read the summary")
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                     .accessibilityIdentifier("night.review.\(itemId).summary.toggle")
             }
         }

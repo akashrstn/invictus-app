@@ -22,6 +22,13 @@ struct LocalGymSession: Codable, Equatable {
     }
 }
 
+/// What the phone keeps about the gym between launches: the session showing, and today's other
+/// sessions (a second split the same day must not make the first one's sets vanish).
+struct LocalGymState: Codable, Equatable {
+    var current: LocalGymSession?
+    var earlier: [LocalGymSession]
+}
+
 struct LocalGymSet: Codable, Equatable, Identifiable {
     var id: String
     var exercise: String
@@ -38,6 +45,9 @@ struct LocalGymSet: Codable, Equatable, Identifiable {
 final class GymStore {
     private(set) var payload: GymPayload
     private(set) var local: LocalGymSession?
+    /// Today's sessions that another one replaced (he logged a second split), oldest first. Their
+    /// sets still show on their own split until the day ends.
+    private(set) var earlier: [LocalGymSession] = []
 
     /// Queues an action (the sync engine's `perform`). Nil until paired.
     @ObservationIgnored var perform: ((ActionDraft) -> Void)?
@@ -52,7 +62,15 @@ final class GymStore {
         self.newId = newId
         let state = container.flatMap { try? SyncState.current(in: $0.mainContext) }
         self.payload = GymPayload.fromCache(state?.gymJSON)
-        self.local = state?.gymLocalJSON.flatMap { try? JSONDecoder().decode(LocalGymSession.self, from: $0) }
+        if let data = state?.gymLocalJSON {
+            if let saved = try? JSONDecoder().decode(LocalGymState.self, from: data) {
+                self.local = saved.current
+                self.earlier = saved.earlier
+            } else {
+                // Saved before earlier sessions were kept: the one session alone.
+                self.local = try? JSONDecoder().decode(LocalGymSession.self, from: data)
+            }
+        }
     }
 
     // MARK: - From the server
@@ -60,8 +78,12 @@ final class GymStore {
     /// A fresh payload from a sync. A local session the server has seen ended is cleared.
     func serverUpdate(_ fresh: GymPayload) {
         payload = fresh
+        let today = DayKey.key(for: now())
+        if earlier.contains(where: { $0.day != today }) {
+            earlier.removeAll { $0.day != today }
+            save()
+        }
         if let mine = local, mine.endedAt != nil {
-            let today = DayKey.key(for: now())
             let serverEnded = fresh.session?.id == mine.id && fresh.session?.endedAt != nil
             if serverEnded || mine.day != today { setLocal(nil) }
         }
@@ -99,16 +121,29 @@ final class GymStore {
         payload.exercises[name] ?? GymExercise(name: name, missing: true)
     }
 
-    /// The exercise done in a slot: the session's choice, else the first option.
+    /// The sessions whose sets show: today's earlier ones, then the one showing, oldest first.
+    private var shownSessions: [LocalGymSession] {
+        let current = session
+        let today = DayKey.key(for: now())
+        return earlier.filter { $0.day == today && $0.id != current?.id } + (current.map { [$0] } ?? [])
+    }
+
+    /// The exercise done in a slot: the newest choice made for it today, else the first option.
     func chosen(_ slot: GymSlot) -> String {
-        if let pick = session?.choices[slot.key], slot.options.contains(pick) { return pick }
+        for past in shownSessions.reversed() {
+            if let pick = past.choices[slot.key], slot.options.contains(pick) { return pick }
+        }
         return slot.options.first ?? slot.key
     }
 
-    /// Sets logged for an exercise in the session on `split` (none when another split runs).
+    /// Sets logged today for an exercise on `split`, in the session showing or an earlier one on
+    /// that split (so logging Pull after Push leaves Push as it was). The newest session wins a set.
     func loggedSets(_ exercise: String, split: String) -> [LocalGymSet] {
-        guard let session, session.split == split else { return [] }
-        return session.sets(of: exercise)
+        var bySetNo: [Int: LocalGymSet] = [:]
+        for past in shownSessions where past.split == split {
+            for set in past.sets(of: exercise) { bySetNo[set.setNo] = set }
+        }
+        return bySetNo.values.sorted { $0.setNo < $1.setNo }
     }
 
     func isDone(_ slot: GymSlot, split: String) -> Bool {
@@ -143,6 +178,11 @@ final class GymStore {
             if running.split == split { return running.id }
             end()
         }
+        // The session this one replaces keeps showing on its own split for the rest of the day.
+        if let previous = session {
+            earlier.removeAll { $0.id == previous.id }
+            earlier.append(previous)
+        }
         let id = newId()
         let moment = now()
         setLocal(LocalGymSession(id: id, split: split, day: DayKey.key(for: moment), startedAt: moment,
@@ -163,13 +203,21 @@ final class GymStore {
                          weight: weight, targetReps: target?.reps, targetWeight: target?.weight))
     }
 
-    /// Clears the tick on a set.
+    /// Clears the tick on a set, in whichever of today's sessions on `split` holds it.
     func clear(exercise: String, setNo: Int, split: String) {
-        guard var current = session, current.split == split else { return }
-        current.sets.removeAll { $0.exercise == exercise && $0.setNo == setNo }
-        setLocal(current)
-        perform?(.logSet(id: newId(), sessionId: current.id, exercise: exercise, setNo: setNo, reps: nil,
-                         weight: nil, targetReps: nil, targetWeight: nil))
+        let showing = session?.id
+        for var owner in shownSessions where owner.split == split {
+            guard owner.sets.contains(where: { $0.exercise == exercise && $0.setNo == setNo }) else { continue }
+            owner.sets.removeAll { $0.exercise == exercise && $0.setNo == setNo }
+            if owner.id == showing {
+                setLocal(owner)
+            } else if let index = earlier.firstIndex(where: { $0.id == owner.id }) {
+                earlier[index] = owner
+                save()
+            }
+            perform?(.logSet(id: newId(), sessionId: owner.id, exercise: exercise, setNo: setNo, reps: nil,
+                             weight: nil, targetReps: nil, targetWeight: nil))
+        }
     }
 
     /// Picks the exercise for a pick-one slot.
@@ -215,8 +263,16 @@ final class GymStore {
 
     private func setLocal(_ value: LocalGymSession?) {
         local = value
+        save()
+    }
+
+    private func save() {
         guard let context, let state = try? SyncState.current(in: context) else { return }
-        state.gymLocalJSON = value.flatMap { try? JSONEncoder().encode($0) }
+        if local == nil && earlier.isEmpty {
+            state.gymLocalJSON = nil
+        } else {
+            state.gymLocalJSON = try? JSONEncoder().encode(LocalGymState(current: local, earlier: earlier))
+        }
         try? context.save()
     }
 
@@ -256,5 +312,15 @@ extension ActionDraft {
         data["weight"] = weight.map { $0 as Any } ?? NSNull()
         if let reps { data["reps"] = reps }
         return ActionDraft(type: "set_next_target", data: data)
+    }
+}
+
+extension GymFormat {
+    /// A done exercise as it was lifted: "3 × 6" when every set had the same reps, else "3 sets",
+    /// with the heaviest weight used (nil when none was given).
+    static func lifted(_ sets: [LocalGymSet]) -> (setsReps: String, weight: Double?)? {
+        guard let first = sets.first else { return nil }
+        let same = sets.allSatisfy { $0.reps == first.reps }
+        return (same ? "\(sets.count) × \(first.reps)" : "\(sets.count) sets", sets.compactMap(\.weight).max())
     }
 }

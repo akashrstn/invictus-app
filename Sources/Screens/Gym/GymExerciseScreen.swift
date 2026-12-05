@@ -165,10 +165,12 @@ struct GymSuggestionCard: View {
     var body: some View {
         let palette = Tokens.Palette.dark
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-            Text(headline)
-                .font(.display(Tokens.Text.lg))
-                .foregroundStyle(palette.ink)
-                .accessibilityIdentifier("gym.suggestion")
+            if let headline = GymSuggestionCard.headline(slot: slot, suggestion: suggestion, unit: ex.unit) {
+                Text(headline)
+                    .font(.display(Tokens.Text.lg))
+                    .foregroundStyle(palette.ink)
+                    .accessibilityIdentifier("gym.suggestion")
+            }
             if !suggestion.reason.isEmpty {
                 Text(suggestion.reason).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
             }
@@ -187,10 +189,14 @@ struct GymSuggestionCard: View {
         .padding(.top, Tokens.Space.s2)
     }
 
-    private var headline: String {
+    /// "3 × 5 at 60 kg today?". The reps are the suggestion's, else the split's; with neither, only
+    /// the weight is asked ("60 kg today?"), and with nothing to ask there is no headline (testers,
+    /// 5 Dec: "3 × ? at 60 kg today?").
+    static func headline(slot: GymSlot, suggestion: GymSuggestion, unit: String) -> String? {
+        let weight = GymFormat.weight(suggestion.weight, unit: unit)
+        guard let reps = suggestion.reps ?? slot.repsHigh else { return weight.map { "\($0) today?" } }
         let sets = slot.sets.map { "\($0) × " } ?? ""
-        let reps = suggestion.reps.map { "\($0)" } ?? "?"
-        guard let weight = GymFormat.weight(suggestion.weight, unit: ex.unit) else { return "\(sets)\(reps) today?" }
+        guard let weight else { return "\(sets)\(reps) today?" }
         return "\(sets)\(reps) at \(weight) today?"
     }
 

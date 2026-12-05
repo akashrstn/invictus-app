@@ -199,4 +199,20 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(back.suggestion, item.suggestion)
         XCTAssertEqual(after.firstIndex { $0.id == "rvc-cap-seed-3" }, index, "and in the place it had")
     }
+
+    func testASummarysSuggestionHasAMatchingButton() {
+        func item(_ suggestion: String?, choices: [String] = ["task", "thought", "quote", "event", "keep", "bin"]) -> ReviewEntry {
+            ReviewEntry(id: "rvc-1", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: choices,
+                        captureId: "c1", suggestion: suggestion, summary: "## What it is")
+        }
+        // "Suggests Sources" leads with the choice that files a note in Sources, named the same.
+        XCTAssertEqual(ReviewChoiceRule.suggested(item("source")), "quote")
+        XCTAssertEqual(ReviewChoiceRule.label("quote", summarised: true), "Sources")
+        XCTAssertEqual(ReviewChoiceRule.label("thought", summarised: true), "Fleeting")
+        XCTAssertEqual(ReviewChoiceRule.label("quote", summarised: false), "Quote")
+        XCTAssertEqual(ReviewChoiceRule.suggested(item("bin")), "bin")
+        XCTAssertNil(ReviewChoiceRule.suggested(item("board")), "no choice files to a board")
+        XCTAssertNil(ReviewChoiceRule.suggested(item("review")))
+        XCTAssertNil(ReviewChoiceRule.suggested(item(nil)))
+    }
 }

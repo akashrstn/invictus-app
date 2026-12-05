@@ -144,4 +144,17 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(after.proteinG, 12)
         XCTAssertEqual(MealPlanSection.footnote(store.payload, day: tomorrow)?.hasPrefix("About 44 g protein of 120 g."), true)
     }
+
+    func testWhatToEatSaysWhichDayTheNextMealIsOn() {
+        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-12", today: "2027-01-12"), "Next from the meal plan, today")
+        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-13", today: "2027-01-12"), "Next from the meal plan, tomorrow")
+    }
+
+    func testTheFootnoteFollowsASwapMadeOnThisPhone() throws {
+        let payload = try decode()
+        let store = MealsStore(payload: payload)
+        store.swap(payload.meals(on: "2027-01-12")[0], to: "Bean chilli")
+        let line = MealPlanSection.footnote(payload, day: "2027-01-12", meals: store.meals(on: "2027-01-12"))
+        XCTAssertEqual(line?.hasPrefix("About 80 g protein of 120 g."), true, line ?? "nil")
+    }
 }

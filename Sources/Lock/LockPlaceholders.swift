@@ -91,3 +91,23 @@ struct LockBanner: View {
         .accessibilityIdentifier(identifier)
     }
 }
+
+/// The lock's one-line banner for Today (rows 4 and 5), handed down from the lock gate. Today
+/// shows it as part of its page, so it scrolls away with the page: pinned above the page it
+/// stayed over search, the first results and the Settings gear at the largest text sizes
+/// (testers, 5 Dec).
+struct LockBannerInfo: Equatable {
+    let text: String
+    let identifier: String
+}
+
+private struct LockBannerKey: EnvironmentKey {
+    static let defaultValue: LockBannerInfo? = nil
+}
+
+extension EnvironmentValues {
+    var lockBanner: LockBannerInfo? {
+        get { self[LockBannerKey.self] }
+        set { self[LockBannerKey.self] = newValue }
+    }
+}

@@ -77,20 +77,76 @@ final class FixtureGym {
         ]]
     }
 
+    /// The split's reps for an exercise (the first slot that offers it), like the server's rule.
+    private static func planReps(_ name: String) -> Int? {
+        for split in splits {
+            for group in split["groups"] as? [[String: Any]] ?? [] {
+                for slot in group["slots"] as? [[String: Any]] ?? [] where (slot["options"] as? [String] ?? []).contains(name) {
+                    return slot["reps_high"] as? Int
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Sessions logged here that hold done sets of an exercise, newest first, in the history shape
+    /// (the real server lists the session being logged too).
+    private func logged(_ exercise: String) -> [[String: Any]] {
+        sessions.reversed().compactMap { session in
+            let id = session["id"] as? String ?? ""
+            let done = sets.filter { ($0["session_id"] as? String) == id && ($0["exercise"] as? String) == exercise }
+                .sorted { ($0["set_no"] as? Int ?? 0) < ($1["set_no"] as? Int ?? 0) }
+            guard !done.isEmpty else { return nil }
+            let rows: [[String: Any]] = done.map { row in
+                var out: [String: Any] = ["set_no": row["set_no"] ?? 0, "reps": row["reps"] ?? 0]
+                out["weight"] = row["weight"] ?? NSNull()
+                return out
+            }
+            return ["session_id": id, "day": session["day"] ?? "", "sets": rows]
+        }
+    }
+
+    /// A session's best set: heaviest, then most reps (the server's rule).
+    private static func best(_ session: [String: Any]) -> [String: Any]? {
+        var best: (reps: Int, weight: Double?)?
+        for set in session["sets"] as? [[String: Any]] ?? [] {
+            let reps = set["reps"] as? Int ?? 0
+            let weight = (set["weight"] as? Double) ?? (set["weight"] as? Int).map(Double.init)
+            let w = weight ?? -1
+            let bw = best.map { $0.weight ?? -1 } ?? -Double.infinity
+            if best == nil || w > bw || (w == bw && reps > best!.reps) { best = (reps, weight) }
+        }
+        guard let best else { return nil }
+        var out: [String: Any] = ["reps": best.reps]
+        if let w = best.weight { out["weight"] = w }
+        return out
+    }
+
     func payload(today: String) -> [String: Any] {
         let history = FixtureGym.history(today: today)
         var exercises: [String: Any] = [:]
         for ex in FixtureGym.exercises {
             let weight = targets[ex.name] ?? ex.weight
-            let past = history[ex.name] ?? []
+            // The last three sessions, newest first: what was logged here, then the invented past.
+            let past = Array((logged(ex.name) + (history[ex.name] ?? [])).prefix(3))
             var row: [String: Any] = [
                 "name": ex.name, "equipment": ex.equipment, "muscle": ex.muscle, "unit": "kg", "settings": "",
                 "how": "", "step": ex.step, "missing": ex.missing, "history": past,
             ]
             if let weight { row["weight"] = weight } else { row["weight"] = NSNull() }
             if !past.isEmpty {
-                row["best"] = ["reps": 10, "weight": 50]
-                row["trend"] = past.reversed().map { ["day": $0["day"] ?? "", "top": 50, "reps": 10, "e1rm": 66.5] }
+                row["best"] = FixtureGym.best(past[0]) ?? NSNull()
+                row["trend"] = past.reversed().map { session -> [String: Any] in
+                    var point: [String: Any] = ["day": session["day"] ?? ""]
+                    if let top = FixtureGym.best(session) {
+                        point["reps"] = top["reps"] ?? 0
+                        if let w = top["weight"] as? Double {
+                            point["top"] = w
+                            point["e1rm"] = ((w * (1 + Double(top["reps"] as? Int ?? 0) / 30)) * 10).rounded() / 10
+                        }
+                    }
+                    return point
+                }
             } else {
                 row["trend"] = [[String: Any]]()
             }
@@ -103,8 +159,14 @@ final class FixtureGym {
                 if let reps = targetReps[ex.name] { suggestion["reps"] = reps }
                 row["suggestion"] = suggestion
             } else {
-                var suggestion: [String: Any] = ["change": "none", "reason": "No sessions yet, so start at the note's weight."]
+                // As the server's rule answers with nothing to go on: the split's reps, and the
+                // note's weight only when the note has one.
+                var suggestion: [String: Any] = [
+                    "change": "none",
+                    "reason": weight == nil ? "No sessions yet." : "No sessions yet, so start at the note's weight.",
+                ]
                 if let weight { suggestion["weight"] = weight }
+                if let reps = FixtureGym.planReps(ex.name) { suggestion["reps"] = reps }
                 row["suggestion"] = suggestion
             }
             exercises[ex.name] = row
