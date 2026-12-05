@@ -194,6 +194,91 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(again.loggedSets("Cable curl", split: "Pull").map(\.reps), [8])
     }
 
+    // MARK: - Two splits in one day (testers, 5 Dec: saved sets vanished after switching split)
+
+    func testSetsStayWhenAnotherSplitIsLogged() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        let push = try split(payload, "Push")
+        let pull = try split(payload, "Pull")
+
+        for n in 1...3 { gym.log(exercise: "Barbell floor press", setNo: n, reps: 5, weight: 60, split: "Push") }
+        gym.end()
+        for n in 1...3 { gym.log(exercise: "Cable row", setNo: n, reps: 8, weight: 52.5, split: "Pull") }
+
+        XCTAssertEqual(gym.loggedSets("Barbell floor press", split: "Push").map(\.reps), [5, 5, 5],
+                       "Push keeps its sets while Pull is logged")
+        XCTAssertEqual(gym.doneCount(push), 1)
+        XCTAssertEqual(gym.doneCount(pull), 1)
+
+        // Back on Push for another exercise: neither split loses a set.
+        gym.log(exercise: "Cable pushdown", setNo: 1, reps: 10, weight: 25, split: "Push")
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.weight), [52.5, 52.5, 52.5])
+        XCTAssertEqual(gym.loggedSets("Barbell floor press", split: "Push").count, 3)
+        XCTAssertEqual(gym.loggedSets("Cable pushdown", split: "Push").count, 1)
+        XCTAssertEqual(gym.doneCount(push), 1)
+        XCTAssertEqual(gym.doneCount(pull), 1)
+
+        // Clearing a set logged in the earlier Push session takes it away.
+        gym.clear(exercise: "Barbell floor press", setNo: 3, split: "Push")
+        XCTAssertEqual(gym.loggedSets("Barbell floor press", split: "Push").map(\.setNo), [1, 2])
+    }
+
+    func testEarlierSplitSurvivesARelaunch() throws {
+        let container = try makeContainer(inMemory: true)
+        let gym = GymStore(container: container)
+        gym.serverUpdate(try fixturePayload())
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        gym.end()
+        gym.log(exercise: "Cable curl", setNo: 1, reps: 8, weight: 15, split: "Pull")
+        let again = GymStore(container: container)
+        XCTAssertEqual(again.loggedSets("Barbell floor press", split: "Push").map(\.reps), [5])
+        XCTAssertEqual(again.loggedSets("Cable curl", split: "Pull").map(\.reps), [8])
+    }
+
+    func testSetsStayAfterSyncsAndShowInLastSessions() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let container = try makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let clock = GymTestClock()
+        let engine = SyncEngine(container: container, api: api, now: { clock.now })
+        let gym = GymStore(container: container)
+        engine.onGym = { gym.serverUpdate($0) }
+        gym.perform = { draft in _ = try? engine.queue.enqueue(draft) }
+        await engine.syncNow()
+        let push = try split(gym.payload, "Push")
+
+        for n in 1...3 { gym.log(exercise: "Barbell floor press", setNo: n, reps: 5, weight: 60, split: "Push") }
+        gym.end()
+        clock.now = clock.now.addingTimeInterval(3)
+        await engine.syncNow(force: true)
+        for n in 1...3 { gym.log(exercise: "Cable row", setNo: n, reps: 8, weight: 52.5, split: "Pull") }
+        clock.now = clock.now.addingTimeInterval(3)
+        await engine.syncNow(force: true)
+        gym.end()
+        clock.now = clock.now.addingTimeInterval(3)
+        await engine.syncNow(force: true)
+        XCTAssertEqual(try engine.queue.pending().count, 0)
+
+        XCTAssertEqual(gym.doneCount(push), 1, "Push still shows its exercise done after Pull was logged and synced")
+        XCTAssertEqual(gym.loggedSets("Barbell floor press", split: "Push").count, 3)
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").count, 3)
+        // Today's sets lead "Last sessions", as on the real server.
+        XCTAssertEqual(gym.exercise("Cable row").history.first?.sets.map(\.weight), [52.5, 52.5, 52.5])
+        XCTAssertEqual(gym.exercise("Barbell floor press").history.first?.sets.map(\.reps), [5, 5, 5])
+    }
+
+    func testAnExerciseWithNoHistorySuggestsThePlansReps() throws {
+        let payload = try fixturePayload()
+        // The split says 3 x 5: the suggestion carries the 5, as the real server's does.
+        XCTAssertEqual(payload.exercises["Barbell floor press"]?.suggestion?.reps, 5)
+        // No weight in the note: the reason does not talk about "the note's weight".
+        let chin = try XCTUnwrap(payload.exercises["Weighted chin-up"]?.suggestion)
+        XCTAssertFalse(chin.reason.contains("note's weight"), chin.reason)
+    }
+
     // MARK: - Offline session, synced once
 
     func testOfflineSessionReachesTheServerOnce() async throws {

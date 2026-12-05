@@ -103,4 +103,45 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(line, "About 70 g protein of 120 g. Breakfast repeats a recipe within 3 days on 6 days: only 1 breakfast recipe to choose from.")
         XCTAssertNil(MealPlanSection.footnote(.empty, day: "2027-01-12"))
     }
+
+    // MARK: - Testers, 5 Dec: protein did not follow a swap
+
+    func testASwapShowsTheNewRecipesProteinAtOnce() throws {
+        let payload = try decode()
+        let store = MealsStore(payload: payload)
+        let breakfast = payload.meals(on: "2027-01-12")[0]
+        XCTAssertEqual(breakfast.proteinG, 30)
+        // Bean chilli is 40 g wherever the plan has it.
+        store.swap(breakfast, to: "Bean chilli")
+        XCTAssertEqual(store.meals(on: "2027-01-12")[0].proteinG, 40)
+        XCTAssertEqual(store.meals(on: "2027-01-12")[0].line, "Breakfast 08:30 · 40 g protein")
+        // Fish pie is nowhere in the plan, so its protein is not known yet: no figure, never the old one.
+        store.swap(breakfast, to: "Fish pie")
+        XCTAssertNil(store.meals(on: "2027-01-12")[0].proteinG)
+        XCTAssertEqual(store.meals(on: "2027-01-12")[0].line, "Breakfast 08:30")
+    }
+
+    func testTheFixtureServerAnswersASwapWithTheNewProtein() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let container = try makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: container, api: api)
+        let store = MealsStore(container: container)
+        engine.onMeals = { store.serverUpdate($0) }
+        store.perform = { draft in _ = try? engine.queue.enqueue(draft) }
+        await engine.syncNow()
+        let tomorrow = DayKey.key(server.todayKey, addingDays: 1)
+        let dinner = try XCTUnwrap(store.meals(on: tomorrow).last)
+        XCTAssertEqual(dinner.recipe, "Rice and beans")
+        XCTAssertEqual(MealPlanSection.footnote(store.payload, day: tomorrow)?.hasPrefix("About 50 g protein of 120 g."), true)
+
+        store.swap(dinner, to: "Porridge")
+        await engine.syncNow(force: true)
+        XCTAssertTrue(store.localSwaps.isEmpty, "the server has answered")
+        let after = try XCTUnwrap(store.meals(on: tomorrow).last)
+        XCTAssertEqual(after.recipe, "Porridge")
+        XCTAssertEqual(after.proteinG, 12)
+        XCTAssertEqual(MealPlanSection.footnote(store.payload, day: tomorrow)?.hasPrefix("About 44 g protein of 120 g."), true)
+    }
 }

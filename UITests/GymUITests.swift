@@ -66,6 +66,53 @@ final class GymUITests: XCTestCase {
         XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
     }
 
+    /// Testers, 5 Dec: sets saved on Push vanished once a set was logged on Pull.
+    func testSetsStayAfterLoggingOnAnotherSplit() {
+        let app = launch()
+        press(app.buttons["gym.next.start"], in: app)
+        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 5))
+        press(app.buttons["gym.set.1"], in: app)
+        let title = app.staticTexts["screen.gym.log"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        // Three sets of Barbell floor press; the third save returns to the exercise.
+        for next in ["Set 2 of 3", "Set 3 of 3"] {
+            press(app.buttons["gym.saveSet"], in: app)
+            wait(for: [expectation(for: NSPredicate(format: "label == %@", next), evaluatedWith: title)], timeout: 5)
+        }
+        press(app.buttons["gym.saveSet"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
+        press(app.buttons["gym.back"], in: app)
+        let progress = app.staticTexts["gym.progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, "1 of 3 done")
+
+        // One set of Cable row on Pull.
+        press(app.buttons["gym.split.Pull"], in: app)
+        let row = app.buttons["gym.row.Cable row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        press(row, in: app)
+        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 5))
+        press(app.buttons["gym.set.1"], in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        press(app.buttons["gym.saveSet"], in: app)
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)], timeout: 5)
+        press(app.buttons["gym.back"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        press(app.buttons["gym.back"], in: app)
+
+        // Back on Push: the exercise is still done, its sets still saved.
+        press(app.buttons["gym.split.Push"], in: app)
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "1 of 3 done"), evaluatedWith: progress)], timeout: 5)
+        let press1 = app.buttons["gym.row.Barbell floor press"]
+        XCTAssertTrue(press1.waitForExistence(timeout: 5))
+        XCTAssertEqual(press1.value as? String, "done")
+        press(press1, in: app)
+        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
+        XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
+    }
+
     func testUseTheSuggestedTarget() {
         let app = launch()
         press(app.buttons["gym.split.Pull"], in: app)

@@ -165,4 +165,38 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(image.size.width, 2000)
         XCTAssertEqual(image.size.height, 1000)
     }
+
+    // MARK: - Testers, 5 Dec: Undo brought a summarised capture back without its summary
+
+    func testUndoPutsASummarisedCaptureBackWithItsSummaryInItsPlace() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let container = try makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: container, api: api)
+        func inbox() throws -> [ReviewEntry] {
+            NightPayload.fromCache(try SyncState.current(in: container.mainContext).nightJSON).reviewItems
+        }
+        await engine.syncNow()
+        let before = try inbox()
+        let index = try XCTUnwrap(before.firstIndex { $0.id == "rvc-cap-seed-3" })
+        let item = before[index]
+        XCTAssertNotNil(item.summary)
+
+        // File it by hand, then a capture after it arrives, then Undo.
+        _ = try engine.queue.enqueue(.reviewCapture("cap-seed-3", choice: "task", area: "Free time"))
+        _ = try engine.queue.enqueue(.addCapture(id: "cap-later", type: "text", text: "Something that needs him"))
+        await engine.syncNow(force: true)
+        XCTAssertFalse(try inbox().contains { $0.id == "rvc-cap-seed-3" })
+        _ = try engine.queue.enqueue(.undoCapture("cap-seed-3"))
+        await engine.syncNow(force: true)
+
+        let after = try inbox()
+        let back = try XCTUnwrap(after.first { $0.id == "rvc-cap-seed-3" })
+        XCTAssertEqual(back.summary, item.summary, "the summary comes back with it")
+        XCTAssertEqual(back.line, item.line)
+        XCTAssertEqual(back.choices, item.choices)
+        XCTAssertEqual(back.suggestion, item.suggestion)
+        XCTAssertEqual(after.firstIndex { $0.id == "rvc-cap-seed-3" }, index, "and in the place it had")
+    }
 }
