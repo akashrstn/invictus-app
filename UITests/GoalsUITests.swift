@@ -14,9 +14,12 @@ final class GoalsUITests: XCTestCase {
 
         let tab = app.buttons["tab.goals"]
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        XCTAssertTrue(tab.isHittable)
-        XCTAssertTrue(app.buttons["tab.money"].isHittable, "four tabs and the + fit one row")
-        XCTAssertTrue(app.buttons["plus"].isHittable)
+        // The screen is still settling when the tab first exists: wait for each to be hittable.
+        for target in [tab, app.buttons["tab.money"], app.buttons["plus"]] {
+            let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
+            XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: 10), .completed,
+                           "four tabs and the + fit one row: \(target.identifier)")
+        }
         tab.tap()
 
         let any = app.descendants(matching: .any)
