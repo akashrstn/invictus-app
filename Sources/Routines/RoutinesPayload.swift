@@ -43,6 +43,19 @@ struct RoutinesPayload: Codable, Equatable {
         return nil
     }
 
+    /// What a Today block opens to: its own steps (a "block:<id>" entry: a meal's recipe, a study
+    /// card, the plan's step lines), else, for a routine or task block, the note it links.
+    func steps(for block: Block) -> RoutineInfo? {
+        if let own = routines.first(where: { $0.name == RoutineInfo.blockKey(block.id) }) { return own }
+        guard block.linkType == "routine" else { return nil }
+        return routine(named: block.link, title: block.title)
+    }
+
+    /// True when the block has steps to open to.
+    func hasSteps(_ block: Block) -> Bool {
+        block.linkType == "routine" || routines.contains { $0.name == RoutineInfo.blockKey(block.id) && !$0.steps.isEmpty }
+    }
+
     func run(routine: String, day: String) -> RoutineRun? {
         runs.first { $0.routine == routine && $0.day == day }
     }
@@ -66,10 +79,14 @@ struct RoutineLenient<T: Decodable>: Decodable {
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
-/// One routine note.
+/// One routine note, a one-off task note (status "task"), or an ordinary block's steps (status
+/// "block", named "block:<block id>", with the block's title).
 struct RoutineInfo: Codable, Equatable, Identifiable {
     var name: String
     var status: String
+    var title: String?
+    /// 1-based step whose tick also does the block's Done ("Eat it" logs the meal); nil for none.
+    var doneStep: Int?
     var anchor: String?
     var length: Int?
     var days: [String]
@@ -79,10 +96,17 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
 
     var id: String { name }
 
-    init(name: String, status: String = "active", anchor: String? = nil, length: Int? = nil, days: [String] = [],
-         steps: [String] = [], problem: String? = nil, rate: RoutineRate? = nil) {
+    static func blockKey(_ blockId: String) -> String { "block:\(blockId)" }
+
+    /// A routine proper (counts in "Your routines" and the 80% rule), not a task or a block.
+    var isRoutine: Bool { status != "task" && status != "block" }
+
+    init(name: String, status: String = "active", title: String? = nil, doneStep: Int? = nil, anchor: String? = nil,
+         length: Int? = nil, days: [String] = [], steps: [String] = [], problem: String? = nil, rate: RoutineRate? = nil) {
         self.name = name
         self.status = status
+        self.title = title
+        self.doneStep = doneStep
         self.anchor = anchor
         self.length = length
         self.days = days
@@ -91,12 +115,14 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
         self.rate = rate
     }
 
-    enum CodingKeys: String, CodingKey { case name, status, anchor, length, days, steps, problem, rate }
+    enum CodingKeys: String, CodingKey { case name, status, title, doneStep, anchor, length, days, steps, problem, rate }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name)
         status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "active"
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        doneStep = try? c.decodeIfPresent(Int.self, forKey: .doneStep)
         anchor = try? c.decodeIfPresent(String.self, forKey: .anchor)
         length = try? c.decodeIfPresent(Int.self, forKey: .length)
         days = (try? c.decodeIfPresent([String].self, forKey: .days)) ?? []
