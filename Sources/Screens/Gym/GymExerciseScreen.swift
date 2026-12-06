@@ -77,6 +77,12 @@ struct GymExerciseScreen: View {
                     if !ex.how.isEmpty {
                         Text(ex.how).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
                     }
+                    if let warmup = GymFormat.warmup(ex.warmup, unit: ex.unit) {
+                        Text(warmup)
+                            .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                            .accessibilityIdentifier("gym.warmup")
+                    }
                     if ex.missing || !slot.given || ex.weight == nil && ex.equipment.lowercased() != "bodyweight" {
                         Text(GymExerciseScreen.gapLine(ex: ex, slot: slot))
                             .font(.system(size: Tokens.Text.sm, weight: .semibold))

@@ -222,6 +222,11 @@ struct GymNextCard: View {
                 .font(.display(Tokens.Text.xl))
                 .lineLimit(2)
                 .accessibilityIdentifier("gym.next.name")
+            if let warmup = GymFormat.warmup(ex.warmup, unit: ex.unit) {
+                Text(warmup)
+                    .font(.system(size: Tokens.Text.sm))
+                    .accessibilityIdentifier("gym.next.warmup")
+            }
             HStack(alignment: .center, spacing: Tokens.Space.s3) {
                 Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "No weight")
                     .font(.display(ex.weight == nil ? Tokens.Text.xl : Tokens.Text.xxxl))

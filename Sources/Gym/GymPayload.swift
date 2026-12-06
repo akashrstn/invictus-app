@@ -176,11 +176,13 @@ struct GymExercise: Codable, Equatable {
     var best: GymSet?
     var trend: [GymTrendPoint]
     var suggestion: GymSuggestion?
+    /// The one warm-up set before the working sets; nil from a server that does not send it.
+    var warmup: GymWarmup?
 
     init(name: String, equipment: String = "", muscle: String = "", unit: String = "kg", settings: String = "",
          how: String = "", step: Double = 2.5, missing: Bool = false, weight: Double? = nil,
          history: [GymHistorySession] = [], best: GymSet? = nil, trend: [GymTrendPoint] = [],
-         suggestion: GymSuggestion? = nil) {
+         suggestion: GymSuggestion? = nil, warmup: GymWarmup? = nil) {
         self.name = name
         self.equipment = equipment
         self.muscle = muscle
@@ -194,10 +196,11 @@ struct GymExercise: Codable, Equatable {
         self.best = best
         self.trend = trend
         self.suggestion = suggestion
+        self.warmup = warmup
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, equipment, muscle, unit, settings, how, step, missing, weight, history, best, trend, suggestion
+        case name, equipment, muscle, unit, settings, how, step, missing, weight, history, best, trend, suggestion, warmup
     }
 
     init(from decoder: Decoder) throws {
@@ -216,11 +219,30 @@ struct GymExercise: Codable, Equatable {
         best = try? c.decodeIfPresent(GymSet.self, forKey: .best)
         trend = GymPayload.list(c, .trend)
         suggestion = try? c.decodeIfPresent(GymSuggestion.self, forKey: .suggestion)
+        warmup = try? c.decodeIfPresent(GymWarmup.self, forKey: .warmup)
     }
 
     /// "Chest, dumbbells, bench on notch 3" style detail line.
     var detail: String {
         [muscle, equipment, settings].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// The warm-up set the server works out: about 60% of the working weight for 6 reps, or bodyweight
+/// (weight nil) for half the working reps. Both nil means there is nothing to show.
+struct GymWarmup: Codable, Equatable {
+    var weight: Double?
+    var reps: Int?
+
+    init(weight: Double?, reps: Int?) {
+        self.weight = weight
+        self.reps = reps
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weight = try? c.decodeIfPresent(Double.self, forKey: .weight)
+        reps = try? c.decodeIfPresent(Int.self, forKey: .reps)
     }
 }
 
@@ -380,5 +402,11 @@ enum GymFormat {
     static func weight(_ value: Double?, unit: String = "kg") -> String? {
         guard let value else { return nil }
         return "\(number(value)) \(unit)"
+    }
+
+    /// "Warm-up: 1 × 6 at 45 kg", "Warm-up: 1 × 4 at bodyweight", or nil when there is none.
+    static func warmup(_ warmup: GymWarmup?, unit: String = "kg") -> String? {
+        guard let warmup, let reps = warmup.reps else { return nil }
+        return "Warm-up: 1 × \(reps) at \(weight(warmup.weight, unit: unit) ?? "bodyweight")"
     }
 }

@@ -169,6 +169,8 @@ final class FixtureGym {
                 if let reps = FixtureGym.planReps(ex.name) { suggestion["reps"] = reps }
                 row["suggestion"] = suggestion
             }
+            // As the server works it out: 6 reps at about 60% on a 2.5 kg step.
+            if let weight { row["warmup"] = ["weight": max(2.5, (weight * 0.6 / 2.5).rounded() * 2.5), "reps": 6] }
             exercises[ex.name] = row
         }
         var body: [String: Any] = ["splits": FixtureGym.splits, "exercises": exercises,
