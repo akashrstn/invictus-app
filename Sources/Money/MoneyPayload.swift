@@ -39,9 +39,38 @@ struct MoneyPayload: Codable, Equatable {
         var amountPence: Int
     }
 
+    /// The bank balance (Starling), when the server holds a token that may read it.
+    struct Balance: Codable, Equatable {
+        var pence: Int
+        /// When the server last read it (ISO time).
+        var at: String?
+    }
+
+    /// A Starling Space: a savings goal (with its target when set) or a spending space.
+    struct Space: Codable, Equatable {
+        var name: String
+        var kind: String
+        var pence: Int
+        var targetPence: Int?
+    }
+
+    struct Spaces: Codable, Equatable {
+        var at: String?
+        var items: [Space]
+    }
+
+    /// One saving total a day (all savings Spaces together).
+    struct Saved: Codable, Equatable {
+        var day: String
+        var pence: Int
+    }
+
     var month: String
     var spentPence: Int
     var inPence: Int
+    var balance: Balance?
+    var spaces: Spaces?
+    var saved: [Saved]
     var byCategory: [Category]
     var byAccount: [Account]
     var unknownShare: Double
@@ -51,7 +80,11 @@ struct MoneyPayload: Codable, Equatable {
     var expectedPay: [Pay]
 
     init(month: String, spentPence: Int, inPence: Int, byCategory: [Category] = [], byAccount: [Account] = [],
-         unknownShare: Double = 0, lisa: Lisa? = nil, bills: [Bill] = [], latePay: [Pay] = [], expectedPay: [Pay] = []) {
+         unknownShare: Double = 0, lisa: Lisa? = nil, bills: [Bill] = [], latePay: [Pay] = [], expectedPay: [Pay] = [],
+         balance: Balance? = nil, spaces: Spaces? = nil, saved: [Saved] = []) {
+        self.balance = balance
+        self.spaces = spaces
+        self.saved = saved
         self.month = month
         self.spentPence = spentPence
         self.inPence = inPence
@@ -65,7 +98,7 @@ struct MoneyPayload: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case month, spentPence, inPence, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
+        case month, spentPence, inPence, balance, spaces, saved, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +106,9 @@ struct MoneyPayload: Codable, Equatable {
         month = try c.decode(String.self, forKey: .month)
         spentPence = try c.decode(Int.self, forKey: .spentPence)
         inPence = try c.decodeIfPresent(Int.self, forKey: .inPence) ?? 0
+        balance = try? c.decodeIfPresent(Balance.self, forKey: .balance)
+        spaces = try? c.decodeIfPresent(Spaces.self, forKey: .spaces)
+        saved = (try? c.decodeIfPresent([Saved].self, forKey: .saved)) ?? []
         byCategory = (try? c.decodeIfPresent([Category].self, forKey: .byCategory)) ?? []
         byAccount = (try? c.decodeIfPresent([Account].self, forKey: .byAccount)) ?? []
         unknownShare = (try? c.decodeIfPresent(Double.self, forKey: .unknownShare)) ?? 0
@@ -109,14 +145,17 @@ enum MoneyTimeline {
     static let nearDays = 3
 
     static func items(_ payload: MoneyPayload, today: String) -> [MoneyTimelineItem] {
-        let late = payload.latePay
-            .sorted { ($0.daysLate ?? 0) > ($1.daysLate ?? 0) }
-            .map { pay -> MoneyTimelineItem in
-                let days = pay.daysLate ?? 0
-                return MoneyTimelineItem(id: "late-\(pay.shiftDay)", kind: .latePay, title: "Shift pay",
-                                         chip: "Late \(days) day\(days == 1 ? "" : "s")", warns: true,
-                                         amountPence: positive(pay.amountPence))
-            }
+        // Late shift pay is one row, however many shifts: a list of fifteen identical rows pushed
+        // everything else off the screen (6 Dec 2026). The chip counts from the oldest.
+        var late: [MoneyTimelineItem] = []
+        if let oldest = payload.latePay.map({ $0.daysLate ?? 0 }).max() {
+            let count = payload.latePay.count
+            let sum = payload.latePay.compactMap { positive($0.amountPence) }.reduce(0, +)
+            late = [MoneyTimelineItem(id: "late-shift-pay", kind: .latePay,
+                                      title: count == 1 ? "Shift pay" : "Shift pay, \(count) shifts",
+                                      chip: "Late \(oldest) day\(oldest == 1 ? "" : "s")", warns: true,
+                                      amountPence: sum > 0 ? sum : nil)]
+        }
         var dated: [(date: String, order: Int, item: MoneyTimelineItem)] = []
         for (index, bill) in payload.bills.enumerated() {
             guard let date = bill.showOn ?? bill.hisDate ?? bill.due else { continue }
@@ -204,6 +243,12 @@ enum MoneyFormat {
 
     /// Today's London calendar date as yyyy-MM-dd (money uses midnight, not the planner's 04:00).
     static func today(_ now: Date) -> String { todayKey.string(from: now) }
+
+    /// "2026-12-06", 30 -> "2026-11-06".
+    static func dayString(daysBefore days: Int, today: String) -> String {
+        guard let date = key.date(from: today) else { return today }
+        return key.string(from: date.addingTimeInterval(-Double(days) * 86_400))
+    }
 
     static func daysBetween(_ from: String, _ to: String) -> Int? {
         guard let a = key.date(from: from), let b = key.date(from: to) else { return nil }

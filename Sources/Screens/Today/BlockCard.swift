@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension BlockArea {
-    /// The block's fill: its area colour, or the neutral paper for fixed blocks and meals.
+    /// The block's fill: its area colour, or the neutral paper for fixed blocks.
     func fill(_ palette: Tokens.Palette) -> Color {
         switch self {
         case .education: return Tokens.Area.education
