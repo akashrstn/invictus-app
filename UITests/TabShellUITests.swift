@@ -17,6 +17,16 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(plus.waitForExistence(timeout: 5))
         let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
+        // Hittable comes true as soon as the + starts sliding back in; on a busy runner the slide
+        // can still be under way, and a tap aimed at a moving button lands beside it. Wait until
+        // it has stopped moving (same frame twice, half a second apart) before tapping.
+        var last = plus.frame
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.5)
+            let now = plus.frame
+            if now == last { break }
+            last = now
+        }
         plus.tap()
         XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
     }
