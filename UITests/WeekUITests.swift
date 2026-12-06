@@ -11,10 +11,10 @@ final class WeekUITests: XCTestCase {
     private static let sundayInputs = "{\"plan_for_target_day\":false,\"skip_logged\":false," +
         "\"timer_or_gym_running\":false,\"sunday\":true,\"week_done\":false,\"plan_for_today\":true}"
 
-    private func launch() -> XCUIApplication {
+    private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-nightLock", "on",
-                               "-lockClock", "22:30", "-lockInputs", WeekUITests.sundayInputs]
+                               "-lockClock", "22:30", "-lockInputs", WeekUITests.sundayInputs] + extra
         app.launch()
         return app
     }
@@ -82,6 +82,24 @@ final class WeekUITests: XCTestCase {
         XCTAssertTrue(waitUntilEnabled(skip, false))
         reason.typeText("c")
         XCTAssertTrue(waitUntilEnabled(skip, true))
+        skip.tap()
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 10))
+    }
+
+    /// Testers, 6 Dec: at the largest text size the sheet stayed at half height with no
+    /// "Skip the week" button to reach, so the app could not be got past on a Sunday.
+    func testLargestTextLaterCanBeSkipped() {
+        let app = launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
+        app.buttons["week.later"].tap()
+        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 5))
+        let reason = element("weekLater.reason", in: app)
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        reason.tap()
+        reason.typeText("tired")
+        let skip = app.buttons["weekLater.skip"]
+        for _ in 0..<4 where !skip.isHittable { app.swipeUp() }
+        XCTAssertTrue(skip.isHittable, "Skip the week cannot be reached at the largest text size")
         skip.tap()
         XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 10))
     }

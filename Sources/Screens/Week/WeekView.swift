@@ -15,6 +15,7 @@ struct WeekView: View {
     let onDone: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCarried = false
     @State private var showingLater = false
 
@@ -51,7 +52,8 @@ struct WeekView: View {
                     onDone()
                 }
             }, onCancel: { showingLater = false })
-            .presentationDetents([.medium])
+            // At the accessibility sizes half a screen cannot hold the field and the buttons.
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -383,7 +385,9 @@ struct WeekLaterSheet: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+        // Scrolls, so the buttons can be reached above the keyboard at any text size.
+        ScreenScroll {
+          VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text("Skip the week tonight")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
@@ -398,7 +402,6 @@ struct WeekLaterSheet: View {
                 .padding(Tokens.Space.s3)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(palette.paper3))
                 .accessibilityIdentifier("weekLater.reason")
-            Spacer(minLength: 0)
             Button("Skip the week") { onSkip(reason) }
                 .buttonStyle(PillButtonStyle())
                 .disabled(!NotTonightRule.isValid(reason))
@@ -406,9 +409,11 @@ struct WeekLaterSheet: View {
             Button("Back", action: onCancel)
                 .buttonStyle(PillButtonStyle(primary: false))
                 .accessibilityIdentifier("weekLater.cancel")
+          }
+          .padding(Tokens.Space.s4)
+          .padding(.top, Tokens.Space.s3)
         }
-        .padding(Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s3)
+        .scrollDismissesKeyboard(.interactively)
         .background(palette.paper.ignoresSafeArea())
     }
 }
