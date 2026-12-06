@@ -67,6 +67,17 @@ final class APIClient {
         }
     }
 
+    /// GET /app/v1/goals: minutes per goal today and this week against his Goals note.
+    func goals() async throws -> GoalsPayload {
+        let request = try makeRequest("GET", path: "goals")
+        let data = try await perform(request)
+        do {
+            return try GoalsPayload.decode(data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
     /// POST /app/v1/uploads: one image as the body (N6 capture). Returns the name the server gave it,
     /// which an add_capture action then names.
     func upload(_ image: Data, contentType: String) async throws -> String {

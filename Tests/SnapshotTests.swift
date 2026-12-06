@@ -107,6 +107,18 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "money-accounts"))
     }
 
+    /// The Goals tab on the fixture's invented minutes: a hit target with its tick, a running timer,
+    /// a goal partly from a block marked done without a timer, and one not started.
+    func testGoals() async throws {
+        let model = try await filledModel()
+        let json = FixtureGoals.payload(today: MoneyFormat.today(Date()))
+        let payload = try GoalsPayload.decode(JSONSerialization.data(withJSONObject: json))
+        model.goals.set(.init(payload: payload, fetchedAt: Date()))
+        let view = TabShell(selection: .goals).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "goals"))
+        model.goals.set(nil)
+    }
+
     private func moneyPayload() throws -> MoneyPayload {
         let json = FixtureMoney.payload(today: MoneyFormat.today(Date()))
         return try MoneyPayload.decode(JSONSerialization.data(withJSONObject: json))

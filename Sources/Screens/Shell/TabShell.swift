@@ -1,8 +1,8 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
-    // Today sits in the centre.
-    case gym, today, money
+    // Today sits second; Goals (6 Dec) sits between Today and Money.
+    case gym, today, goals, money
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .gym: return "Gym"
         case .today: return "Today"
+        case .goals: return "Goals"
         case .money: return "Money"
         }
     }
@@ -134,7 +135,7 @@ struct TabShell: View {
         )
     }
 
-    /// All three screens stay built, so a tab switch only shows another one: no rebuild, no fade.
+    /// All four screens stay built, so a tab switch only shows another one: no rebuild, no fade.
     private var screen: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
@@ -156,6 +157,7 @@ struct TabShell: View {
         switch tab {
         case .gym: GymView()
         case .today: TodayView()
+        case .goals: GoalsView()
         case .money: MoneyView()
         }
     }
@@ -182,8 +184,8 @@ struct FloatingTabBar: View {
                         .foregroundStyle(selected ? palette.buttonInk : palette.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .padding(.horizontal, Tokens.Space.s4)
-                        .frame(minWidth: 76, minHeight: Tokens.Size.target)
+                        .padding(.horizontal, Tokens.Space.s2)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
                         .background {
                             if selected {
                                 Capsule().fill(palette.button)
