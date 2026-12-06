@@ -41,7 +41,48 @@ struct ScreenScroll<Content: View>: View {
             ScrollView {
                 content
             }
+            .modifier(HidesPlusWhileScrolling())
         }
+    }
+}
+
+/// When the floating + hides: it goes once the content has moved down 12 points, and comes
+/// back on a move up of 12 points or at the top. (It also comes back when scrolling stops.)
+enum PlusHideRule {
+    static let travel: CGFloat = 12
+
+    static func step(hidden: Bool, anchor: CGFloat, offset: CGFloat) -> (hidden: Bool, anchor: CGFloat) {
+        if offset <= 0 { return (false, offset) }
+        if offset - anchor > travel { return (true, offset) }
+        if anchor - offset > travel { return (false, offset) }
+        // A small move the other way resets where the next move is measured from.
+        if (hidden && offset > anchor) || (!hidden && offset < anchor) { return (hidden, offset) }
+        return (hidden, anchor)
+    }
+}
+
+/// The floating + slides away while the content under it is scrolled down, so it never sits
+/// over a row being read (his pick, 6 Dec), and returns on a scroll up or when scrolling stops.
+struct HidesPlusWhileScrolling: ViewModifier {
+    @Environment(TabBarState.self) private var tabBar: TabBarState?
+    @State private var anchor: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                (geometry.contentOffset.y + geometry.contentInsets.top).rounded()
+            } action: { _, offset in
+                guard let tabBar else { return }
+                let next = PlusHideRule.step(hidden: tabBar.plusHidden, anchor: anchor, offset: offset)
+                anchor = next.anchor
+                if tabBar.plusHidden != next.hidden { tabBar.plusHidden = next.hidden }
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .idle, tabBar?.plusHidden == true { tabBar?.plusHidden = false }
+            }
+            .onDisappear {
+                if tabBar?.plusHidden == true { tabBar?.plusHidden = false }
+            }
     }
 }
 
