@@ -75,6 +75,33 @@ final class FixtureSearch {
         return (200, ["q": q, "captures": captures, "notes": notes])
     }
 
+    /// GET /app/v1/note (the reader): a fixture note as server-style blocks, by path or by link name.
+    func note(path: String?, link: String?) -> (Int, [String: Any]) {
+        let row = FixtureSearch.notes.first { row in
+            if let path { return row["path"] == path }
+            if let link { return (row["title"] ?? "").lowercased() == link.lowercased() }
+            return false
+        }
+        guard let row, let notePath = row["path"] else { return (404, ["error": "no such note"]) }
+        let file = notePath.replacingOccurrences(of: ".md", with: "")
+            .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let other = row["title"] == "Thermodynamics" ? "Reading plan" : "Thermodynamics"
+        let blocks: [[String: Any]] = [
+            ["type": "heading", "level": 1, "text": row["title"] ?? ""],
+            ["type": "paragraph", "text": (row["text"] ?? "") + " See [\(other)](invictus-note:\(other.replacingOccurrences(of: " ", with: "%20")))."],
+            ["type": "list", "ordered": false, "items": [
+                ["indent": 0, "text": "A first point", "checked": NSNull()],
+                ["indent": 0, "text": "A task left", "checked": false],
+                ["indent": 0, "text": "A task done", "checked": true],
+            ]],
+            ["type": "query", "lang": "dataview", "text": "TABLE file.name FROM \"Demo\""],
+        ]
+        let folder = notePath.contains("/") ? String(notePath[..<notePath.lastIndex(of: "/")!]) : ""
+        return (200, ["path": notePath, "title": row["title"] ?? "", "folder": folder,
+                      "modified": "2026-12-06T09:00:00.000Z", "link": "obsidian://open?vault=Demo&file=\(file)",
+                      "properties": [["tags", "demo"]], "blocks": blocks])
+    }
+
     /// GET /app/v1/stuck.
     /// Oldest first, then by id, as the server's `ORDER BY since, id`.
     func stuck() -> [String: Any] {
