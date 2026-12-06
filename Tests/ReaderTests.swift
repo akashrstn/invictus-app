@@ -64,4 +64,20 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(fixture.tickNoteTask(["path": path, "line": 9, "text": "x", "checked": true]), "note changed")
         XCTAssertEqual(fixture.tickNoteTask(["path": "nope.md", "line": 3, "text": "x", "checked": true]), "note not readable")
     }
+
+    func testBookInfoDecodesAndBookDrafts() throws {
+        let json = #"{"path":"04 - Library/General/The Cat's Game/01 The Game.md","title":"01 The Game","folder":"04 - Library/General/The Cat's Game","modified":null,"link":null,"properties":[],"blocks":[],"book":{"title":"The Cat's Game","role":"chapter","chapter":2,"chapters":26,"pct":38,"note":"04 - Library/General/The Cat's Game/The Cat's Game.md","first":"04 - Library/General/The Cat's Game/00 Welcome.md","next":"04 - Library/General/The Cat's Game/02 The Cat and the Mouse.md","list":{"path":"AI OS/6 Data/Reading/Self-development.md","line":12,"text":"The Cat's Game [pct:: 38]"}}}"#
+        let doc = try JSONDecoder().decode(NoteDoc.self, from: Data(json.utf8))
+        XCTAssertEqual(doc.book?.isChapter, true)
+        XCTAssertEqual(doc.book?.chapter, 2)
+        XCTAssertEqual(doc.book?.list?.line, 12)
+        let plain = #"{"path":"a.md","title":"a","folder":"","modified":null,"link":null,"properties":[],"blocks":[],"book":null}"#
+        XCTAssertNil(try JSONDecoder().decode(NoteDoc.self, from: Data(plain.utf8)).book)
+
+        XCTAssertEqual(ActionDraft.readProgress(path: "x.md", fraction: 1).data["fraction"] as? Double, 1)
+        let set = ActionDraft.setBookPct(NoteListLine(path: "L.md", line: 3, text: "B [pct:: 10]"), pct: 40)
+        XCTAssertEqual(set.type, "set_book_pct")
+        XCTAssertEqual(set.data["pct"] as? Int, 40)
+        XCTAssertEqual(set.data["text"] as? String, "B [pct:: 10]")
+    }
 }

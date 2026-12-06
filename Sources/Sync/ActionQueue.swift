@@ -27,6 +27,14 @@ struct ActionDraft {
 
     static func tickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "tick_deadline", data: ["deadline_key": key]) }
     static func untickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "untick_deadline", data: ["deadline_key": key]) }
+    /// How far he scrolled through a book chapter in the reader (0...1); the server keeps the furthest.
+    static func readProgress(path: String, fraction: Double) -> ActionDraft {
+        ActionDraft(type: "read_progress", data: ["path": path, "fraction": fraction])
+    }
+    /// The progress slider on a book note: sets [pct:: N] on its reading-list line.
+    static func setBookPct(_ list: NoteListLine, pct: Int) -> ActionDraft {
+        ActionDraft(type: "set_book_pct", data: ["path": list.path, "line": list.line, "text": list.text, "pct": pct])
+    }
     /// A task box ticked or unticked in the note reader: the server flips that line if it is unchanged.
     static func tickNoteTask(path: String, line: Int, text: String, checked: Bool) -> ActionDraft {
         ActionDraft(type: "tick_note_task", data: ["path": path, "line": line, "text": text, "checked": checked])
@@ -487,6 +495,7 @@ final class ActionQueue {
         switch type {
         case "tick_block", "tick_small_task", "tick_deadline": what = "A tick"
         case "tick_note_task": what = "A tick in a note"
+        case "read_progress", "set_book_pct": what = "Book progress"
         case "untick_block", "untick_deadline": what = "An untick"
         case "not_needed_block": what = "A not needed mark"
         case "start_block": what = "A start"
