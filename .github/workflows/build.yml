@@ -148,6 +148,7 @@ jobs:
           xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DD \
             -only-testing:InvictusUITests/PerfUITests -only-testing:InvictusUITests/EvidenceUITests \
+            -only-testing:InvictusUITests/TourUITests \
             CODE_SIGNING_ALLOWED=NO > build/perf.log 2>&1 || echo "perf run exit $?"
           grep -E "measured \[|Test Case .*(passed|failed|skipped)|error:" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300
       # The artifact store is out of reach for some reviewers, so the screenshots are also printed
@@ -159,7 +160,9 @@ jobs:
           mkdir -p build/jpg
           find build/snapshots -name "*.png" | sort | while read -r f; do
             name=$(echo "${f#build/snapshots/}" | tr '/' '_' | sed 's/\.png$//')
-            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "build/jpg/$name.jpg" >/dev/null 2>&1 || continue
+            # Tour shots (design reviews) go out sharper than the contact-sheet ones.
+            case "$name" in tour_*) q=80; z=1400 ;; *) q=55; z=900 ;; esac
+            sips -s format jpeg -s formatOptions $q -Z $z "$f" --out "build/jpg/$name.jpg" >/dev/null 2>&1 || continue
             echo "EVIDENCE-BEGIN $name"
             base64 -i "build/jpg/$name.jpg" | fold -w 900
             echo "EVIDENCE-END $name"
