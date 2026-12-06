@@ -105,33 +105,42 @@ struct GoalsPayload: Codable, Equatable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(GoalsPayload.self, from: data)
     }
-
-    /// Each goal name once, Today's first then the Week's, case ignored: the order colours follow,
-    /// so "Study" wears the same colour in both sections.
-    var colourOrder: [String] {
-        var seen: [String] = []
-        for goal in today.goals + week.goals where !seen.contains(goal.name.lowercased()) {
-            seen.append(goal.name.lowercased())
-        }
-        return seen
-    }
 }
 
-/// The goal colours: a fixed order, never cycled (the dataviz rule). Checked with the dataviz
-/// validator on 6 Dec 2026 against both papers: lightness band, chroma, colour-blind separation
-/// (worst adjacent pair ΔE 10.6) and normal-vision floor all pass; the blue is under 3:1 on the
-/// light paper, so every row also says its name in text. The first four are the area colours.
+/// The goal colours follow the design system's first rule, colour means area (99 - Meta/Design/
+/// design.md): study and a module code are Education raspberry, Gym, Health and Free Time are the
+/// Free time azure, Routines and Life the Interests teal, Faith purple; anything else is the muted
+/// ink. His call on 6 Dec: no amber or green. A module (MECH0026) is drawn as part of Study: a ring
+/// dot, indented.
 enum GoalsPalette {
-    static let hexes = ["#E3175B", "#0C969C", "#7B4FE0", "#C77700", "#3BA4F0", "#5E9E2E"]
+    enum Kind: Equatable { case education, free, interests, faith, neutral }
 
-    /// The goal's colour by its place in `order`; nil past the sixth (drawn in the muted ink).
-    static func hex(for name: String, order: [String]) -> String? {
-        guard let i = order.firstIndex(of: name.lowercased()), i < hexes.count else { return nil }
-        return hexes[i]
+    static func kind(for name: String) -> Kind {
+        let key = name.lowercased()
+        if key == "study" || isModule(name) { return .education }
+        if ["gym", "health", "free time", "free"].contains(key) { return .free }
+        if ["routines", "life"].contains(key) { return .interests }
+        if key == "faith" { return .faith }
+        return .neutral
     }
 
-    static func color(for name: String, order: [String], palette: Tokens.Palette) -> Color {
-        hex(for: name, order: order).map { Color(hex: $0) } ?? palette.muted
+    /// A module code such as MECH0026 or COMP0035.
+    static func isModule(_ name: String) -> Bool {
+        name.range(of: #"^[A-Za-z]{4}\d{4}$"#, options: .regularExpression) != nil
+    }
+
+    static func hex(for name: String) -> String? {
+        switch kind(for: name) {
+        case .education: return Tokens.Hex.education
+        case .free: return Tokens.Hex.free
+        case .interests: return Tokens.Hex.interests
+        case .faith: return Tokens.Hex.faith
+        case .neutral: return nil
+        }
+    }
+
+    static func color(for name: String, palette: Tokens.Palette) -> Color {
+        hex(for: name).map { Color(hex: $0) } ?? palette.muted
     }
 }
 

@@ -44,13 +44,15 @@ final class GoalsTests: XCTestCase {
         XCTAssertEqual(GoalsFormat.range("2026-11-30", "2026-12-06"), "30 Nov to 6 Dec")
     }
 
-    func testAGoalKeepsItsColourInBothSectionsAndColoursNeverCycle() throws {
-        let p = try fixturePayload()
-        let order = p.colourOrder
-        XCTAssertEqual(order, ["study", "routines", "reading", "mech0026", "mech0020", "gym"])
-        XCTAssertEqual(GoalsPalette.hex(for: "Study", order: order), "#E3175B")
-        XCTAssertEqual(GoalsPalette.hex(for: "Gym", order: order), "#5E9E2E")
-        XCTAssertNil(GoalsPalette.hex(for: "Seventh", order: order + ["seventh"]))
+    func testColourMeansArea() {
+        XCTAssertEqual(GoalsPalette.hex(for: "Study"), Tokens.Hex.education)
+        XCTAssertEqual(GoalsPalette.hex(for: "MECH0026"), Tokens.Hex.education)
+        XCTAssertTrue(GoalsPalette.isModule("COMP0035"))
+        XCTAssertFalse(GoalsPalette.isModule("Study"))
+        XCTAssertEqual(GoalsPalette.hex(for: "Gym"), Tokens.Hex.free)
+        XCTAssertEqual(GoalsPalette.hex(for: "Free Time"), Tokens.Hex.free)
+        XCTAssertEqual(GoalsPalette.hex(for: "Routines"), Tokens.Hex.interests)
+        XCTAssertNil(GoalsPalette.hex(for: "Philosophy Reading"))
     }
 
     func testStoreKeepsTheLastAnswerOnDisk() async throws {

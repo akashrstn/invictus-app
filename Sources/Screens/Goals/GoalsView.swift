@@ -50,7 +50,6 @@ struct GoalsPage: View {
 
     @ViewBuilder
     private func content(_ payload: GoalsPayload, palette: Tokens.Palette) -> some View {
-        let order = payload.colourOrder
         if !payload.noteFound {
             Text("No Goals note yet. Add your targets to \(payload.note ?? "AI OS/6 Data/Goals.md") and they show here.")
                 .scaledFont(Tokens.Text.md)
@@ -58,9 +57,9 @@ struct GoalsPage: View {
                 .accessibilityIdentifier("goals.noNote")
         }
         GoalsSection(id: "today", title: "Today", trailing: GoalsFormat.day(payload.today.day),
-                     goals: payload.today.goals, order: order, empty: "No daily goals in your Goals note.")
+                     goals: payload.today.goals, empty: "No daily goals in your Goals note.")
         GoalsSection(id: "week", title: "Week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
-                     goals: payload.week.goals, order: order, empty: "No weekly goals in your Goals note.")
+                     goals: payload.week.goals, empty: "No weekly goals in your Goals note.")
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if !payload.unread.isEmpty {
                 Label {
@@ -94,7 +93,6 @@ struct GoalsSection: View {
     let title: String
     let trailing: String
     let goals: [GoalsPayload.Goal]
-    let order: [String]
     let empty: String
     @Environment(\.colorScheme) private var scheme
 
@@ -135,7 +133,8 @@ struct GoalsSection: View {
                                 .padding(.leading, Tokens.Space.s4)
                                 .accessibilityHidden(true)
                         }
-                        GoalRow(goal: goal, color: GoalsPalette.color(for: goal.name, order: order, palette: palette))
+                        GoalRow(goal: goal, color: GoalsPalette.color(for: goal.name, palette: palette),
+                                isModule: GoalsPalette.isModule(goal.name))
                             .accessibilityIdentifier("goals.row.\(id).\(index)")
                     }
                 }
@@ -150,10 +149,13 @@ struct GoalsSection: View {
 }
 
 /// One goal: dot and name (a tick once hit, "Timing" while a timer runs), the bar, then the time
-/// done on the left and "% of target" on the right. Text stays in the inks; colour is the dot and bar.
+/// done on the left and "% of target" on the right. Text stays in the inks; colour is the dot and bar,
+/// and says the goal's area.
 struct GoalRow: View {
     let goal: GoalsPayload.Goal
     let color: Color
+    /// A module is part of Study: indented, with a ring dot in place of a filled one.
+    var isModule = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -161,7 +163,7 @@ struct GoalRow: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             HStack(spacing: Tokens.Space.s2) {
                 Circle()
-                    .fill(color)
+                    .strokeBorder(color, lineWidth: isModule ? 3 : 6)
                     .frame(width: 12, height: 12)
                 Text(goal.name)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
@@ -201,7 +203,8 @@ struct GoalRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.leading, isModule ? Tokens.Space.s4 + Tokens.Space.s5 : Tokens.Space.s4)
+        .padding(.trailing, Tokens.Space.s4)
         .padding(.vertical, Tokens.Space.s3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(GoalsFormat.spoken(goal))
