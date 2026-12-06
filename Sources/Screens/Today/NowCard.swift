@@ -60,6 +60,8 @@ struct NowCard: View {
     let now: Date
     var onPrimary: () -> Void = {}
     var onDone: () -> Void = {}
+    /// Opens the block's steps; nil when it has none.
+    var onSteps: (() -> Void)? = nil
     /// True when missed blocks wait and nothing is on: Replan is then the screen's one primary
     /// button, so Start early steps back to an outline.
     var quiet = false
@@ -102,6 +104,12 @@ struct NowCard: View {
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("now.step")
+            }
+            if let onSteps {
+                Button("Steps", action: onSteps)
+                    .buttonStyle(OnFillButtonStyle(area: block.area, primary: false))
+                    .accessibilityIdentifier("now.steps")
+                    .accessibilityLabel("Steps: \(block.title)")
             }
             if !isFixed {
                 buttons

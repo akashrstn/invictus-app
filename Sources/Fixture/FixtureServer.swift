@@ -286,6 +286,12 @@ final class FixtureServer: @unchecked Sendable {
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let (status, object) = searchFixture.search(query.first { $0.name == "q" }?.value ?? "")
             return answer(status, object)
+        case ("GET", "/app/v1/note"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let (status, object) = searchFixture.note(path: query.first { $0.name == "path" }?.value,
+                                                      link: query.first { $0.name == "link" }?.value)
+            return answer(status, object)
         case ("GET", "/app/v1/stuck"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             return answer(200, searchFixture.stuck())
@@ -405,7 +411,30 @@ final class FixtureServer: @unchecked Sendable {
         let morning: [String: Any] = ["name": "Morning", "status": "active", "anchor": "after wake", "length": 15,
                                       "days": everyDay, "steps": ["Glass of water", "Brush teeth"], "rate": morningRate]
         let short: [[String: Any]] = [["name": "Morning", "reason": "6 of 14 days so far"]]
-        let routines: [[String: Any]] = [evening, morning]
+        var routines: [[String: Any]] = [evening, morning]
+        // Ordinary blocks with steps (6 Dec): the study chunk's card and the meal's recipe, each
+        // named "block:<id>" and ending with the Done step (on the meal, "Eat it" logs it).
+        let ownSteps: [String: [String]] = [
+            "Module A: read chapter 2": ["Open the book at page 31 (2 min)", "Read to the end of 2.1",
+                                          "Write three questions in the margin", "All done: ticking this ticks the block off"],
+            "Rice and beans": ["Rinse 75 g rice", "Simmer the rice in 150 ml water for 12 minutes",
+                               "Warm 200 g beans", "Eat it: ticking this logs it to your Food log"],
+        ]
+        for block in (tables["blocks"] ?? []) where (block["day"] as? String) == today {
+            guard let id = block["id"] as? String, let title = block["title"] as? String,
+                  let steps = ownSteps[title] else { continue }
+            let key = "block:\(id)"
+            routines.append(["name": key, "status": "block", "title": title, "block": id, "day": today,
+                             "steps": steps, "done_step": steps.count, "days": [String]()])
+            let ticks = routineSteps.filter { $0.key.hasPrefix("\(key)|\(today)|") }
+            if !ticks.isEmpty {
+                let rows: [[String: Any]] = ticks.compactMap { entry -> [String: Any]? in
+                    guard let n = Int(entry.key.split(separator: "|").last ?? "") else { return nil }
+                    return ["step": n, "done": entry.value]
+                }.sorted { ($0["step"] as? Int ?? 0) < ($1["step"] as? Int ?? 0) }
+                runs.append(["routine": key, "day": today, "done": false, "steps": rows])
+            }
+        }
         return ["routines": routines, "can_add": false, "short": short, "runs": runs]
     }
 
@@ -506,6 +535,8 @@ final class FixtureServer: @unchecked Sendable {
         case "drop_small_task": dropped = setSmallTaskState(data, to: "dropped")
         case "tick_deadline": dropped = setDeadline(data, ticked: true)
         case "untick_deadline": dropped = setDeadline(data, ticked: false)
+        case "tick_note_task": dropped = searchFixture.tickNoteTask(data)
+        case "read_progress", "set_book_pct": dropped = nil
         case "set_setting":
             if let key = data["key"] as? String {
                 var setting: [String: Any] = ["key": key]

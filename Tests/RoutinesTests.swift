@@ -45,6 +45,37 @@ final class RoutinesTests: XCTestCase {
         XCTAssertNil(payload.routine(named: "Gym", title: "Gym"))
     }
 
+    func testAnOrdinaryBlockOpensToItsOwnStepsAndARoutineBlockToItsNote() throws {
+        let json = """
+        {"routines": [
+          {"name": "Morning", "status": "active", "steps": ["Glass of water"]},
+          {"name": "block:b-lunch", "status": "block", "title": "Lunch", "block": "b-lunch", "day": "2027-01-12",
+           "source": "recipe", "steps": ["Warm 200 g beans", "Eat it: ticking this logs it to your Food log"], "done_step": 2}
+        ], "can_add": false, "short": [], "runs": []}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let payload = try decoder.decode(RoutinesPayload.self, from: Data(json.utf8))
+        let lunch = Block(id: "b-lunch", day: "2027-01-12", startAt: "2027-01-12T12:00:00Z", endAt: "2027-01-12T12:30:00Z",
+                          title: "Lunch", kind: "health", linkType: "recipe", link: "Beans")
+        let routineBlock = Block(id: "b-m", day: "2027-01-12", startAt: "2027-01-12T07:00:00Z", endAt: "2027-01-12T07:10:00Z",
+                                 title: "Morning", kind: "health", linkType: "routine", link: "Morning")
+        let plain = Block(id: "b-x", day: "2027-01-12", startAt: "2027-01-12T09:00:00Z", endAt: "2027-01-12T10:00:00Z",
+                          title: "Morning", kind: "life")
+        let own = payload.steps(for: lunch)
+        XCTAssertEqual(own?.title, "Lunch")
+        XCTAssertEqual(own?.doneStep, 2)
+        XCTAssertEqual(own?.isRoutine, false)
+        XCTAssertTrue(payload.hasSteps(lunch))
+        XCTAssertEqual(payload.steps(for: routineBlock)?.name, "Morning")
+        // A block that only shares a routine's title does not open to the routine.
+        XCTAssertNil(payload.steps(for: plain))
+        XCTAssertFalse(payload.hasSteps(plain))
+        // Block entries stay out of "Your routines" and survive the cache.
+        XCTAssertEqual(payload.active.map(\.name), ["Morning"])
+        XCTAssertEqual(RoutinesPayload.fromCache(payload.cacheData()), payload)
+    }
+
     func testATickShowsAtOnceIsQueuedAndGivesWayOnceTheServerAgrees() throws {
         let payload = try decode()
         let store = RoutinesStore(payload: payload)

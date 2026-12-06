@@ -193,6 +193,7 @@ struct TodayView: View {
                     model.focus.actions?.done(block.id)
                     if block.linkType == "recipe" { model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title) }
                 },
+                        onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
                         quiet: !isCurrent && !summary.missed.isEmpty)
                     .id(block.id)
                     .transition(.opacity)
@@ -265,6 +266,9 @@ struct TodayView: View {
     }
 
     private func timeline(_ today: [Block], dayKey: String, now: Date, featured: String?) -> some View {
+        // Read here, not inside the row closure, so Today redraws when the routines object lands
+        // after the blocks (the Steps button on a meal or study block depends on it).
+        let stepsPayload = model.routines.payload
         let items = today.compactMap { block -> TimelineLayout.Item? in
             guard let start = block.start, let end = block.end else { return nil }
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
@@ -284,21 +288,23 @@ struct TodayView: View {
                                             tapped: toggled.contains(item.id), featured: item.id == featured)
                 if let block = byId[item.id] {
                     BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
-                              now: now, startIsPrimary: current == nil, actions: blockActions(dayKey: dayKey),
+                              now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
+                              actions: blockActions(dayKey: dayKey),
                               onToggle: { toggle(item.id) })
                 }
             }
         )
     }
 
-    /// The routine sheet for the opened routine block; Done and Not done go through the block's
-    /// own tick, so the timeline and the routine agree.
+    /// The steps sheet for the opened block (a routine, a task, or any block with steps); Done and
+    /// Not done go through the block's own tick, so the timeline and the sheet agree.
     @ViewBuilder
     private var routineSheet: some View {
         if let id = routineBlockId, let block = blocks.first(where: { $0.id == id }) {
-            let actions = model.engine.map { BlockActions(engine: $0) }
+            // The block's own Done and Not done, so a meal's "Eat it" step marks it eaten too.
+            let actions = blockActions(dayKey: block.day)
             RoutineSheet(block: block, routines: model.routines,
-                         onDone: { actions?.done($0) }, onUndo: { actions?.notDone($0) },
+                         onDone: { actions.done($0) }, onUndo: { actions.undo($0) },
                          onClose: { routineBlockId = nil })
         }
     }
