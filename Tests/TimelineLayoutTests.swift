@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import SwiftUI
 @testable import Invictus
 
 /// The pure maths behind Today: where each block sits on the rail, where "now" falls,
@@ -42,6 +43,23 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
         XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")
         XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 h 30")
+    }
+
+    @MainActor
+    func testAgendaRowsPlaceNowAndFreeTime() {
+        func block(_ id: String, _ start: String, _ end: String) -> Block {
+            Block(id: id, day: "2027-01-12", startAt: "2027-01-12T\(start):00Z", endAt: "2027-01-12T\(end):00Z",
+                  title: id, kind: "study")
+        }
+        let blocks = [block("a", "09:00", "09:40"), block("b", "09:50", "11:20"),
+                      block("c", "11:35", "12:00"), block("d", "13:15", "14:45")]
+        let now = ISOTime.parse("2027-01-12T09:45:00Z")!
+        let ids = AgendaList<EmptyView>.rows(blocks, now: now).map(\.id)
+        // 10 min before b is under 15: no free line, but Now goes there. 15 min before c: a line.
+        XCTAssertEqual(ids, ["a", "now", "b", "gap-c", "c", "gap-d", "d"])
+        // After the last block has started: no Now line at all.
+        let late = ISOTime.parse("2027-01-12T14:00:00Z")!
+        XCTAssertFalse(AgendaList<EmptyView>.rows(blocks, now: late).map(\.id).contains("now"))
     }
 
     // MARK: - Slots

@@ -36,11 +36,11 @@ struct BlockCardActions {
     var openRoutine: (String) -> Void = { _ in }
 }
 
-/// One block on the timeline: a rounded rectangle, at least as tall as its slot. The block that
-/// is on or next, and any opened block, is filled with its area colour; the rest of the day is
-/// a quiet tint of it, so the eye lands on what matters now. Collapsed it shows the whole title
-/// (two lines, the module code small), its length, the first step when 45 minutes or longer,
-/// and its times when there is room; tapping the title opens it in place. The current block shows the time left and Open timer;
+/// One block in the agenda: a rounded card that hugs its content. The block that is on or next,
+/// and any opened block, is filled with its full area colour; the rest sit on the card paper
+/// with a chip in the area colour. The chip carries the module code (or what kind of block it
+/// is) and the length sits opposite it; the whole title wraps, never cut. Tapping opens it in
+/// place. The current block shows the time left and Open timer;
 /// any other opened block shows Start; both also offer Done, Not needed and Replan from now.
 struct BlockCard: View {
     enum Role {
@@ -61,37 +61,43 @@ struct BlockCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = Tokens.Text.md
-    @ScaledMetric(relativeTo: .caption) private var codeSize: CGFloat = Tokens.Text.xs
-    /// Room kept at the foot of a tall block for its time range.
-    @ScaledMetric(relativeTo: .footnote) private var footRoom: CGFloat = 24
-
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
-    /// Filled with the area colour: the block that is on or next, and any opened block.
-    private var isSolid: Bool { expanded || role != .plain }
-    /// A quiet tint of the area colour: a later block with an area, still to do.
-    private var isTinted: Bool { !isSolid && !block.isFinished && block.area != .neutral }
-    /// Text on the card: the area's ink on a full fill, the page ink warmed with the area on a
-    /// tint, or the page ink once the fill has faded (finished).
-    private var ink: Color {
+    /// Full area colour: the block that is on or next, and any opened block still to do.
+    private var isSolid: Bool { !block.isFinished && (expanded || role != .plain) }
+    /// Text on the card: the area's ink on a full fill, else the page ink.
+    private var ink: Color { isSolid ? block.area.ink(palette) : palette.ink }
+    /// Smaller text: on a fill it takes the fill's own ink (never grey); on paper, muted.
+    private var subInk: Color { isSolid ? block.area.ink(palette) : palette.muted }
+    private var fill: Color { isSolid ? block.area.fill(palette) : palette.paper3 }
+    /// The chip: the area colour on paper; on a fill, the fill's ink with the area colour as text.
+    private var chipFill: Color {
+        if block.isFinished { return palette.neutral }
+        return isSolid ? block.area.ink(palette) : block.area.fill(palette)
+    }
+    private var chipInk: Color {
         if block.isFinished { return palette.ink }
-        if isTinted { return palette.ink.mix(with: block.area.fill(palette), by: 0.2) }
-        return block.area.ink(palette)
+        return isSolid ? block.area.fill(palette) : block.area.ink(palette)
     }
-    /// Smaller text on the card (module code, length, first step, times).
-    private var subInk: Color {
-        if isTinted { return palette.ink.mix(with: block.area.fill(palette), by: Tokens.Alpha.tagInk) }
-        if !block.isFinished && block.area == .neutral { return palette.muted }
-        return ink
+
+    /// The chip's word: the module code, else what kind of block it is.
+    private var chipText: String {
+        if let code = TimelineLayout.splitModuleCode(block.title).code { return code }
+        switch block.linkType {
+        case "recipe": return "Meal"
+        case "routine": return "Routine"
+        case "split": return "Gym"
+        default: break
+        }
+        switch block.kind {
+        case "study": return "Study"
+        case "health": return "Health"
+        case "free": return "Free"
+        case "fixed": return "Fixed"
+        default: return "Life"
+        }
     }
-    private var fillStyle: AnyShapeStyle {
-        let fill = block.area.fill(palette)
-        if block.isFinished { return AnyShapeStyle(fill.opacity(Tokens.Alpha.disabled)) }
-        if isTinted { return AnyShapeStyle(palette.paper.mix(with: fill, by: 0.22)) }
-        return AnyShapeStyle(fill)
-    }
-    /// Tall enough, and closed: the times sit at the foot of the card.
-    private var isRoomy: Bool { !expanded && height >= TimelineLayout.roomyHeight && block.start != nil && block.end != nil }
+
+    private var titleWords: String { TimelineLayout.splitModuleCode(block.title).rest }
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
 
@@ -99,8 +105,8 @@ struct BlockCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onToggle) {
                 header
-                    .padding(.horizontal, Tokens.Space.s3)
-                    .padding(.vertical, Tokens.Space.s2 + 3)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, 14)
                     .frame(maxWidth: .infinity, minHeight: expanded ? Tokens.Size.target : height, alignment: .topLeading)
                     .contentShape(Rectangle())
             }
@@ -112,13 +118,14 @@ struct BlockCard: View {
 
             if expanded {
                 details
-                    .padding(.horizontal, Tokens.Space.s3)
-                    .padding(.bottom, Tokens.Space.s3)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.bottom, Tokens.Space.s4)
             }
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
         // A finished block fades its fill, not its text, so the title still reads (7:1 or more).
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fillStyle))
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill))
+        .opacity(block.isFinished ? 0.75 : 1)
         .animation(Motion.state(reduceMotion), value: expanded)
     }
 
@@ -138,61 +145,42 @@ struct BlockCard: View {
         }
     }
 
-    /// The module code small, then the words, as one run of text so a long title wraps under it.
-    private var titleText: Text {
-        let parts = TimelineLayout.splitModuleCode(block.title)
-        let words = Text(parts.rest)
-            .font(.system(size: titleSize, weight: .semibold))
-            .foregroundStyle(ink)
-            .strikethrough(isDone)
-        guard let code = parts.code else { return words }
-        let small = Text(code + "  ")
-            .font(.system(size: codeSize, weight: .bold))
-            .foregroundStyle(subInk)
-        return Text("\(small)\(words)")
-    }
-
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                titleText
-                    .lineLimit(expanded ? nil : (isRoomy ? 3 : 2))
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            HStack(alignment: .center, spacing: Tokens.Space.s2) {
+                Text(chipText)
+                    .scaledFont(Tokens.Text.xs, weight: .bold, relativeTo: .caption)
+                    .tracking(0.4)
+                    .foregroundStyle(chipInk)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(chipFill))
                 Spacer(minLength: 0)
                 if role == .current, let item = item {
                     Text("\(TimelineLayout.minutesLeft(item, now: now)) min left")
-                        .scaledFont(Tokens.Text.sm, weight: .semibold)
-                        .monospacedDigit()
+                        .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
                         .foregroundStyle(ink)
-                } else if !expanded, !isRoomy, !block.isFinished, block.start != nil {
+                } else if block.start != nil {
                     Text(TimelineLayout.durationText(minutes: block.minutes))
-                        .scaledFont(13, weight: .semibold, relativeTo: .footnote, digits: true)
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                         .foregroundStyle(subInk)
-                        .fixedSize()
                         .accessibilityHidden(true)
                 }
             }
-            if !expanded, TimelineLayout.showsStep(minutes: block.minutes), let step = block.firstStep, !step.isEmpty {
+            Text(titleWords)
+                .strikethrough(isDone)
+                .scaledFont(18, weight: .semibold)
+                .foregroundStyle(ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            // Closed, only the block on or next shows its first step; opened blocks show it below.
+            if !expanded, role != .plain, let step = block.firstStep, !step.isEmpty {
                 Text(step)
-                    .scaledFont(Tokens.Text.sm, weight: .medium)
+                    .scaledFont(15, relativeTo: .subheadline)
                     .foregroundStyle(subInk)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
-            }
-        }
-        // A tall block keeps its times at its foot, so its height reads as its length.
-        .padding(.bottom, isRoomy ? footRoom : 0)
-        .frame(maxWidth: .infinity, minHeight: isRoomy ? height - 2 * (Tokens.Space.s2 + 3) : nil, alignment: .topLeading)
-        .overlay(alignment: .bottomLeading) {
-            if isRoomy, let start = block.start, let end = block.end {
-                Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end)) · \(TimelineLayout.durationText(minutes: block.minutes))")
-                    .scaledFont(13, weight: .semibold, relativeTo: .footnote, digits: true)
-                    .foregroundStyle(subInk)
-                    .lineLimit(1)
-                    .accessibilityHidden(true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -211,11 +199,6 @@ struct BlockCard: View {
                     .monospacedDigit()
                     .foregroundStyle(ink)
                     .accessibilityIdentifier("block.\(block.id).left")
-            } else if let start = block.start, let end = block.end {
-                Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))")
-                    .scaledFont(Tokens.Text.sm, weight: .semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(ink)
             }
             if let step = block.firstStep, !step.isEmpty {
                 Text(step)

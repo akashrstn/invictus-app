@@ -14,10 +14,6 @@ struct TimelineLayout {
     static let defaultSpacing: CGFloat = 4
     /// Blocks this long or longer show their first step under the title.
     static let stepMinutes = 45
-    /// Today's rail: a little taller than the default, so titles and first steps have room.
-    static let todayScale: CGFloat = 1.3
-    /// A block this tall or taller shows its time range at its foot.
-    static let roomyHeight: CGFloat = 84
     /// "Due" lists deadlines from today to this many days ahead.
     static let dueDays = 3
 
@@ -193,7 +189,8 @@ struct TimelineLayout {
     // MARK: - Titles and lengths
 
     /// "MECH0026 Read the brief" gives ("MECH0026", "Read the brief"): a module code (four
-    /// capitals, four digits) at the start of a title is shown small, so the words get the room.
+    /// capitals, four digits) at the start of a title goes in the block's chip, so the words get
+    /// the room.
     static func splitModuleCode(_ title: String) -> (code: String?, rest: String) {
         let parts = title.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2, parts[0].count == 8 else { return (nil, title) }

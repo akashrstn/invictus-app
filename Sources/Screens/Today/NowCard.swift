@@ -278,36 +278,43 @@ struct StatusLine: View {
     }
 }
 
-/// "Earlier: Porridge, done" or "Earlier: 3 done": the finished part of the day in one quiet
-/// line that opens it, so the screen starts with what is next.
+/// "Earlier · 2 done": the finished part of the day as one card that opens it in place, so the
+/// screen starts with what is next.
 struct EarlierRow: View {
     let titles: [String]
     let open: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .body) private var badge: CGFloat = 28
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let text = titles.count == 1 ? "Earlier: \(titles[0]), done" : "Earlier: \(titles.count) done"
-        let shown = titles.count == 1 ? text : "\(titles.count) done earlier"
         Button(action: action) {
-            HStack(spacing: Tokens.Space.s2) {
+            HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: "checkmark")
+                    .font(.system(size: badge * 0.5, weight: .bold))
+                    .foregroundStyle(palette.ink)
+                    .frame(width: badge, height: badge)
+                    .background(Circle().fill(palette.neutral))
                     .accessibilityHidden(true)
-                Text(open ? "Hide earlier" : shown)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                Text("Earlier")
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
+                    .foregroundStyle(palette.ink)
+                Spacer(minLength: Tokens.Space.s2)
+                Text(open ? "Hide" : (titles.count == 1 ? "1 done" : "\(titles.count) done"))
+                    .scaledFont(15, weight: .semibold, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(palette.muted)
                 Image(systemName: "chevron.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.muted)
                     .rotationEffect(.degrees(open ? 180 : 0))
                     .accessibilityHidden(true)
             }
-            .scaledFont(15, weight: .semibold, relativeTo: .subheadline)
-            .foregroundStyle(palette.muted)
-            .padding(.horizontal, Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                .strokeBorder(palette.neutral, lineWidth: 1.5))
-            .contentShape(Rectangle())
+            .padding(.horizontal, Tokens.Space.s4)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+            .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(open ? "Hide earlier blocks" : text)

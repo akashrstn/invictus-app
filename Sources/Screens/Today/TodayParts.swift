@@ -1,121 +1,145 @@
 import SwiftUI
 import SwiftData
 
-/// Width of the rail column on the left of the timeline: the hour labels and the now pill.
-let timelineRailWidth: CGFloat = 48
-private let railWidth = timelineRailWidth
-
-/// The day as a column of segments (the gap before each block, the block, the tail), with the
-/// rail beside them: hour labels at true scale, a hairline across the day at each hour, and the
-/// now marker (the time in a pill, with a line across) in the row that "now" falls in. An opened block grows its row and pushes the rest down.
-struct TimelineColumn<Card: View>: View {
-    let layout: TimelineLayout
+/// The day as an agenda: each block's start and end in a column on the left, its card on the
+/// right, a quiet "1 h 5 free" line where 15 minutes or more are free, and a Now line (the time
+/// in a pill) just before the first block that starts after now. Cards hug their content, so a
+/// long title wraps instead of being cut, and an opened card simply pushes the rest down.
+struct AgendaList<Card: View>: View {
+    let blocks: [Block]
     let now: Date
-    let block: (Int) -> Card
+    let card: (Block) -> Card
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 52
 
-    init(layout: TimelineLayout, now: Date, @ViewBuilder block: @escaping (Int) -> Card) {
-        self.layout = layout
+    init(blocks: [Block], now: Date, @ViewBuilder card: @escaping (Block) -> Card) {
+        self.blocks = blocks
         self.now = now
-        self.block = block
+        self.card = card
+    }
+
+    enum Row: Identifiable {
+        case now
+        case gap(id: String, minutes: Int)
+        case block(Block)
+
+        var id: String {
+            switch self {
+            case .now: return "now"
+            case .gap(let id, _): return "gap-\(id)"
+            case .block(let block): return block.id
+            }
+        }
+    }
+
+    /// The rows in order: a Now line before the first block that starts after now, a free-time
+    /// line where 15 minutes or more are free (gaps under that are not worth a line), each block.
+    static func rows(_ blocks: [Block], now: Date) -> [Row] {
+        var out: [Row] = []
+        var previousEnd: Date?
+        var placedNow = false
+        for block in blocks {
+            if !placedNow, let start = block.start, start > now {
+                out.append(.now)
+                placedNow = true
+            } else if let previousEnd, let start = block.start {
+                let free = Int((start.timeIntervalSince(previousEnd) / 60).rounded())
+                if free >= 15 { out.append(.gap(id: block.id, minutes: free)) }
+            }
+            out.append(.block(block))
+            previousEnd = block.end ?? previousEnd
+        }
+        return out
     }
 
     var body: some View {
-        let hours = layout.hourMarks()
-        let nowMark = layout.position(of: now)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(layout.slots.indices), id: \.self) { index in
-                row(.gap(before: index), height: layout.gapHeight(before: index), hours: hours, nowMark: nowMark) {
-                    Color.clear.frame(height: layout.gapHeight(before: index))
-                }
-                row(.block(index), height: layout.slots[index].height, hours: hours, nowMark: nowMark) {
-                    block(index)
-                }
-            }
-            row(.tail, height: layout.tailHeight, hours: hours, nowMark: nowMark) {
-                Color.clear.frame(height: layout.tailHeight)
-            }
-        }
-    }
-
-    private func row<Content: View>(_ segment: TimelineLayout.Segment, height: CGFloat,
-                                    hours: [TimelineLayout.HourMark], nowMark: TimelineLayout.Mark?,
-                                    @ViewBuilder content: () -> Content) -> some View {
         let palette = Tokens.Palette.for(scheme)
-        let lines = hours.filter { $0.mark.segment == segment }
-        let nowOffset: CGFloat? = nowMark.flatMap { $0.segment == segment ? $0.offset : nil }
-        // An hour label under the now pill would clash with it, so it steps aside.
-        let labels = lines.filter { hour in nowOffset.map { abs(hour.mark.offset - $0) >= 18 } ?? true }
-        return HStack(alignment: .top, spacing: Tokens.Space.s2) {
-            ZStack(alignment: .topLeading) {
-                Color.clear.frame(width: railWidth, height: height)
-                ForEach(labels, id: \.label) { hour in
-                    Text(hour.label)
-                        .scaledFont(13, weight: .semibold, relativeTo: .footnote, digits: true)
-                        .foregroundStyle(palette.muted)
-                        .fixedSize()
-                        .frame(width: railWidth, alignment: .trailing)
-                        .offset(y: max(0, hour.mark.offset - 8))
-                        .accessibilityHidden(true)
+        let stacked = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            ForEach(AgendaList.rows(blocks, now: now)) { row in
+                switch row {
+                case .now:
+                    AgendaNowRow(time: TimelineLayout.clock(now), timeWidth: stacked ? nil : timeWidth)
+                case .gap(_, let minutes):
+                    HStack(spacing: Tokens.Space.s2) {
+                        Rectangle().fill(palette.muted.opacity(0.5)).frame(width: 14, height: 1)
+                        Text("\(TimelineLayout.durationText(minutes: minutes)) free")
+                            .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                            .foregroundStyle(palette.muted)
+                    }
+                    .padding(.leading, stacked ? 0 : timeWidth + Tokens.Space.s3)
+                    .accessibilityElement(children: .combine)
+                case .block(let block):
+                    if stacked {
+                        VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                            times(block, palette: palette, inline: true)
+                            card(block)
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: Tokens.Space.s3) {
+                            times(block, palette: palette, inline: false)
+                                .frame(width: timeWidth, alignment: .trailing)
+                                .padding(.top, 15)
+                            card(block)
+                        }
+                    }
                 }
             }
-            .frame(width: railWidth, height: height, alignment: .topLeading)
-            content()
         }
-        // The hour's hairline runs behind the blocks, across the whole day.
-        .background(alignment: .topLeading) {
-            ForEach(lines, id: \.label) { hour in
-                Rectangle()
-                    .fill(palette.ink.opacity(Tokens.Alpha.rule))
-                    .frame(height: 1)
-                    .padding(.leading, railWidth + Tokens.Space.s2)
-                    .offset(y: hour.mark.offset)
+    }
+
+    /// "09:50" over "11:20", or "09:50 to 11:20" on one line at accessibility sizes.
+    @ViewBuilder
+    private func times(_ block: Block, palette: Tokens.Palette, inline: Bool) -> some View {
+        if let start = block.start, let end = block.end {
+            let ink = block.isFinished ? palette.muted : palette.ink
+            if inline {
+                Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))")
+                    .scaledFont(Tokens.Text.sm, weight: .bold, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(ink)
                     .accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if let nowOffset {
-                // Over a block card only the pill shows, so no title is struck through.
-                NowLine(time: TimelineLayout.clock(now), across: !isBlock(segment))
-                    .offset(y: nowOffset - 10)
+            } else {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(TimelineLayout.clock(start))
+                        .scaledFont(16, weight: .bold, relativeTo: .callout, digits: true)
+                        .foregroundStyle(ink)
+                    Text(TimelineLayout.clock(end))
+                        .scaledFont(13, relativeTo: .footnote, digits: true)
+                        .foregroundStyle(palette.muted)
+                }
+                .fixedSize()
+                .accessibilityHidden(true)
             }
         }
     }
 }
 
-private func isBlock(_ segment: TimelineLayout.Segment) -> Bool {
-    if case .block = segment { return true }
-    return false
-}
-
-/// The now marker: the time in a pill on the rail, and a line across the day (no line over a card).
-struct NowLine: View {
+/// The now marker in the agenda: the time in a pill where the times sit, a line across, "Now".
+struct AgendaNowRow: View {
     let time: String
-    var across = true
+    let timeWidth: CGFloat?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: 0) {
+        HStack(spacing: Tokens.Space.s2) {
             Text(time)
-                .scaledFont(Tokens.Text.xs, weight: .bold, relativeTo: .caption, digits: true)
+                .scaledFont(13, weight: .bold, relativeTo: .footnote, digits: true)
                 .foregroundStyle(palette.paper)
                 .fixedSize()
                 .padding(.horizontal, 6)
-                .frame(minWidth: railWidth, minHeight: 20)
+                .padding(.vertical, 3)
+                .frame(minWidth: timeWidth)
                 .background(Capsule().fill(palette.ink))
-                // The pill lives in the rail column, so it stops growing before it covers a card.
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            if across {
-                Rectangle()
-                    .fill(palette.ink)
-                    .frame(height: 2)
-            } else {
-                Spacer(minLength: 0)
-            }
+            Rectangle()
+                .fill(palette.ink)
+                .frame(height: 2)
+            Text("Now")
+                .scaledFont(13, weight: .semibold, relativeTo: .footnote)
+                .foregroundStyle(palette.ink)
         }
-        .frame(height: 20)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Now, \(time)")
