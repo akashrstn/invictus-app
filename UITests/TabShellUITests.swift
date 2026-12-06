@@ -18,7 +18,13 @@ final class TabShellUITests: XCTestCase {
         let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
         plus.tap()
-        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 15))
+        let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
+        if !opened {
+            // What the screen holds when the sheet did not come up ("screen missing" is what the CI
+            // summary greps for).
+            print("screen missing: capture after a scroll; plus frame \(plus.frame), hittable \(plus.isHittable)\n\(app.debugDescription)")
+        }
+        XCTAssertTrue(opened)
     }
 
     func testTabsAndPlus() {
