@@ -88,7 +88,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(blocks.count, 7)
         XCTAssertEqual(blocks.first?.title, "Porridge")
         XCTAssertEqual(blocks.first?.state, "done")
-        XCTAssertEqual(blocks.first?.area, .neutral)
+        XCTAssertEqual(blocks.first?.area, .free)
         XCTAssertEqual(blocks.first?.minutes, 30)
         XCTAssertEqual(blocks.first?.day, rig.server.todayKey)
         XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.area, .education)
