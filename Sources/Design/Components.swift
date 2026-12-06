@@ -66,6 +66,7 @@ enum PlusHideRule {
 struct HidesPlusWhileScrolling: ViewModifier {
     @Environment(TabBarState.self) private var tabBar: TabBarState?
     @State private var anchor: CGFloat = 0
+    @State private var scrolling = false
 
     func body(content: Content) -> some View {
         content
@@ -73,11 +74,20 @@ struct HidesPlusWhileScrolling: ViewModifier {
                 (geometry.contentOffset.y + geometry.contentInsets.top).rounded()
             } action: { _, offset in
                 guard let tabBar else { return }
+                // Only his own scrolling hides the +. The offset also moves with no scroll at all,
+                // when the content above changes height (a card opens, data lands, a redraw at
+                // the foot of the page); hiding then left the + away for good, as no scroll
+                // would end to bring it back.
+                guard scrolling else {
+                    anchor = offset
+                    return
+                }
                 let next = PlusHideRule.step(hidden: tabBar.plusHidden, anchor: anchor, offset: offset)
                 anchor = next.anchor
                 if tabBar.plusHidden != next.hidden { tabBar.plusHidden = next.hidden }
             }
             .onScrollPhaseChange { _, phase in
+                scrolling = phase != .idle
                 if phase == .idle, tabBar?.plusHidden == true { tabBar?.plusHidden = false }
             }
             .onDisappear {

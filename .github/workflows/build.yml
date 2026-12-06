@@ -38,7 +38,9 @@ jobs:
     # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
     runs-on: macos-15-intel
     # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
-    timeout-minutes: 75
+    # 75 was too tight by 6 Dec: with 54 UI tests a green run reached the archive at 72 min and
+    # was cut off there (run 47683580642), and a busy day stretches the UI tests further.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
 
