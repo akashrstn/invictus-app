@@ -2,16 +2,17 @@ import SwiftUI
 
 /// N16: the search pull-down on Today. Pulling Today down opens it above the date; typing a word
 /// or two searches captures and notes on the server (online only). Results come in two groups,
-/// Captures and Notes, best match first; a note opens in Obsidian by its link. ✕ closes it.
+/// Captures and Notes, best match first; a note opens in the in-app reader (NoteReaderSheet), with
+/// Obsidian as a button there. ✕ closes it.
 struct SearchPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
     var onClose: () -> Void = {}
 
     @State private var query = ""
     @State private var state: SearchState = .idle
     @State private var pending: Task<Void, Never>?
+    @State private var reading: String?
     @FocusState private var focused: Bool
 
     enum SearchState: Equatable {
@@ -32,6 +33,12 @@ struct SearchPanel: View {
         .accessibilityIdentifier("search.panel")
         .onAppear { focused = true }
         .onDisappear { pending?.cancel() }
+        .sheet(isPresented: Binding(get: { reading != nil }, set: { if !$0 { reading = nil } })) {
+            if let path = reading {
+                NoteReaderSheet(path: path, onDone: { reading = nil })
+                    .environment(model)
+            }
+        }
     }
 
     private var field: some View {
@@ -101,13 +108,14 @@ struct SearchPanel: View {
                     group("Notes", id: "search.notes") {
                         ForEach(found.notes) { note in
                             Button {
-                                if let link = note.link, let url = URL(string: link) { openURL(url) }
+                                focused = false
+                                reading = note.path
                             } label: {
                                 row(title: note.title, snippet: note.snippet, day: note.day,
                                     id: "search.note.\(note.path)", opens: true)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Opens in Obsidian")
+                            .accessibilityHint("Opens the note")
                         }
                     }
                 }
@@ -148,7 +156,7 @@ struct SearchPanel: View {
                     .foregroundStyle(palette.muted)
                     .monospacedDigit()
                 if opens {
-                    Image(systemName: "arrow.up.right")
+                    Image(systemName: "chevron.right")
                         .scaledFont(Tokens.Text.xs)
                         .foregroundStyle(palette.muted)
                         .accessibilityHidden(true)

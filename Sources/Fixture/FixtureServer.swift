@@ -286,6 +286,12 @@ final class FixtureServer: @unchecked Sendable {
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let (status, object) = searchFixture.search(query.first { $0.name == "q" }?.value ?? "")
             return answer(status, object)
+        case ("GET", "/app/v1/note"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let (status, object) = searchFixture.note(path: query.first { $0.name == "path" }?.value,
+                                                      link: query.first { $0.name == "link" }?.value)
+            return answer(status, object)
         case ("GET", "/app/v1/stuck"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             return answer(200, searchFixture.stuck())
@@ -506,6 +512,7 @@ final class FixtureServer: @unchecked Sendable {
         case "drop_small_task": dropped = setSmallTaskState(data, to: "dropped")
         case "tick_deadline": dropped = setDeadline(data, ticked: true)
         case "untick_deadline": dropped = setDeadline(data, ticked: false)
+        case "tick_note_task": dropped = searchFixture.tickNoteTask(data)
         case "set_setting":
             if let key = data["key"] as? String {
                 var setting: [String: Any] = ["key": key]
