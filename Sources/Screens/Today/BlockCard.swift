@@ -32,7 +32,7 @@ struct BlockCardActions {
     var notNeeded: (String) -> Void = { _ in }
     var replan: () -> Void = {}
     var openTimer: (String) -> Void = { _ in }
-    /// A routine block opens to its steps (N11).
+    /// A block with steps (a routine, a task, a meal's recipe, a study card) opens to them.
     var openRoutine: (String) -> Void = { _ in }
 }
 
@@ -52,6 +52,8 @@ struct BlockCard: View {
     let now: Date
     /// Start is the screen's primary button only when no block is current.
     var startIsPrimary = true
+    /// The block has steps to tick (RoutinesPayload.hasSteps): it shows Steps.
+    var hasSteps = false
     var actions = BlockCardActions()
     var onToggle: () -> Void = {}
 
@@ -162,7 +164,7 @@ struct BlockCard: View {
                     .foregroundStyle(ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if block.linkType == "routine" {
+            if hasSteps || block.linkType == "routine" {
                 Button("Steps") { actions.openRoutine(block.id) }
                     .buttonStyle(OnFillButtonStyle(area: block.isFinished ? .neutral : block.area, primary: false))
                     .accessibilityIdentifier("block.\(block.id).steps")
