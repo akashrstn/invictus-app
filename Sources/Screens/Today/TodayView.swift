@@ -198,6 +198,7 @@ struct TodayView: View {
                     model.focus.actions?.done(block.id)
                     if block.linkType == "recipe" { model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title) }
                 },
+                        onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
                         quiet: !isCurrent && !summary.missed.isEmpty)
                     .id(block.id)
                     .transition(.opacity)
@@ -285,19 +286,21 @@ struct TodayView: View {
             let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
                                         tapped: toggled.contains(block.id), featured: block.id == featured)
             BlockCard(block: block, height: 0, role: role, expanded: open,
-                      now: now, startIsPrimary: current == nil, actions: blockActions(dayKey: dayKey),
+                      now: now, startIsPrimary: current == nil, hasSteps: model.routines.payload.hasSteps(block),
+                      actions: blockActions(dayKey: dayKey),
                       onToggle: { toggle(block.id) })
         }
     }
 
-    /// The routine sheet for the opened routine block; Done and Not done go through the block's
-    /// own tick, so the timeline and the routine agree.
+    /// The steps sheet for the opened block (a routine, a task, or any block with steps); Done and
+    /// Not done go through the block's own tick, so the timeline and the sheet agree.
     @ViewBuilder
     private var routineSheet: some View {
         if let id = routineBlockId, let block = blocks.first(where: { $0.id == id }) {
-            let actions = model.engine.map { BlockActions(engine: $0) }
+            // The block's own Done and Not done, so a meal's "Eat it" step marks it eaten too.
+            let actions = blockActions(dayKey: block.day)
             RoutineSheet(block: block, routines: model.routines,
-                         onDone: { actions?.done($0) }, onUndo: { actions?.notDone($0) },
+                         onDone: { actions.done($0) }, onUndo: { actions.undo($0) },
                          onClose: { routineBlockId = nil })
         }
     }
