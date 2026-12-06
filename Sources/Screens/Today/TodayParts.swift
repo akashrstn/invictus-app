@@ -63,14 +63,8 @@ struct AgendaList<Card: View>: View {
                 case .now:
                     AgendaNowRow(time: TimelineLayout.clock(now), timeWidth: stacked ? nil : timeWidth)
                 case .gap(_, let minutes):
-                    HStack(spacing: Tokens.Space.s2) {
-                        Rectangle().fill(palette.muted.opacity(0.5)).frame(width: 14, height: 1)
-                        Text("\(TimelineLayout.durationText(minutes: minutes)) free")
-                            .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                            .foregroundStyle(palette.muted)
-                    }
-                    .padding(.leading, stacked ? 0 : timeWidth + Tokens.Space.s3)
-                    .accessibilityElement(children: .combine)
+                    FreeTimePill(minutes: minutes)
+                        .padding(.leading, stacked ? 0 : timeWidth + Tokens.Space.s3)
                 case .block(let block):
                     if stacked {
                         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
@@ -113,6 +107,63 @@ struct AgendaList<Card: View>: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// Free time between blocks: a soft capsule with a cup, "1 h 10 free", so a break reads as
+/// something to look forward to rather than a hole in the list.
+struct FreeTimePill: View {
+    let minutes: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        HStack(spacing: Tokens.Space.s1 + 2) {
+            Image(systemName: "cup.and.saucer")
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
+            Text("\(TimelineLayout.durationText(minutes: minutes)) free")
+                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
+        }
+        .foregroundStyle(Tokens.Area.interests.mix(with: palette.ink, by: 0.35))
+        .padding(.horizontal, Tokens.Space.s3)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Tokens.Area.interests.opacity(Tokens.Alpha.tag)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Under "Your day": how many blocks are left and when the day is yours, as two quiet chips.
+struct DaySummaryRow: View {
+    let left: Int
+    let freeFrom: Date?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        HStack(spacing: Tokens.Space.s2) {
+            chip(symbol: "list.bullet", text: left == 1 ? "1 block left" : "\(left) blocks left", palette: palette)
+            if let freeFrom {
+                chip(symbol: "moon.stars", text: "Free from \(TimelineLayout.clock(freeFrom))", palette: palette)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("today.summary")
+    }
+
+    private func chip(symbol: String, text: String, palette: Tokens.Palette) -> some View {
+        HStack(spacing: Tokens.Space.s1 + 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
+                .lineLimit(1)
+        }
+        .foregroundStyle(palette.ink)
+        .padding(.horizontal, Tokens.Space.s3)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
     }
 }
 

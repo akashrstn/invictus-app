@@ -131,6 +131,11 @@ struct TodayView: View {
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         dayHeading
+                        let open = today.filter { !$0.isFinished }
+                        if !open.isEmpty {
+                            DaySummaryRow(left: open.count, freeFrom: open.compactMap(\.end).max())
+                                .padding(.bottom, Tokens.Space.s1)
+                        }
                         // A fixed block's Now card has no buttons, so its card stays open below.
                         let featured = summary.featuredId.flatMap { id in
                             today.first { $0.id == id }?.kind == "fixed" ? nil : id
