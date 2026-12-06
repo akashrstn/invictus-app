@@ -66,19 +66,24 @@ struct AgendaList<Card: View>: View {
                     FreeTimePill(minutes: minutes)
                         .padding(.leading, stacked ? 0 : timeWidth + Tokens.Space.s3)
                 case .block(let block):
-                    if stacked {
-                        VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                            times(block, palette: palette, inline: true)
-                            card(block)
-                        }
-                    } else {
-                        HStack(alignment: .top, spacing: Tokens.Space.s3) {
-                            times(block, palette: palette, inline: false)
-                                .frame(width: timeWidth, alignment: .trailing)
-                                .padding(.top, 15)
-                            card(block)
+                    // Each row keeps its full height: a card is never squeezed to fit a
+                    // tight proposal (a snapshot frame, a sheet), it pushes the rest down.
+                    Group {
+                        if stacked {
+                            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                                times(block, palette: palette, inline: true)
+                                card(block)
+                            }
+                        } else {
+                            HStack(alignment: .top, spacing: Tokens.Space.s3) {
+                                times(block, palette: palette, inline: false)
+                                    .frame(width: timeWidth, alignment: .trailing)
+                                    .padding(.top, 15)
+                                card(block)
+                            }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
