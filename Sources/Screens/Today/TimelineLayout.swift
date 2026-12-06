@@ -186,6 +186,29 @@ struct TimelineLayout {
         minutes >= stepMinutes
     }
 
+    // MARK: - Titles and lengths
+
+    /// "MECH0026 Read the brief" gives ("MECH0026", "Read the brief"): a module code (four
+    /// capitals, four digits) at the start of a title goes in the block's chip, so the words get
+    /// the room.
+    static func splitModuleCode(_ title: String) -> (code: String?, rest: String) {
+        let parts = title.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 8 else { return (nil, title) }
+        let code = parts[0]
+        let rest = parts[1].trimmingCharacters(in: .whitespaces)
+        let letters = code.prefix(4).allSatisfy { $0.isASCII && $0.isUppercase }
+        let digits = code.suffix(4).allSatisfy { $0.isASCII && $0.isNumber }
+        guard letters, digits, !rest.isEmpty else { return (nil, title) }
+        return (String(code), rest)
+    }
+
+    /// "25 min", "1 h", "1 h 30".
+    static func durationText(minutes: Int) -> String {
+        if minutes < 60 { return "\(max(0, minutes)) min" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
+    }
+
     // MARK: - Due
 
     /// Deadlines due from today to `days` days ahead, soonest first. Ticked ones stay, shown ticked.
