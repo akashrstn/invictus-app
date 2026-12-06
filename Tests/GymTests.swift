@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import SwiftUI
 @testable import Invictus
 
 private final class GymTestClock {
@@ -104,6 +105,15 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(back, payload)
         XCTAssertEqual(GymPayload.fromCache(nil), .empty)
         XCTAssertEqual(GymPayload.fromCache(Data("junk".utf8)), .empty)
+    }
+
+    func testSplitsNamedByLetterTakeTheirColourFromTheirPlace() {
+        // Since 6 Dec 2026 his splits are Day A, Day B, Day C: no name match, so the place in the
+        // list decides, and every screen passes that place so a day keeps one colour throughout.
+        XCTAssertEqual(GymAccent.color(for: "Day A", index: 0), Tokens.Gym.push)
+        XCTAssertEqual(GymAccent.color(for: "Day B", index: 1), Tokens.Gym.pull)
+        XCTAssertEqual(GymAccent.color(for: "Day C", index: 2), Tokens.Gym.legs)
+        XCTAssertEqual(GymAccent.color(for: "Pull", index: 0), Tokens.Gym.pull)
     }
 
     func testFormat() {
