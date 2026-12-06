@@ -131,6 +131,11 @@ struct TodayView: View {
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         dayHeading
+                        let open = today.filter { !$0.isFinished }
+                        if !open.isEmpty {
+                            DaySummaryRow(left: open.count, freeFrom: open.compactMap(\.end).max())
+                                .padding(.bottom, Tokens.Space.s1)
+                        }
                         // A fixed block's Now card has no buttons, so its card stays open below.
                         let featured = summary.featuredId.flatMap { id in
                             today.first { $0.id == id }?.kind == "fixed" ? nil : id
@@ -225,27 +230,22 @@ struct TodayView: View {
         }
     }
 
-    /// "Your day" with Collapse all and Open all, each a full 44 point target.
+    /// "Your day", then a full-width Compact / Detailed switch drawn like the tab bar: a cream
+    /// capsule slides under the chosen side. Compact opens only the block that is on or next,
+    /// Detailed opens every block still to do.
     private var dayHeading: some View {
-        HStack(alignment: .center, spacing: Tokens.Space.s2) {
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             Text("Your day")
                 .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            Button("Collapse all") { setOpenMode(.collapsed) }
-                .accessibilityIdentifier("today.collapseAll")
-                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
-            Button("Open all") { setOpenMode(.open) }
-                .accessibilityIdentifier("today.openAll")
-                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
+            DetailSwitch(detailed: openMode == .open) { detailed in
+                setOpenMode(detailed ? .open : .auto)
+            }
         }
-        .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
-        .foregroundStyle(palette.muted)
-        .buttonStyle(.plain)
     }
+
+    enum DayDetail: Hashable { case compact, detailed }
 
     // MARK: - Pieces
 
@@ -273,27 +273,18 @@ struct TodayView: View {
             guard let start = block.start, let end = block.end else { return nil }
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
         }
-        let layout = TimelineLayout(items: items,
-                                    dayStart: TimelineLayout.railStart(firstStart: items.first?.start, day: dayKey))
-        let current = TimelineLayout.currentIndex(items, now: now)
-        let firstOpen = TimelineLayout.firstOpenIndex(items, now: now)
-        let byId = Dictionary(today.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return TimelineColumn(
-            layout: layout,
-            now: now,
-            block: { index in
-                let item = items[index]
-                let role: BlockCard.Role = index == current ? .current : (index == firstOpen ? .firstOpen : .plain)
-                let open = TodayView.isOpen(role: role, finished: item.finished, mode: openMode,
-                                            tapped: toggled.contains(item.id), featured: item.id == featured)
-                if let block = byId[item.id] {
-                    BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
-                              now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
-                              actions: blockActions(dayKey: dayKey),
-                              onToggle: { toggle(item.id) })
-                }
-            }
-        )
+        let current = TimelineLayout.currentIndex(items, now: now).map { items[$0].id }
+        let firstOpen = TimelineLayout.firstOpenIndex(items, now: now).map { items[$0].id }
+        let timed = today.filter { block in items.contains { $0.id == block.id } }
+        return AgendaList(blocks: timed, now: now) { block in
+            let role: BlockCard.Role = block.id == current ? .current : (block.id == firstOpen ? .firstOpen : .plain)
+            let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
+                                        tapped: toggled.contains(block.id), featured: block.id == featured)
+            BlockCard(block: block, height: 0, role: role, expanded: open,
+                      now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
+                      actions: blockActions(dayKey: dayKey),
+                      onToggle: { toggle(block.id) })
+        }
     }
 
     /// The steps sheet for the opened block (a routine, a task, or any block with steps); Done and
