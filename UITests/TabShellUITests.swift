@@ -22,7 +22,9 @@ final class TabShellUITests: XCTestCase {
         if !opened {
             // What the screen holds when the sheet did not come up ("screen missing" is what the CI
             // summary greps for).
-            print("screen missing: capture after a scroll; plus frame \(plus.frame), hittable \(plus.isHittable)\n\(app.debugDescription)")
+            // The tail of the tree first: sheets and overlays sit last, and the CI log keeps 100 lines.
+            let tree = app.debugDescription.split(separator: "\n").filter { !$0.contains("StaticText") }
+            print("screen missing: capture after a scroll; plus frame \(plus.frame), hittable \(plus.isHittable), windows \(app.windows.count)\n\(tree.suffix(90).joined(separator: "\n"))")
         }
         XCTAssertTrue(opened)
     }
