@@ -104,6 +104,18 @@ final class FixtureSearch {
                       "properties": [["tags", "demo"]], "blocks": blocks])
     }
 
+    /// GET /app/v1/shelves: a Reading now shelf and one library shelf over the fixture notes.
+    func shelves() -> [String: Any] {
+        let notes = FixtureSearch.notes
+        let items = notes.compactMap { row -> [String: Any]? in
+            guard let path = row["path"], let title = row["title"] else { return nil }
+            return ["path": path, "title": title, "pct": NSNull(), "subtitle": NSNull()]
+        }
+        var reading = items.prefix(1).map { $0 }
+        if !reading.isEmpty { reading[0]["pct"] = 40 }
+        return ["shelves": [["title": "Reading now", "items": reading], ["title": "Library", "items": items]]]
+    }
+
     /// tick_note_task on a fixture note: nil when applied, else the server's drop reason.
     func tickNoteTask(_ data: [String: Any]) -> String? {
         guard let path = data["path"] as? String, let line = data["line"] as? Int, let checked = data["checked"] as? Bool

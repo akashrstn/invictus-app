@@ -80,4 +80,16 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(set.data["pct"] as? Int, 40)
         XCTAssertEqual(set.data["text"] as? String, "B [pct:: 10]")
     }
+
+    func testShelvesDecodeAndFixture() throws {
+        let json = #"{"shelves":[{"title":"Reading now","items":[{"path":"04 - Library/a.md","title":"A","pct":40,"subtitle":null}]},{"title":"Philosophy","items":[{"path":"04 - Library/p/b.md","title":"B","pct":null,"subtitle":"4 chapters"}]}]}"#
+        let found = try JSONDecoder().decode(ShelvesResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(found.shelves.map(\.title), ["Reading now", "Philosophy"])
+        XCTAssertEqual(found.shelves[0].items[0].pct, 40)
+        XCTAssertNil(found.shelves[1].items[0].pct)
+
+        let fixture = FixtureSearch().shelves()
+        let data = try JSONSerialization.data(withJSONObject: fixture)
+        XCTAssertEqual(try JSONDecoder().decode(ShelvesResponse.self, from: data).shelves.count, 2)
+    }
 }

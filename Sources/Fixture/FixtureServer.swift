@@ -286,6 +286,9 @@ final class FixtureServer: @unchecked Sendable {
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let (status, object) = searchFixture.search(query.first { $0.name == "q" }?.value ?? "")
             return answer(status, object)
+        case ("GET", "/app/v1/shelves"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, searchFixture.shelves())
         case ("GET", "/app/v1/note"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
