@@ -1,0 +1,194 @@
+import SwiftUI
+
+/// GET /app/v1/goals (server src/goals/model.js): minutes per goal today and this week against the
+/// targets in his Goals note. Minutes come from block timers, then done blocks' planned length,
+/// then gym sessions; the server never invents time. Lists are optional on the wire.
+struct GoalsPayload: Codable, Equatable {
+    struct Goal: Codable, Equatable {
+        var name: String
+        var targetMinutes: Int
+        var doneMinutes: Int
+        /// Of doneMinutes: from timers and gym sessions.
+        var timedMinutes: Int
+        /// Of doneMinutes: blocks marked done with no timer, at their planned length.
+        var plannedMinutes: Int
+        /// A timer or gym session for this goal is running now.
+        var running: Bool
+
+        init(name: String, targetMinutes: Int, doneMinutes: Int, timedMinutes: Int = 0,
+             plannedMinutes: Int = 0, running: Bool = false) {
+            self.name = name
+            self.targetMinutes = targetMinutes
+            self.doneMinutes = doneMinutes
+            self.timedMinutes = timedMinutes
+            self.plannedMinutes = plannedMinutes
+            self.running = running
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self, forKey: .name)
+            targetMinutes = try c.decode(Int.self, forKey: .targetMinutes)
+            doneMinutes = (try? c.decodeIfPresent(Int.self, forKey: .doneMinutes)) ?? 0
+            timedMinutes = (try? c.decodeIfPresent(Int.self, forKey: .timedMinutes)) ?? 0
+            plannedMinutes = (try? c.decodeIfPresent(Int.self, forKey: .plannedMinutes)) ?? 0
+            running = (try? c.decodeIfPresent(Bool.self, forKey: .running)) ?? false
+        }
+
+        /// Done over target (can pass 1).
+        var fraction: Double { targetMinutes > 0 ? Double(doneMinutes) / Double(targetMinutes) : 0 }
+        var percent: Int { Int((fraction * 100).rounded()) }
+        var isHit: Bool { targetMinutes > 0 && doneMinutes >= targetMinutes }
+    }
+
+    struct Today: Codable, Equatable {
+        var day: String
+        var goals: [Goal]
+
+        init(day: String, goals: [Goal]) {
+            self.day = day
+            self.goals = goals
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            day = try c.decode(String.self, forKey: .day)
+            goals = (try? c.decodeIfPresent([Goal].self, forKey: .goals)) ?? []
+        }
+    }
+
+    struct Week: Codable, Equatable {
+        var start: String
+        var end: String
+        var goals: [Goal]
+
+        init(start: String, end: String, goals: [Goal]) {
+            self.start = start
+            self.end = end
+            self.goals = goals
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            start = try c.decode(String.self, forKey: .start)
+            end = try c.decode(String.self, forKey: .end)
+            goals = (try? c.decodeIfPresent([Goal].self, forKey: .goals)) ?? []
+        }
+    }
+
+    var note: String?
+    var noteFound: Bool
+    /// Lines in the note's Daily or Weekly section the server could not read.
+    var unread: [String]
+    var today: Today
+    var week: Week
+
+    init(note: String? = nil, noteFound: Bool = true, unread: [String] = [], today: Today, week: Week) {
+        self.note = note
+        self.noteFound = noteFound
+        self.unread = unread
+        self.today = today
+        self.week = week
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        note = try? c.decodeIfPresent(String.self, forKey: .note)
+        noteFound = (try? c.decodeIfPresent(Bool.self, forKey: .noteFound)) ?? true
+        unread = (try? c.decodeIfPresent([String].self, forKey: .unread)) ?? []
+        today = try c.decode(Today.self, forKey: .today)
+        week = try c.decode(Week.self, forKey: .week)
+    }
+
+    static func decode(_ data: Data) throws -> GoalsPayload {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(GoalsPayload.self, from: data)
+    }
+
+    /// Each goal name once, Today's first then the Week's, case ignored: the order colours follow,
+    /// so "Study" wears the same colour in both sections.
+    var colourOrder: [String] {
+        var seen: [String] = []
+        for goal in today.goals + week.goals where !seen.contains(goal.name.lowercased()) {
+            seen.append(goal.name.lowercased())
+        }
+        return seen
+    }
+}
+
+/// The goal colours: a fixed order, never cycled (the dataviz rule). Checked with the dataviz
+/// validator on 6 Dec 2026 against both papers: lightness band, chroma, colour-blind separation
+/// (worst adjacent pair ΔE 10.6) and normal-vision floor all pass; the blue is under 3:1 on the
+/// light paper, so every row also says its name in text. The first four are the area colours.
+enum GoalsPalette {
+    static let hexes = ["#E3175B", "#0C969C", "#7B4FE0", "#C77700", "#3BA4F0", "#5E9E2E"]
+
+    /// The goal's colour by its place in `order`; nil past the sixth (drawn in the muted ink).
+    static func hex(for name: String, order: [String]) -> String? {
+        guard let i = order.firstIndex(of: name.lowercased()), i < hexes.count else { return nil }
+        return hexes[i]
+    }
+
+    static func color(for name: String, order: [String], palette: Tokens.Palette) -> Color {
+        hex(for: name, order: order).map { Color(hex: $0) } ?? palette.muted
+    }
+}
+
+enum GoalsFormat {
+    private static func formatter(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = format
+        return f
+    }
+
+    private static let key = formatter("yyyy-MM-dd")
+    private static let longDay = formatter("EEEE d MMM")
+    private static let shortDay = formatter("d MMM")
+
+    /// 80 -> "1h 20m", 13 -> "0h 13m", 360 -> "6h 0m" (the screenshot's style).
+    static func done(_ minutes: Int) -> String {
+        let m = max(0, minutes)
+        return "\(m / 60)h \(m % 60)m"
+    }
+
+    /// A target in words: "20 min", "1 hour", "6 hours", "3 h 45 min".
+    static func target(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        if minutes % 60 == 0 { return minutes == 60 ? "1 hour" : "\(minutes / 60) hours" }
+        return "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    /// "65% of 20 min".
+    static func progress(_ goal: GoalsPayload.Goal) -> String {
+        "\(goal.percent)% of \(target(goal.targetMinutes))"
+    }
+
+    /// "2026-12-06" -> "Sunday 6 Dec".
+    static func day(_ key: String) -> String {
+        guard let date = self.key.date(from: key) else { return key }
+        return longDay.string(from: date)
+    }
+
+    /// "30 Nov to 6 Dec".
+    static func range(_ start: String, _ end: String) -> String {
+        guard let a = key.date(from: start), let b = key.date(from: end) else { return "\(start) to \(end)" }
+        return "\(shortDay.string(from: a)) to \(shortDay.string(from: b))"
+    }
+
+    /// VoiceOver: "Study, 1 hour 20 minutes of 4 hours, 33 percent".
+    static func spoken(_ goal: GoalsPayload.Goal) -> String {
+        let h = goal.doneMinutes / 60
+        let m = goal.doneMinutes % 60
+        var done: [String] = []
+        if h > 0 { done.append(h == 1 ? "1 hour" : "\(h) hours") }
+        if m > 0 || h == 0 { done.append(m == 1 ? "1 minute" : "\(m) minutes") }
+        var line = "\(goal.name), \(done.joined(separator: " ")) of \(target(goal.targetMinutes)), \(goal.percent) percent"
+        if goal.isHit { line += ", target hit" }
+        if goal.running { line += ", timing now" }
+        return line
+    }
+}

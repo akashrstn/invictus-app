@@ -276,6 +276,9 @@ final class FixtureServer: @unchecked Sendable {
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             moneyRequests += 1
             return answer(200, FixtureMoney.payload(today: FixtureMoney.londonToday(Date())))
+        case ("GET", "/app/v1/goals"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, FixtureGoals.payload(today: FixtureMoney.londonToday(Date())))
         case ("POST", "/app/v1/uploads"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }

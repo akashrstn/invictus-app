@@ -1,0 +1,66 @@
+import XCTest
+@testable import Invictus
+
+/// The Goals tab: the payload, the wording on each row and the fixed colour order.
+@MainActor
+final class GoalsTests: XCTestCase {
+    private func fixturePayload(today: String = "2026-12-06") throws -> GoalsPayload {
+        let json = FixtureGoals.payload(today: today)
+        return try GoalsPayload.decode(JSONSerialization.data(withJSONObject: json))
+    }
+
+    func testFixtureDecodesWithItsWeek() throws {
+        let p = try fixturePayload()
+        XCTAssertEqual(p.today.day, "2026-12-06")
+        XCTAssertEqual(p.week.start, "2026-11-30") // Sunday 6 Dec belongs to the week from Mon 30 Nov
+        XCTAssertEqual(p.week.end, "2026-12-06")
+        XCTAssertEqual(p.today.goals.first?.name, "Study")
+        XCTAssertTrue(p.today.goals[0].running)
+        XCTAssertEqual(p.week.goals[0].plannedMinutes, 90)
+        XCTAssertEqual(try fixturePayload(today: "2026-12-07").week.start, "2026-12-07")
+    }
+
+    func testAnOlderAnswerWithoutTheOptionalFieldsStillDecodes() throws {
+        let json = #"{"today":{"day":"2026-12-06"},"week":{"start":"2026-11-30","end":"2026-12-06","goals":[{"name":"Gym","target_minutes":225}]}}"#
+        let p = try GoalsPayload.decode(Data(json.utf8))
+        XCTAssertEqual(p.today.goals, [])
+        XCTAssertEqual(p.week.goals[0].doneMinutes, 0)
+        XCTAssertTrue(p.noteFound)
+    }
+
+    func testRowWording() {
+        XCTAssertEqual(GoalsFormat.done(13), "0h 13m")
+        XCTAssertEqual(GoalsFormat.done(377), "6h 17m")
+        XCTAssertEqual(GoalsFormat.target(20), "20 min")
+        XCTAssertEqual(GoalsFormat.target(60), "1 hour")
+        XCTAssertEqual(GoalsFormat.target(360), "6 hours")
+        XCTAssertEqual(GoalsFormat.target(225), "3 h 45 min")
+        let work = GoalsPayload.Goal(name: "Work", targetMinutes: 360, doneMinutes: 377)
+        XCTAssertEqual(GoalsFormat.progress(work), "105% of 6 hours")
+        XCTAssertTrue(work.isHit)
+        XCTAssertFalse(GoalsPayload.Goal(name: "Habits", targetMinutes: 20, doneMinutes: 13).isHit)
+        XCTAssertEqual(GoalsFormat.spoken(work), "Work, 6 hours 17 minutes of 6 hours, 105 percent, target hit")
+        XCTAssertEqual(GoalsFormat.day("2026-12-06"), "Sunday 6 Dec")
+        XCTAssertEqual(GoalsFormat.range("2026-11-30", "2026-12-06"), "30 Nov to 6 Dec")
+    }
+
+    func testAGoalKeepsItsColourInBothSectionsAndColoursNeverCycle() throws {
+        let p = try fixturePayload()
+        let order = p.colourOrder
+        XCTAssertEqual(order, ["study", "routines", "reading", "mech0026", "mech0020", "gym"])
+        XCTAssertEqual(GoalsPalette.hex(for: "Study", order: order), "#E3175B")
+        XCTAssertEqual(GoalsPalette.hex(for: "Gym", order: order), "#5E9E2E")
+        XCTAssertNil(GoalsPalette.hex(for: "Seventh", order: order + ["seventh"]))
+    }
+
+    func testStoreKeepsTheLastAnswerOnDisk() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("goals-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = GoalsStore(cacheURL: url)
+        let payload = try fixturePayload()
+        store.fetch = { payload }
+        await store.refresh(force: true)
+        XCTAssertEqual(store.payload, payload)
+        XCTAssertEqual(GoalsStore(cacheURL: url).payload, payload)
+    }
+}
