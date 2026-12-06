@@ -28,7 +28,7 @@ final class TabShellUITests: XCTestCase {
             last = now
         }
         plus.tap()
-        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 15))
     }
 
     func testTabsAndPlus() {

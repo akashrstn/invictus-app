@@ -536,6 +536,7 @@ final class FixtureServer: @unchecked Sendable {
         case "tick_deadline": dropped = setDeadline(data, ticked: true)
         case "untick_deadline": dropped = setDeadline(data, ticked: false)
         case "tick_note_task": dropped = searchFixture.tickNoteTask(data)
+        case "read_progress", "set_book_pct": dropped = nil
         case "set_setting":
             if let key = data["key"] as? String {
                 var setting: [String: Any] = ["key": key]

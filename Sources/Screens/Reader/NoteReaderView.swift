@@ -38,6 +38,12 @@ struct NoteScreen: View {
     @State private var problem: String?
     /// Ticks he made here that the reloaded note has not shown yet, by "path:line".
     @State private var ticks: [String: Bool] = [:]
+    /// Book chapters: the furthest he has scrolled (0...1), when the note opened, and whether the
+    /// chapter has been sent as read.
+    @State private var furthest: Double = 0
+    @State private var openedAt = Date()
+    @State private var sentRead = false
+    @State private var sliderPct: Double? = nil
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
@@ -46,10 +52,27 @@ struct NoteScreen: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 if let doc {
                     header(doc)
+                    if let book = doc.book { bookCard(book) }
                     ForEach(Array(doc.blocks.enumerated()), id: \.offset) { _, block in
                         NoteBlockView(block: block, obsidianLink: doc.link, notePath: doc.path, ticks: ticks) { item, checked in
                             tick(item, checked: checked, in: doc)
                         }
+                    }
+                    if let next = doc.book?.next {
+                        Button {
+                            sendReadIfDue(leaving: true)
+                            open(.path(next))
+                        } label: {
+                            Label("Next chapter", systemImage: "arrow.right")
+                                .scaledFont(Tokens.Text.md, weight: .semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(Tokens.Space.s3)
+                                .background(Capsule().fill(palette.button))
+                                .foregroundStyle(palette.buttonInk)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, Tokens.Space.s4)
+                        .accessibilityIdentifier("reader.nextChapter")
                     }
                 } else if let problem {
                     Text(problem)
@@ -67,6 +90,14 @@ struct NoteScreen: View {
             .textSelection(.enabled)
         }
         .background(palette.paper)
+        .onScrollGeometryChange(for: Double.self) { geo in
+            let height = max(geo.contentSize.height, 1)
+            return min(1, max(0, (geo.contentOffset.y + geo.containerSize.height) / height))
+        } action: { _, seen in
+            furthest = max(furthest, seen)
+            sendReadIfDue(leaving: false)
+        }
+        .onDisappear { sendReadIfDue(leaving: true) }
         .environment(\.openURL, OpenURLAction { url in
             if let target = NoteText.target(of: url) {
                 open(.link(target, from: doc?.path ?? ""))
@@ -94,6 +125,78 @@ struct NoteScreen: View {
         }
         .task(id: route) { await load() }
         .accessibilityIdentifier("screen.reader")
+    }
+
+    /// Chapter n of m, how far through the book, and (on the book's own note) a slider to set it.
+    private func bookCard(_ book: NoteBook) -> some View {
+        let pct = Int(sliderPct ?? Double(book.pct ?? 0))
+        return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(book.isChapter && book.chapter != nil ? "Chapter \(book.chapter!) of \(book.chapters)" : book.title)
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Text("\(pct)% read")
+                    .scaledFont(Tokens.Text.sm, digits: true)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("reader.book.pct")
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.neutral)
+                    Capsule().fill(Tokens.glow).frame(width: geo.size.width * CGFloat(pct) / 100)
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+            if !book.isChapter, let list = book.list {
+                Slider(value: Binding(get: { sliderPct ?? Double(book.pct ?? 0) }, set: { sliderPct = $0 }),
+                       in: 0...100, step: 5, onEditingChanged: { editing in
+                    if !editing, let value = sliderPct { setPct(Int(value), on: list) }
+                })
+                .accessibilityLabel("Book progress")
+                .accessibilityValue("\(pct) percent")
+                .accessibilityIdentifier("reader.book.slider")
+                Text(book.chapters > 0 ? "Fills in as you read its chapters here. Drag to correct it." : "Drag to set how far you are.")
+                    .scaledFont(Tokens.Text.xs)
+                    .foregroundStyle(palette.muted)
+            }
+            if !book.isChapter, let first = book.first {
+                Button {
+                    open(.path(first))
+                } label: {
+                    Label(book.chapters > 0 && (book.pct ?? 0) > 0 ? "Read from chapter 1" : "Start reading", systemImage: "book")
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
+                }
+                .accessibilityIdentifier("reader.book.start")
+            }
+        }
+        .padding(Tokens.Space.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
+    }
+
+    /// A chapter counts as read once he has seen 90% of it after at least 8 seconds (so a short
+    /// chapter is not read just by opening it); when he leaves earlier, how far he got is sent.
+    private func sendReadIfDue(leaving: Bool) {
+        guard let doc, let book = doc.book, book.isChapter, !sentRead, let engine = model.engine else { return }
+        let dwelt = Date().timeIntervalSince(openedAt) >= 8
+        if furthest >= 0.9 && dwelt {
+            sentRead = true
+            engine.perform(.readProgress(path: doc.path, fraction: 1))
+        } else if leaving && dwelt && furthest > 0.05 {
+            sentRead = true
+            engine.perform(.readProgress(path: doc.path, fraction: min(furthest, 0.89)))
+        }
+    }
+
+    private func setPct(_ pct: Int, on list: NoteListLine) {
+        guard let engine = model.engine, engine.enqueueOnly(.setBookPct(list, pct: pct)) else { return }
+        Task {
+            await engine.syncNow()
+            await load()
+            sliderPct = nil
+        }
     }
 
     private func header(_ doc: NoteDoc) -> some View {
@@ -147,6 +250,7 @@ struct NoteScreen: View {
     }
 
     private func load() async {
+        if doc?.path == nil { openedAt = Date() }
         guard let api = model.engine?.api else {
             problem = "Pair the app to read notes"
             return
