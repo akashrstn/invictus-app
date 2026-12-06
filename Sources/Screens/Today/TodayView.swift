@@ -16,6 +16,7 @@ struct TodayView: View {
 
     @State private var showingSettings = false
     @State private var showingSearch = false
+    @Environment(\.lockBanner) private var lockBanner
     @State private var showingSmallTasks = false
     @State private var showingNight = false
     /// The routine block opened to its steps (N11).
@@ -107,6 +108,11 @@ struct TodayView: View {
                 if showingSearch {
                     // N16: the search pull-down (Sources/Screens/Search/SearchPanel.swift).
                     SearchPanel(onClose: { showingSearch = false })
+                }
+                if let lockBanner {
+                    // The lock's line for tonight (rows 4 and 5): part of the page, so it scrolls.
+                    LockBanner(text: lockBanner.text, identifier: lockBanner.identifier)
+                        .padding(.horizontal, -Tokens.Space.s4)
                 }
                 header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
                 status

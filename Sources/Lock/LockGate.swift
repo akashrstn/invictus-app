@@ -56,6 +56,7 @@ struct LockGate<Content: View>: View {
     private let state: LockState
     private let content: Content
 
+    @Environment(\.colorScheme) private var scheme
     @State private var showingNotTonight = false
     /// The day the morning planning sheet was put away for, so it opens once a day.
     @State private var planningClosedDay: String?
@@ -146,15 +147,9 @@ struct LockGate<Content: View>: View {
         switch route.screen {
         case .normal, .morningPlanning, .normalTomorrowShown, .normalMorningPlanning:
             // One branch with an optional banner, so a route change between these keeps Today
-            // the same view (its scroll position, open blocks and sheets).
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                if route.screen == .normalTomorrowShown {
-                    LockBanner(text: tomorrowLine(target: route.target), identifier: "lock.tomorrowShown")
-                } else if route.screen == .normalMorningPlanning {
-                    LockBanner(text: "Not tonight. The morning opens on the planning sheet.",
-                               identifier: "lock.skippedBanner")
-                }
-            }
+            // the same view (its scroll position, open blocks and sheets). Today shows the banner
+            // at the top of its page, where it scrolls with the rest.
+            content.environment(\.lockBanner, banner(for: route))
         case .nightLocked:
             night
         case .weekThenNight:
@@ -165,18 +160,37 @@ struct LockGate<Content: View>: View {
         }
     }
 
-    /// The night screen (built separately) with "Not tonight" at the top right.
+    private func banner(for route: Route) -> LockBannerInfo? {
+        switch route.screen {
+        case .normalTomorrowShown:
+            return LockBannerInfo(text: tomorrowLine(target: route.target), identifier: "lock.tomorrowShown")
+        case .normalMorningPlanning:
+            return LockBannerInfo(text: "Not tonight. The morning opens on the planning sheet.",
+                                  identifier: "lock.skippedBanner")
+        default:
+            return nil
+        }
+    }
+
+    /// The night screen (built separately) with "Not tonight" in its own row at the top right: the
+    /// page scrolls under that row, so the button never sits over a title (testers, 5 Dec).
     private var night: some View {
         NightView()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("lock.nightScreen")
-            .overlay(alignment: .topTrailing) {
-                Button("Not tonight") { showingNotTonight = true }
-                    .scaledFont(Tokens.Text.sm, weight: .semibold)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button { showingNotTonight = true } label: {
+                        Text("Not tonight")
+                            .scaledFont(Tokens.Text.sm, weight: .semibold)
+                            .frame(minHeight: Tokens.Size.target - 14)
+                    }
                     .buttonStyle(.bordered)
-                    .padding(.trailing, Tokens.Space.s4)
-                    .padding(.top, Tokens.Space.s2)
                     .accessibilityIdentifier("lock.notTonight")
+                }
+                .padding(.horizontal, Tokens.Space.s4)
+                .background(Tokens.Palette.for(scheme).paper.ignoresSafeArea(edges: .top))
             }
     }
 

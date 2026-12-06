@@ -61,6 +61,20 @@ struct MealsPayload: Codable, Equatable {
         return nil
     }
 
+    /// A recipe's protein, energy and cost as the plan already shows them for some meal (the
+    /// server sends them per planned meal), or its protein from the Pantry list. Nil: not known here.
+    func figures(for recipe: String) -> (proteinG: Double?, kcal: Double?, costGbp: Double?)? {
+        let key = recipe.lowercased()
+        let planned = days.flatMap(\.meals) + (next.map { [$0] } ?? [])
+        if let same = planned.first(where: { $0.recipe?.lowercased() == key && $0.proteinG != nil }) {
+            return (same.proteinG, same.kcal, same.costGbp)
+        }
+        if let stocked = fromPantry.first(where: { $0.recipe.lowercased() == key }), let protein = stocked.proteinG {
+            return (protein, nil, nil)
+        }
+        return nil
+    }
+
     // MARK: Cache
 
     func cacheData() -> Data? {

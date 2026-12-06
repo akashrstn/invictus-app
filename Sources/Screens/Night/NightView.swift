@@ -94,6 +94,10 @@ struct NightView: View {
             .padding(.bottom, 120)
         }
         .background(palette.paper.ignoresSafeArea())
+        // Paper over the status bar, so the page does not scroll under the clock (testers, 5 Dec).
+        .overlay(alignment: .top) {
+            palette.paper.ignoresSafeArea(edges: .top).frame(height: 0)
+        }
         .overlay(alignment: .bottom) {
             if let toast {
                 ToastLine(text: toast, id: "night.toast")

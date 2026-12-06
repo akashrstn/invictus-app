@@ -18,6 +18,9 @@ struct NotTonightView: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let ready = NotTonightRule.isValid(reason)
+        // It scrolls: at the largest text sizes the reason field and Unlock sat behind the keyboard
+        // with no way to reach them (testers, 5 Dec).
+        ScreenScroll {
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text("Not tonight because …")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
@@ -31,6 +34,7 @@ struct NotTonightView: View {
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
                 .focused($typing)
                 .submitLabel(.done)
+                .accessibilityLabel("Reason")
                 .accessibilityIdentifier("notTonight.reason")
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 Text("What it costs")
@@ -47,7 +51,6 @@ struct NotTonightView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("notTonight.costs")
-            Spacer(minLength: 0)
             Button("Unlock") {
                 guard ready else { return }
                 onUnlock(NotTonightRule.trimmed(reason))
@@ -61,6 +64,9 @@ struct NotTonightView: View {
         }
         .padding(Tokens.Space.s4)
         .padding(.top, Tokens.Space.s4)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.paper.ignoresSafeArea())
         .onAppear { typing = true }

@@ -17,10 +17,13 @@ final class LockUITests: XCTestCase {
             "\"week_done\":\(weekDone),\"plan_for_today\":\(planForToday)}"
     }
 
-    private func launch(clock: String, inputs: String, nightLock: String = "on") -> XCUIApplication {
+    /// The largest text size (testers, 5 Dec: the sticky banner and the Not tonight sheet).
+    private static let largestText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    private func launch(clock: String, inputs: String, nightLock: String = "on", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState",
-                               "-nightLock", nightLock, "-lockClock", clock, "-lockInputs", inputs]
+                               "-nightLock", nightLock, "-lockClock", clock, "-lockInputs", inputs] + extra
         app.launch()
         return app
     }
@@ -84,6 +87,45 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(element("lock.skippedBanner", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
         XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+    }
+
+    /// Largest text, row 5: the "Not tonight" line is part of Today and scrolls away with it, so
+    /// it never stays over search, the first results or the Settings gear.
+    func testLargestTextSkippedBannerScrollsAwayWithToday() {
+        let app = launch(clock: "23:30", inputs: LockUITests.inputsJSON(skipLogged: true), extra: LockUITests.largestText)
+
+        let banner = element("lock.skippedBanner", in: app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gear"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        app.swipeUp()
+        let gone = NSPredicate(format: "exists == false OR hittable == false")
+        let wait = XCTNSPredicateExpectation(predicate: gone, object: banner)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 5), .completed,
+                       "the banner scrolls off with the page instead of staying over it")
+    }
+
+    /// Largest text, row 2: the Not tonight sheet scrolls, so Unlock can be reached above the keyboard.
+    func testLargestTextNotTonightUnlockCanBeReached() {
+        let app = launch(clock: "22:30", inputs: LockUITests.inputsJSON(), extra: LockUITests.largestText)
+
+        let notTonight = app.buttons["lock.notTonight"]
+        XCTAssertTrue(notTonight.waitForExistence(timeout: 20))
+        notTonight.tap()
+        let reason = element("notTonight.reason", in: app)
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        reason.tap()
+        reason.typeText("gym test")
+        let unlock = app.buttons["notTonight.unlock"]
+        XCTAssertTrue(waitUntilEnabled(unlock, true))
+        var tries = 0
+        while !unlock.isHittable && tries < 4 {
+            app.swipeUp(velocity: .slow)
+            tries += 1
+        }
+        XCTAssertTrue(unlock.isHittable, "Unlock can be scrolled into reach with the keyboard open")
+        unlock.tap()
+        XCTAssertTrue(element("lock.skippedBanner", in: app).waitForExistence(timeout: 10))
     }
 
     /// Row 6: 22:15 with a timer or gym session running. Only that, with "plan after this";

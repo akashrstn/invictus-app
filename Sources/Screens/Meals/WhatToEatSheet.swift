@@ -27,9 +27,10 @@ struct WhatToEatSheet: View {
                 }
                 if let next = meals.next, let recipe = next.recipe {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                        Text("Next from the meal plan")
+                        Text(WhatToEatSheet.heading(day: next.day, today: DayKey.key(for: AppClock.now())))
                             .scaledFont(Tokens.Text.sm, weight: .bold)
                             .foregroundStyle(palette.muted)
+                            .accessibilityIdentifier("whattoeat.heading")
                         Text(recipe)
                             .scaledFont(Tokens.Text.lg, weight: .semibold)
                             .foregroundStyle(palette.ink)
@@ -87,6 +88,14 @@ struct WhatToEatSheet: View {
                 .accessibilityIdentifier("whattoeat.pantry.\(option.recipe)")
             }
         }
+    }
+
+    /// "Next from the meal plan, today": the day is named because the night screen's meals are
+    /// tomorrow's, and a swap there does not change today's next meal (testers, 5 Dec).
+    static func heading(day: String, today: String) -> String {
+        if day == today { return "Next from the meal plan, today" }
+        if day == DayKey.key(today, addingDays: 1) { return "Next from the meal plan, tomorrow" }
+        return "Next from the meal plan, \(day)"
     }
 
     static func pantryLine(_ option: PantryMeal) -> String {

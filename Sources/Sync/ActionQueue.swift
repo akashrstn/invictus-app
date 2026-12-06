@@ -58,12 +58,13 @@ struct ActionDraft {
     static func undoCapture(_ id: String) -> ActionDraft { ActionDraft(type: "undo_capture", data: ["capture_id": id]) }
     /// His choice for a capture in the review inbox: event, task (with area), thought, quote, summary, bin.
     static func reviewCapture(_ id: String, choice: String, area: String? = nil, title: String? = nil,
-                              date: String? = nil, start: String? = nil) -> ActionDraft {
+                              date: String? = nil, start: String? = nil, end: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["capture_id": id, "choice": choice]
         if let area { data["area"] = area }
         if let title { data["title"] = title }
         if let date { data["date"] = date }
         if let start { data["start"] = start }
+        if let end { data["end"] = end }
         return ActionDraft(type: "review_capture", data: data)
     }
     /// A chunk draft: approve, edit (with the new title) or bin.

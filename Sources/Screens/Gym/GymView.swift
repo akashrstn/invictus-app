@@ -287,6 +287,8 @@ struct GymGroupSection: View {
                 let name = gym.chosen(slot)
                 let ex = gym.exercise(name)
                 let isDone = gym.isDone(slot, split: split.name)
+                // A done row shows what was lifted, not the plan.
+                let lifted = isDone ? GymFormat.lifted(gym.loggedSets(name, split: split.name)) : nil
                 Button {
                     open(slot)
                 } label: {
@@ -302,12 +304,12 @@ struct GymGroupSection: View {
                             .foregroundStyle(isDone ? palette.muted : palette.ink)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(slot.given ? slot.setsReps : "?")
+                        Text(lifted?.setsReps ?? (slot.given ? slot.setsReps : "?"))
                             .font(.display(Tokens.Text.sm, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(palette.muted)
                             .frame(width: 52, alignment: .trailing)
-                        Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "–")
+                        Text(GymFormat.weight(lifted != nil ? lifted?.weight : ex.weight, unit: ex.unit) ?? "–")
                             .font(.display(Tokens.Text.sm, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(isDone ? palette.muted : palette.ink)

@@ -306,6 +306,20 @@ extension NightPayload {
 
 /// One item in the review inbox (N6, N8 task 4): a capture the router could not place, a chunk
 /// draft, a carried task or a Next steps line with no area. `choices` are what the server accepts.
+/// "2026-12-16", "13:00", "17:00": the one day and time a capture names (the end may be missing).
+struct ReviewEventHint: Codable, Equatable {
+    var date: String
+    var start: String
+    var end: String?
+
+    /// The moment it starts, in the app's calendar.
+    var startDate: Date? {
+        let parts = start.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return DayKey.date(day: date, hour: parts[0], minute: parts[1])
+    }
+}
+
 struct ReviewEntry: Codable, Equatable, Identifiable {
     static let kindCapture = "capture"
     static let kindDraft = "draft"
@@ -326,10 +340,13 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
     var summary: String? = nil
     var summaryTitle: String? = nil
     var summaryRead: String? = nil
+    /// The day and time the capture names, when the server could read one: the Event sheet opens on it.
+    var event: ReviewEventHint? = nil
 
     init(id: String, kind: String, title: String, line: String, choices: [String], captureId: String? = nil,
          suggestion: String? = nil, first: String? = nil, summary: String? = nil, summaryTitle: String? = nil,
-         summaryRead: String? = nil) {
+         summaryRead: String? = nil, event: ReviewEventHint? = nil) {
+        self.event = event
         self.id = id
         self.kind = kind
         self.title = title
@@ -344,7 +361,7 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, choices, captureId, suggestion, first, summary, summaryTitle, summaryRead
+        case id, kind, title, line, choices, captureId, suggestion, first, summary, summaryTitle, summaryRead, event
     }
 
     init(from decoder: Decoder) throws {
@@ -357,6 +374,7 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
         captureId = try? c.decodeIfPresent(String.self, forKey: .captureId)
         suggestion = try? c.decodeIfPresent(String.self, forKey: .suggestion)
         first = try? c.decodeIfPresent(String.self, forKey: .first)
+        event = try? c.decodeIfPresent(ReviewEventHint.self, forKey: .event)
         summary = try? c.decodeIfPresent(String.self, forKey: .summary)
         summaryTitle = try? c.decodeIfPresent(String.self, forKey: .summaryTitle)
         summaryRead = try? c.decodeIfPresent(String.self, forKey: .summaryRead)

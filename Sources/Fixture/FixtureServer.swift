@@ -64,6 +64,8 @@ final class FixtureServer: @unchecked Sendable {
     private var reviewRows: [[String: Any]] = FixtureServer.seedReview + [FixtureServer.seedSummarised]
         + FixtureServer.testerSummaries
     private var sortedRows: [[String: Any]] = FixtureServer.seedSorted
+    /// Review items he filed by hand, by capture id, with where each was: Undo puts it back.
+    private var settledReview: [String: (index: Int, row: [String: Any])] = [:]
     private var uploadCount = 0
     /// N16: search and the Stuck list (Sources/Fixture/FixtureSearch.swift).
     private let searchFixture = FixtureSearch()
@@ -416,6 +418,8 @@ final class FixtureServer: @unchecked Sendable {
 
     /// The meals object: today's breakfast already eaten, a batch of lentil soup tonight whose
     /// leftover is tomorrow's lunch, and the porridge the pantry can make.
+    static let mealProtein: [String: Double] = ["Porridge": 12, "Rice and beans": 18, "Lentil soup": 20]
+
     private func mealsLocked() -> [String: Any] {
         let tomorrow = DayKey.key(today, addingDays: 1)
         let plan: [(String, String, String, String, String, Double)] = [
@@ -433,8 +437,10 @@ final class FixtureServer: @unchecked Sendable {
             var state = mealStates[id] ?? "planned"
             if id == "\(today)|breakfast" && mealStates[id] == nil { state = "ate" }
             let swapped = mealSwaps[id]
+            // A swapped meal carries the new recipe's protein, as the real server's swap does.
             let row: [String: Any] = ["id": id, "day": day, "slot": slot, "at": at, "recipe": swapped ?? recipe,
-                                      "source": swapped == nil ? source : "swap", "protein_g": protein,
+                                      "source": swapped == nil ? source : "swap",
+                                      "protein_g": swapped.flatMap { FixtureServer.mealProtein[$0] } ?? protein,
                                       "kcal": 450, "cost_gbp": 1.2, "cost_partial": false, "state": state]
             byDay[day, default: []].append(row)
             ordered.append(row)
@@ -831,8 +837,14 @@ final class FixtureServer: @unchecked Sendable {
             row["state"] = "in_review"
             captureRows[id] = row
             sortedRows.removeAll { ($0["id"] as? String) == id }
-            reviewRows.append(["id": "rvc-" + id, "kind": "capture", "title": row["title"] ?? "",
-                               "line": "Undone", "choices": FixtureServer.captureChoices, "capture_id": id])
+            if let was = settledReview.removeValue(forKey: id) {
+                // It was in the inbox before he filed it: it comes back as it was (its summary and
+                // suggestion too) and where it was, as the real server's item does.
+                reviewRows.insert(was.row, at: min(was.index, reviewRows.count))
+            } else {
+                reviewRows.append(["id": "rvc-" + id, "kind": "capture", "title": row["title"] ?? "",
+                                   "line": "Undone", "choices": FixtureServer.captureChoices, "capture_id": id])
+            }
             return (nil, ["capture_id": id, "state": "in_review"])
         case "review_capture":
             guard let id = data["capture_id"] as? String else { return ("missing capture_id", [:]) }
@@ -843,6 +855,9 @@ final class FixtureServer: @unchecked Sendable {
             let area = data["area"] as? String
             if choice == "task", !(area.map { areas.contains($0) } ?? false) { return ("bad area", [:]) }
             let title = (data["title"] as? String) ?? (reviewRows.first { ($0["capture_id"] as? String) == id }?["title"] as? String) ?? ""
+            if let index = reviewRows.firstIndex(where: { ($0["capture_id"] as? String) == id }) {
+                settledReview[id] = (index, reviewRows[index])
+            }
             reviewRows.removeAll { ($0["capture_id"] as? String) == id }
             fileCaptureLocked(id: id, kind: captureRows[id]?["type"] as? String ?? "text", title: title, route: choice, area: area)
             return (nil, ["capture_id": id, "route": choice, "line": FixtureServer.routeLine(choice, area: area),

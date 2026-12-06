@@ -70,7 +70,10 @@ struct ReviewInboxSection: View {
         .sheet(item: $eventFor) { item in
             ReviewEventSheet(item: item) { title, date, start in
                 eventFor = nil
-                settle(item, .reviewCapture(item.captureId ?? "", choice: "event", title: title, date: date, start: start))
+                // The capture's own end time goes with its own day and start, untouched.
+                let end = item.event.flatMap { $0.date == date && $0.start == start ? $0.end : nil }
+                settle(item, .reviewCapture(item.captureId ?? "", choice: "event", title: title, date: date, start: start,
+                                            end: end))
             } onCancel: {
                 eventFor = nil
             }
@@ -133,13 +136,18 @@ struct ReviewInboxSection: View {
                     settle(item, .approveDraft(item.id, choice: "bin"))
                 }
             case ReviewEntry.kindCapture:
-                if let suggestion = item.suggestion, suggestion != "review", item.choices.contains(suggestion) {
-                    choiceButton(label(for: suggestion), id: "\(item.id).suggested", primary: true) {
-                        choose(item, suggestion)
+                let suggested = ReviewChoiceRule.suggested(item)
+                if let suggested {
+                    choiceButton(ReviewChoiceRule.label(suggested, summarised: item.summary != nil),
+                                 id: "\(item.id).suggested", primary: true) {
+                        choose(item, suggested)
                     }
                 }
                 choiceButton("Choose", id: "\(item.id).choose") { choosing = item }
-                choiceButton("Bin", id: "\(item.id).bin") { choose(item, "bin") }
+                // One Bin, not two, when Bin is the suggestion.
+                if suggested != "bin" {
+                    choiceButton("Bin", id: "\(item.id).bin") { choose(item, "bin") }
+                }
             default:
                 choiceButton("Make it a task", id: "\(item.id).task", primary: true) { areaFor = item }
                 choiceButton("Bin", id: "\(item.id).bin") {
@@ -152,7 +160,7 @@ struct ReviewInboxSection: View {
     @ViewBuilder
     private func captureChoices(_ item: ReviewEntry) -> some View {
         ForEach(item.choices.filter { $0 != "bin" }, id: \.self) { choice in
-            Button(label(for: choice)) { choose(item, choice) }
+            Button(ReviewChoiceRule.label(choice, summarised: item.summary != nil)) { choose(item, choice) }
         }
         Button("Bin", role: .destructive) { choose(item, "bin") }
         Button("Later", role: .cancel) {}
@@ -238,19 +246,6 @@ struct ReviewInboxSection: View {
         .accessibilityIdentifier("night.review.\(id)")
     }
 
-    private func label(for choice: String) -> String {
-        switch choice {
-        case "event": return "Event"
-        case "task": return "Small task"
-        case "thought": return "Thought"
-        case "quote": return "Quote"
-        case "summary": return "Summarise"
-        case "keep": return "Keep"
-        case "bin": return "Bin"
-        default: return choice.capitalized
-        }
-    }
-
     private func symbol(_ item: ReviewEntry) -> String {
         switch item.kind {
         case ReviewEntry.kindDraft: return "square.stack"
@@ -262,6 +257,32 @@ struct ReviewInboxSection: View {
 
     private func isPresented(_ binding: Binding<ReviewEntry?>) -> Binding<Bool> {
         Binding(get: { binding.wrappedValue != nil }, set: { if !$0 { binding.wrappedValue = nil } })
+    }
+}
+
+/// Which button a review item leads with, and what the choices are called. A summary's line says
+/// where it would go in the vault's words ("Sources", "Fleeting"), so its buttons use the same
+/// words (testers, 5 Dec: the suggestion had no matching button).
+enum ReviewChoiceRule {
+    /// The choice the item's suggestion stands for, if it is one of its choices. The summariser's
+    /// "source" is filed by the "quote" choice (a note in Sources).
+    static func suggested(_ item: ReviewEntry) -> String? {
+        guard let suggestion = item.suggestion, suggestion != "review" else { return nil }
+        let choice = suggestion == "source" ? "quote" : suggestion
+        return item.choices.contains(choice) ? choice : nil
+    }
+
+    static func label(_ choice: String, summarised: Bool) -> String {
+        switch choice {
+        case "event": return "Event"
+        case "task": return "Small task"
+        case "thought": return summarised ? "Fleeting" : "Thought"
+        case "quote": return summarised ? "Sources" : "Quote"
+        case "summary": return "Summarise"
+        case "keep": return "Keep"
+        case "bin": return "Bin"
+        default: return choice.capitalized
+        }
     }
 }
 
@@ -280,9 +301,16 @@ struct ReviewEventSheet: View {
         self.item = item
         self.onSave = onSave
         self.onCancel = onCancel
-        _title = State(initialValue: item.title)
-        let base = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        _when = State(initialValue: Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base)
+        _title = State(initialValue: item.summaryTitle ?? item.title)
+        _when = State(initialValue: ReviewEventSheet.firstMoment(item, now: AppClock.now()))
+    }
+
+    /// Where the date picker opens: the day and time the capture names, else tomorrow at 09:00
+    /// (testers, 5 Dec: it opened on 09:00 although the summary said "Wed 16 Dec, 13:00").
+    static func firstMoment(_ item: ReviewEntry, now: Date) -> Date {
+        if let named = item.event?.startDate { return named }
+        let base = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base
     }
 
     var body: some View {

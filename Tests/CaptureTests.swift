@@ -165,4 +165,72 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(image.size.width, 2000)
         XCTAssertEqual(image.size.height, 1000)
     }
+
+    // MARK: - Testers, 5 Dec: Undo brought a summarised capture back without its summary
+
+    func testUndoPutsASummarisedCaptureBackWithItsSummaryInItsPlace() async throws {
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let container = try makeContainer(inMemory: true)
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: container, api: api)
+        func inbox() throws -> [ReviewEntry] {
+            NightPayload.fromCache(try SyncState.current(in: container.mainContext).nightJSON).reviewItems
+        }
+        await engine.syncNow()
+        let before = try inbox()
+        let index = try XCTUnwrap(before.firstIndex { $0.id == "rvc-cap-seed-3" })
+        let item = before[index]
+        XCTAssertNotNil(item.summary)
+
+        // File it by hand, then a capture after it arrives, then Undo.
+        _ = try engine.queue.enqueue(.reviewCapture("cap-seed-3", choice: "task", area: "Free time"))
+        _ = try engine.queue.enqueue(.addCapture(id: "cap-later", type: "text", text: "Something that needs him"))
+        await engine.syncNow(force: true)
+        XCTAssertFalse(try inbox().contains { $0.id == "rvc-cap-seed-3" })
+        _ = try engine.queue.enqueue(.undoCapture("cap-seed-3"))
+        await engine.syncNow(force: true)
+
+        let after = try inbox()
+        let back = try XCTUnwrap(after.first { $0.id == "rvc-cap-seed-3" })
+        XCTAssertEqual(back.summary, item.summary, "the summary comes back with it")
+        XCTAssertEqual(back.line, item.line)
+        XCTAssertEqual(back.choices, item.choices)
+        XCTAssertEqual(back.suggestion, item.suggestion)
+        XCTAssertEqual(after.firstIndex { $0.id == "rvc-cap-seed-3" }, index, "and in the place it had")
+    }
+
+    func testASummarysSuggestionHasAMatchingButton() {
+        func item(_ suggestion: String?, choices: [String] = ["task", "thought", "quote", "event", "keep", "bin"]) -> ReviewEntry {
+            ReviewEntry(id: "rvc-1", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: choices,
+                        captureId: "c1", suggestion: suggestion, summary: "## What it is")
+        }
+        // "Suggests Sources" leads with the choice that files a note in Sources, named the same.
+        XCTAssertEqual(ReviewChoiceRule.suggested(item("source")), "quote")
+        XCTAssertEqual(ReviewChoiceRule.label("quote", summarised: true), "Sources")
+        XCTAssertEqual(ReviewChoiceRule.label("thought", summarised: true), "Fleeting")
+        XCTAssertEqual(ReviewChoiceRule.label("quote", summarised: false), "Quote")
+        XCTAssertEqual(ReviewChoiceRule.suggested(item("bin")), "bin")
+        XCTAssertNil(ReviewChoiceRule.suggested(item("board")), "no choice files to a board")
+        XCTAssertNil(ReviewChoiceRule.suggested(item("review")))
+        XCTAssertNil(ReviewChoiceRule.suggested(item(nil)))
+    }
+
+    func testTheEventSheetOpensOnTheDayAndTimeTheCaptureNames() throws {
+        let json = """
+        {"id":"rvc-1","kind":"capture","title":"https://example.com/fair","line":"Summarised","choices":["event","bin"],
+         "capture_id":"c1","summary":"## Dated","summary_title":"Demo careers fair",
+         "event":{"date":"2026-12-16","start":"13:00","end":"17:00"}}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let item = try decoder.decode(ReviewEntry.self, from: Data(json.utf8))
+        XCTAssertEqual(item.event, ReviewEventHint(date: "2026-12-16", start: "13:00", end: "17:00"))
+        let now = try XCTUnwrap(DayKey.date(day: "2026-12-05", hour: 20, minute: 0))
+        XCTAssertEqual(ReviewEventSheet.firstMoment(item, now: now), DayKey.date(day: "2026-12-16", hour: 13, minute: 0))
+        // No day in the capture: tomorrow, as before.
+        let plain = ReviewEntry(id: "rvc-2", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: ["event"])
+        XCTAssertNil(plain.event)
+        XCTAssertGreaterThan(ReviewEventSheet.firstMoment(plain, now: now), now)
+    }
 }

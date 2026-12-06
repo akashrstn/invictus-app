@@ -37,7 +37,16 @@ final class MealsStore {
     /// A meal with this phone's changes on top.
     func current(_ meal: PlannedMeal) -> PlannedMeal {
         var m = meal
-        if let r = localSwaps[meal.id] { m.recipe = r; m.source = "swap" }
+        if let r = localSwaps[meal.id] {
+            m.recipe = r
+            m.source = "swap"
+            // The figures are the new recipe's where the plan shows them, else unknown until the
+            // server answers: never the old recipe's (testers, 5 Dec).
+            let known = payload.figures(for: r)
+            m.proteinG = known?.proteinG
+            m.kcal = known?.kcal
+            m.costGbp = known?.costGbp
+        }
         if let s = localStates[meal.id] { m.state = s }
         return m
     }
