@@ -31,6 +31,8 @@ struct NoteBlock: Decodable, Equatable {
     var header: [String]?
     var rows: [[String]]?
     var blocks: [NoteBlock]?
+    /// "dataview", "tasks" or "base" when the server ran the query and sent its rows.
+    var source: String?
 }
 
 struct NoteItem: Decodable, Equatable {
@@ -40,6 +42,11 @@ struct NoteItem: Decodable, Equatable {
     let checked: Bool?
     /// The task's line in the note file; set only for a task the phone may tick (tick_note_task).
     var line: Int? = nil
+    /// The note the task lives in, when it is not the open note (a query's task list).
+    var path: String? = nil
+
+    /// The key a tick on this item is kept under while it is sent: its note and line.
+    func tickKey(in notePath: String) -> String? { line.map { "\(path ?? notePath):\($0)" } }
 }
 
 extension APIClient {

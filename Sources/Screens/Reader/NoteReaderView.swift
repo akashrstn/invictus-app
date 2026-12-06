@@ -36,8 +36,8 @@ struct NoteScreen: View {
     @Environment(\.openURL) private var systemOpenURL
     @State private var doc: NoteDoc?
     @State private var problem: String?
-    /// Ticks he made here that the reloaded note has not shown yet, by file line.
-    @State private var ticks: [Int: Bool] = [:]
+    /// Ticks he made here that the reloaded note has not shown yet, by "path:line".
+    @State private var ticks: [String: Bool] = [:]
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
@@ -47,7 +47,7 @@ struct NoteScreen: View {
                 if let doc {
                     header(doc)
                     ForEach(Array(doc.blocks.enumerated()), id: \.offset) { _, block in
-                        NoteBlockView(block: block, obsidianLink: doc.link, ticks: ticks) { item, checked in
+                        NoteBlockView(block: block, obsidianLink: doc.link, notePath: doc.path, ticks: ticks) { item, checked in
                             tick(item, checked: checked, in: doc)
                         }
                     }
@@ -133,16 +133,16 @@ struct NoteScreen: View {
 
     /// Queues the tick (so it survives no signal), shows it at once, then reloads the note once sent.
     private func tick(_ item: NoteItem, checked: Bool, in doc: NoteDoc) {
-        guard let line = item.line, let engine = model.engine else { return }
-        ticks[line] = checked
-        guard engine.enqueueOnly(.tickNoteTask(path: doc.path, line: line, text: item.text, checked: checked)) else {
-            ticks[line] = nil
+        guard let line = item.line, let key = item.tickKey(in: doc.path), let engine = model.engine else { return }
+        ticks[key] = checked
+        guard engine.enqueueOnly(.tickNoteTask(path: item.path ?? doc.path, line: line, text: item.text, checked: checked)) else {
+            ticks[key] = nil
             return
         }
         Task {
             await engine.syncNow()
             await load()
-            ticks[line] = nil
+            ticks[key] = nil
         }
     }
 
@@ -173,7 +173,8 @@ struct NoteScreen: View {
 struct NoteBlockView: View {
     let block: NoteBlock
     let obsidianLink: String?
-    var ticks: [Int: Bool] = [:]
+    var notePath: String = ""
+    var ticks: [String: Bool] = [:]
     /// Set where a task box may be tapped (top-level tasks of the open note).
     var onTick: ((NoteItem, Bool) -> Void)? = nil
 
@@ -195,6 +196,13 @@ struct NoteBlockView: View {
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+        case "list" where block.source != nil && (block.items ?? []).isEmpty, "table" where block.source != nil && (block.rows ?? []).isEmpty:
+            Text("Nothing here yet")
+                .scaledFont(Tokens.Text.sm)
+                .foregroundStyle(palette.muted)
+                .padding(Tokens.Space.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).stroke(palette.neutral))
         case "list":
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                 ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { index, item in
@@ -256,7 +264,7 @@ struct NoteBlockView: View {
 
     private func isChecked(_ item: NoteItem) -> Bool? {
         guard let checked = item.checked else { return nil }
-        if let line = item.line, let ticked = ticks[line] { return ticked }
+        if let key = item.tickKey(in: notePath), let ticked = ticks[key] { return ticked }
         return checked
     }
 
@@ -295,7 +303,7 @@ struct NoteBlockView: View {
     private func nested(_ blocks: [NoteBlock]) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, inner in
-                NoteBlockView(block: inner, obsidianLink: obsidianLink)
+                NoteBlockView(block: inner, obsidianLink: obsidianLink, notePath: notePath, ticks: ticks, onTick: onTick)
             }
         }
     }

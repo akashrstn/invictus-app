@@ -41,6 +41,15 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(fixture.note(path: "nope.md", link: nil).0, 404)
     }
 
+    func testQueryResultsDecodeWithTaskPaths() throws {
+        let json = #"{"type":"list","ordered":false,"source":"tasks","items":[{"indent":0,"text":"read","checked":false,"line":3,"path":"AI OS/6 Data/Next steps.md"}]}"#
+        let block = try JSONDecoder().decode(NoteBlock.self, from: Data(json.utf8))
+        XCTAssertEqual(block.source, "tasks")
+        XCTAssertEqual(block.items?.first?.tickKey(in: "Daily/x.md"), "AI OS/6 Data/Next steps.md:3")
+        XCTAssertEqual(NoteItem(indent: 0, text: "a", checked: false, line: 2).tickKey(in: "N.md"), "N.md:2")
+        XCTAssertNil(NoteItem(indent: 0, text: "a", checked: nil).tickKey(in: "N.md"))
+    }
+
     func testTickNoteTaskDraftAndFixture() {
         let draft = ActionDraft.tickNoteTask(path: "04 - Library/Plan.md", line: 4, text: "Chapter 1", checked: true)
         XCTAssertEqual(draft.type, "tick_note_task")
