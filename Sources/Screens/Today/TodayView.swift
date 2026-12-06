@@ -144,6 +144,8 @@ struct TodayView: View {
                             EarlierRow(titles: earlier.map(\.title), open: !folded) {
                                 withAnimation(Motion.state(reduceMotion)) { showingEarlier.toggle() }
                             }
+                            // In line with the block column, so it reads as the top of the timeline.
+                            .padding(.leading, timelineRailWidth + Tokens.Space.s2)
                         }
                         let shown = folded ? today.filter { block in !earlier.contains { $0.id == block.id } } : today
                         if !shown.isEmpty {
@@ -224,26 +226,29 @@ struct TodayView: View {
         }
     }
 
-    /// "Your day" with Collapse all and Open all, each a full 44 point target.
+    /// "Your day" with one capsule that opens every block, then closes them again.
     private var dayHeading: some View {
-        HStack(alignment: .center, spacing: Tokens.Space.s2) {
+        let allOpen = openMode == .open
+        return HStack(alignment: .center, spacing: Tokens.Space.s2) {
             Text("Your day")
                 .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button("Collapse all") { setOpenMode(.collapsed) }
-                .accessibilityIdentifier("today.collapseAll")
-                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
-            Button("Open all") { setOpenMode(.open) }
-                .accessibilityIdentifier("today.openAll")
-                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
+            Button { setOpenMode(allOpen ? .collapsed : .open) } label: {
+                Label(allOpen ? "Collapse all" : "Expand all",
+                      systemImage: allOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                    .scaledFont(15, weight: .semibold, relativeTo: .subheadline)
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, Tokens.Space.s3)
+                    .frame(minHeight: 40)
+                    .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
+                    .frame(minHeight: Tokens.Size.target)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(allOpen ? "today.collapseAll" : "today.openAll")
         }
-        .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
-        .foregroundStyle(palette.muted)
-        .buttonStyle(.plain)
     }
 
     // MARK: - Pieces
@@ -270,7 +275,8 @@ struct TodayView: View {
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
         }
         let layout = TimelineLayout(items: items,
-                                    dayStart: TimelineLayout.railStart(firstStart: items.first?.start, day: dayKey))
+                                    dayStart: TimelineLayout.railStart(firstStart: items.first?.start, day: dayKey),
+                                    scale: TimelineLayout.todayScale)
         let current = TimelineLayout.currentIndex(items, now: now)
         let firstOpen = TimelineLayout.firstOpenIndex(items, now: now)
         let byId = Dictionary(today.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

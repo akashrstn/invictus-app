@@ -14,6 +14,10 @@ struct TimelineLayout {
     static let defaultSpacing: CGFloat = 4
     /// Blocks this long or longer show their first step under the title.
     static let stepMinutes = 45
+    /// Today's rail: a little taller than the default, so titles and first steps have room.
+    static let todayScale: CGFloat = 1.3
+    /// A block this tall or taller shows its time range at its foot.
+    static let roomyHeight: CGFloat = 84
     /// "Due" lists deadlines from today to this many days ahead.
     static let dueDays = 3
 
@@ -184,6 +188,28 @@ struct TimelineLayout {
 
     static func showsStep(minutes: Int) -> Bool {
         minutes >= stepMinutes
+    }
+
+    // MARK: - Titles and lengths
+
+    /// "MECH0026 Read the brief" gives ("MECH0026", "Read the brief"): a module code (four
+    /// capitals, four digits) at the start of a title is shown small, so the words get the room.
+    static func splitModuleCode(_ title: String) -> (code: String?, rest: String) {
+        let parts = title.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 8 else { return (nil, title) }
+        let code = parts[0]
+        let rest = parts[1].trimmingCharacters(in: .whitespaces)
+        let letters = code.prefix(4).allSatisfy { $0.isASCII && $0.isUppercase }
+        let digits = code.suffix(4).allSatisfy { $0.isASCII && $0.isNumber }
+        guard letters, digits, !rest.isEmpty else { return (nil, title) }
+        return (String(code), rest)
+    }
+
+    /// "25 min", "1 h", "1 h 30".
+    static func durationText(minutes: Int) -> String {
+        if minutes < 60 { return "\(max(0, minutes)) min" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
     }
 
     // MARK: - Due

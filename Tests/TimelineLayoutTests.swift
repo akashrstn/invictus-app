@@ -25,6 +25,25 @@ final class TimelineLayoutTests: XCTestCase {
         ]
     }
 
+    // MARK: - Titles and lengths
+
+    func testAModuleCodeIsSplitFromTheTitle() {
+        let split = TimelineLayout.splitModuleCode("MECH0026 Analyse the lecture notes for the CW")
+        XCTAssertEqual(split.code, "MECH0026")
+        XCTAssertEqual(split.rest, "Analyse the lecture notes for the CW")
+        XCTAssertNil(TimelineLayout.splitModuleCode("Money Backup Check").code)
+        XCTAssertEqual(TimelineLayout.splitModuleCode("Money Backup Check").rest, "Money Backup Check")
+        XCTAssertNil(TimelineLayout.splitModuleCode("MECH0026").code)
+        XCTAssertNil(TimelineLayout.splitModuleCode("Porridge 1234 oats").code)
+        XCTAssertNil(TimelineLayout.splitModuleCode("mech0026 lower case").code)
+    }
+
+    func testDurationText() {
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 h 30")
+    }
+
     // MARK: - Slots
 
     func testBlocksSitAtTrueScaleAndNeverUnder44() {

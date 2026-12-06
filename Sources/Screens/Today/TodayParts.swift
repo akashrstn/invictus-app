@@ -1,12 +1,13 @@
 import SwiftUI
 import SwiftData
 
-/// Width of the rail column on the left of the timeline: hour labels and the line.
-private let railWidth: CGFloat = 44
+/// Width of the rail column on the left of the timeline: the hour labels and the now pill.
+let timelineRailWidth: CGFloat = 48
+private let railWidth = timelineRailWidth
 
 /// The day as a column of segments (the gap before each block, the block, the tail), with the
-/// rail beside them: hour labels at true scale, a thin line, and the now marker across the row
-/// that "now" falls in. An opened block grows its row and pushes the rest down.
+/// rail beside them: hour labels at true scale, a hairline across the day at each hour, and the
+/// now marker (the time in a pill, with a line across) in the row that "now" falls in. An opened block grows its row and pushes the rest down.
 struct TimelineColumn<Card: View>: View {
     let layout: TimelineLayout
     let now: Date
@@ -21,7 +22,6 @@ struct TimelineColumn<Card: View>: View {
     }
 
     var body: some View {
-        let palette = Tokens.Palette.for(scheme)
         let hours = layout.hourMarks()
         let nowMark = layout.position(of: now)
         VStack(alignment: .leading, spacing: 0) {
@@ -37,41 +37,48 @@ struct TimelineColumn<Card: View>: View {
                 Color.clear.frame(height: layout.tailHeight)
             }
         }
-        .background(alignment: .topLeading) {
-            Rectangle()
-                .fill(palette.ink.opacity(Tokens.Alpha.tag))
-                .frame(width: 1)
-                .padding(.leading, railWidth - 3)
-                .accessibilityHidden(true)
-        }
     }
 
     private func row<Content: View>(_ segment: TimelineLayout.Segment, height: CGFloat,
                                     hours: [TimelineLayout.HourMark], nowMark: TimelineLayout.Mark?,
                                     @ViewBuilder content: () -> Content) -> some View {
         let palette = Tokens.Palette.for(scheme)
-        let labels = hours.filter { $0.mark.segment == segment }
+        let lines = hours.filter { $0.mark.segment == segment }
+        let nowOffset: CGFloat? = nowMark.flatMap { $0.segment == segment ? $0.offset : nil }
+        // An hour label under the now pill would clash with it, so it steps aside.
+        let labels = lines.filter { hour in nowOffset.map { abs(hour.mark.offset - $0) >= 18 } ?? true }
         return HStack(alignment: .top, spacing: Tokens.Space.s2) {
             ZStack(alignment: .topLeading) {
                 Color.clear.frame(width: railWidth, height: height)
                 ForEach(labels, id: \.label) { hour in
                     Text(hour.label)
-                        .scaledFont(Tokens.Text.xs, weight: .medium, digits: true)
+                        .scaledFont(13, weight: .semibold, relativeTo: .footnote, digits: true)
                         .foregroundStyle(palette.muted)
                         .fixedSize()
-                        .offset(y: max(0, hour.mark.offset - 7))
+                        .frame(width: railWidth, alignment: .trailing)
+                        .offset(y: max(0, hour.mark.offset - 8))
                         .accessibilityHidden(true)
                 }
             }
             .frame(width: railWidth, height: height, alignment: .topLeading)
             content()
         }
+        // The hour's hairline runs behind the blocks, across the whole day.
+        .background(alignment: .topLeading) {
+            ForEach(lines, id: \.label) { hour in
+                Rectangle()
+                    .fill(palette.ink.opacity(Tokens.Alpha.rule))
+                    .frame(height: 1)
+                    .padding(.leading, railWidth + Tokens.Space.s2)
+                    .offset(y: hour.mark.offset)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay(alignment: .topLeading) {
-            if let nowMark, nowMark.segment == segment {
-                // Over a block card, only the rail carries the mark, so no text is struck through.
+            if let nowOffset {
+                // Over a block card only the pill shows, so no title is struck through.
                 NowLine(time: TimelineLayout.clock(now), across: !isBlock(segment))
-                    .padding(.leading, railWidth - 7)
-                    .offset(y: nowMark.offset - 4)
+                    .offset(y: nowOffset - 10)
             }
         }
     }
@@ -82,7 +89,7 @@ private func isBlock(_ segment: TimelineLayout.Segment) -> Bool {
     return false
 }
 
-/// The now marker: a dot on the rail and a line across (or a short tick when over a card).
+/// The now marker: the time in a pill on the rail, and a line across the day (no line over a card).
 struct NowLine: View {
     let time: String
     var across = true
@@ -91,15 +98,24 @@ struct NowLine: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         HStack(spacing: 0) {
-            Circle()
-                .fill(palette.ink)
-                .frame(width: 8, height: 8)
-            Rectangle()
-                .fill(palette.ink)
-                .frame(width: across ? nil : 10, height: 2)
-            if !across { Spacer(minLength: 0) }
+            Text(time)
+                .scaledFont(Tokens.Text.xs, weight: .bold, relativeTo: .caption, digits: true)
+                .foregroundStyle(palette.paper)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(minWidth: railWidth, minHeight: 20)
+                .background(Capsule().fill(palette.ink))
+                // The pill lives in the rail column, so it stops growing before it covers a card.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            if across {
+                Rectangle()
+                    .fill(palette.ink)
+                    .frame(height: 2)
+            } else {
+                Spacer(minLength: 0)
+            }
         }
-        .frame(height: 8)
+        .frame(height: 20)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Now, \(time)")

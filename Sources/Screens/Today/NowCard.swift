@@ -289,17 +289,24 @@ struct EarlierRow: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let text = titles.count == 1 ? "Earlier: \(titles[0]), done" : "Earlier: \(titles.count) done"
+        let shown = titles.count == 1 ? text : "\(titles.count) done earlier"
         Button(action: action) {
             HStack(spacing: Tokens.Space.s2) {
-                Text(open ? "Hide earlier" : text)
+                Image(systemName: "checkmark")
+                    .accessibilityHidden(true)
+                Text(open ? "Hide earlier" : shown)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: open ? "chevron.up" : "chevron.down")
+                Image(systemName: "chevron.down")
+                    .rotationEffect(.degrees(open ? 180 : 0))
                     .accessibilityHidden(true)
             }
-            .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+            .scaledFont(15, weight: .semibold, relativeTo: .subheadline)
             .foregroundStyle(palette.muted)
+            .padding(.horizontal, Tokens.Space.s3)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+                .strokeBorder(palette.neutral, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
