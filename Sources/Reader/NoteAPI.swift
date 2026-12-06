@@ -38,6 +38,8 @@ struct NoteItem: Decodable, Equatable {
     let text: String
     /// nil for a plain list item, else whether the task box is ticked.
     let checked: Bool?
+    /// The task's line in the note file; set only for a task the phone may tick (tick_note_task).
+    var line: Int? = nil
 }
 
 extension APIClient {

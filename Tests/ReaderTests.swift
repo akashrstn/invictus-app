@@ -9,7 +9,7 @@ final class ReaderTests: XCTestCase {
          "folder":"04 - Library/General","modified":"2026-12-01T10:00:00.000Z","link":"obsidian://open?vault=Invictus&file=x",
          "properties":[["tags","church"]],
          "blocks":[{"type":"heading","level":1,"text":"Mass times"},
-                   {"type":"list","ordered":false,"items":[{"indent":0,"text":"todo","checked":false},{"indent":1,"text":"plain","checked":null}]},
+                   {"type":"list","ordered":false,"items":[{"indent":0,"text":"todo","checked":false,"line":7},{"indent":1,"text":"plain","checked":null}]},
                    {"type":"callout","kind":"tip","title":"Note","blocks":[{"type":"paragraph","text":"inside"}]},
                    {"type":"table","header":["a","b"],"rows":[["1","2"]]},
                    {"type":"query","lang":"dataview","text":"LIST"}]}
@@ -19,6 +19,7 @@ final class ReaderTests: XCTestCase {
         let doc = try decoder.decode(NoteDoc.self, from: Data(json.utf8))
         XCTAssertEqual(doc.blocks.map(\.type), ["heading", "list", "callout", "table", "query"])
         XCTAssertEqual(doc.blocks[1].items?.map(\.checked), [false, nil])
+        XCTAssertEqual(doc.blocks[1].items?.map(\.line), [7, nil])
         XCTAssertEqual(doc.blocks[2].blocks?.first?.text, "inside")
         XCTAssertEqual(doc.properties, [["tags", "church"]])
     }
@@ -38,5 +39,20 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(body["title"] as? String, "Reading plan")
         XCTAssertEqual(fixture.note(path: nil, link: "thermodynamics").0, 200)
         XCTAssertEqual(fixture.note(path: "nope.md", link: nil).0, 404)
+    }
+
+    func testTickNoteTaskDraftAndFixture() {
+        let draft = ActionDraft.tickNoteTask(path: "04 - Library/Plan.md", line: 4, text: "Chapter 1", checked: true)
+        XCTAssertEqual(draft.type, "tick_note_task")
+        XCTAssertEqual(draft.data["line"] as? Int, 4)
+        XCTAssertEqual(draft.data["checked"] as? Bool, true)
+
+        let fixture = FixtureSearch()
+        let path = "03 - Projects/Demo/Reading plan.md"
+        XCTAssertNil(fixture.tickNoteTask(["path": path, "line": 3, "text": "A task left", "checked": true]))
+        let items = ((fixture.note(path: path, link: nil).1["blocks"] as? [[String: Any]])?[2]["items"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(items[1]["checked"] as? Bool, true)
+        XCTAssertEqual(fixture.tickNoteTask(["path": path, "line": 9, "text": "x", "checked": true]), "note changed")
+        XCTAssertEqual(fixture.tickNoteTask(["path": "nope.md", "line": 3, "text": "x", "checked": true]), "note not readable")
     }
 }

@@ -36,6 +36,8 @@ struct NoteScreen: View {
     @Environment(\.openURL) private var systemOpenURL
     @State private var doc: NoteDoc?
     @State private var problem: String?
+    /// Ticks he made here that the reloaded note has not shown yet, by file line.
+    @State private var ticks: [Int: Bool] = [:]
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
@@ -45,7 +47,9 @@ struct NoteScreen: View {
                 if let doc {
                     header(doc)
                     ForEach(Array(doc.blocks.enumerated()), id: \.offset) { _, block in
-                        NoteBlockView(block: block, obsidianLink: doc.link)
+                        NoteBlockView(block: block, obsidianLink: doc.link, ticks: ticks) { item, checked in
+                            tick(item, checked: checked, in: doc)
+                        }
                     }
                 } else if let problem {
                     Text(problem)
@@ -127,6 +131,21 @@ struct NoteScreen: View {
         .padding(.bottom, Tokens.Space.s2)
     }
 
+    /// Queues the tick (so it survives no signal), shows it at once, then reloads the note once sent.
+    private func tick(_ item: NoteItem, checked: Bool, in doc: NoteDoc) {
+        guard let line = item.line, let engine = model.engine else { return }
+        ticks[line] = checked
+        guard engine.enqueueOnly(.tickNoteTask(path: doc.path, line: line, text: item.text, checked: checked)) else {
+            ticks[line] = nil
+            return
+        }
+        Task {
+            await engine.syncNow()
+            await load()
+            ticks[line] = nil
+        }
+    }
+
     private func load() async {
         guard let api = model.engine?.api else {
             problem = "Pair the app to read notes"
@@ -154,6 +173,9 @@ struct NoteScreen: View {
 struct NoteBlockView: View {
     let block: NoteBlock
     let obsidianLink: String?
+    var ticks: [Int: Bool] = [:]
+    /// Set where a task box may be tapped (top-level tasks of the open note).
+    var onTick: ((NoteItem, Bool) -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -180,8 +202,8 @@ struct NoteBlockView: View {
                         marker(item, index: index)
                         Text(NoteText.inline(item.text))
                             .scaledFont(Tokens.Text.md)
-                            .foregroundStyle(item.checked == true ? palette.muted : palette.ink)
-                            .strikethrough(item.checked == true, color: palette.muted)
+                            .foregroundStyle(isChecked(item) == true ? palette.muted : palette.ink)
+                            .strikethrough(isChecked(item) == true, color: palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(item.indent) * Tokens.Space.s4)
@@ -232,12 +254,33 @@ struct NoteBlockView: View {
         }
     }
 
+    private func isChecked(_ item: NoteItem) -> Bool? {
+        guard let checked = item.checked else { return nil }
+        if let line = item.line, let ticked = ticks[line] { return ticked }
+        return checked
+    }
+
     @ViewBuilder
     private func marker(_ item: NoteItem, index: Int) -> some View {
-        if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(checked ? palette.muted : palette.ink)
+        if let checked = isChecked(item) {
+            if item.line != nil, let onTick {
+                Button {
+                    onTick(item, !checked)
+                } label: {
+                    Image(systemName: checked ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(checked ? palette.muted : Tokens.glow)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .accessibilityLabel(checked ? "Done" : "Not done")
+                .accessibilityHint(checked ? "Untick in the note" : "Tick in the note")
+                .accessibilityIdentifier("reader.task.\(item.line ?? -1)")
+            } else {
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(checked ? palette.muted : palette.ink)
+                    .accessibilityLabel(checked ? "Done" : "Not done")
+            }
         } else if block.ordered == true {
             Text("\(index + 1).")
                 .scaledFont(Tokens.Text.md, digits: true)

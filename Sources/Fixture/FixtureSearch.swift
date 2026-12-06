@@ -6,6 +6,8 @@ import Foundation
 /// owns one (it is only touched under that server's lock).
 final class FixtureSearch {
     private var stuckRows: [[String: Any]] = FixtureSearch.seedStuck
+    /// Task boxes ticked from the reader, by "path:line" (tick_note_task).
+    private var noteTicks: [String: Bool] = [:]
 
     /// Invented captures and notes. A month-old capture is found by a word in its summary.
     static let captures: [[String: String]] = [
@@ -91,8 +93,8 @@ final class FixtureSearch {
             ["type": "paragraph", "text": (row["text"] ?? "") + " See [\(other)](invictus-note:\(other.replacingOccurrences(of: " ", with: "%20")))."],
             ["type": "list", "ordered": false, "items": [
                 ["indent": 0, "text": "A first point", "checked": NSNull()],
-                ["indent": 0, "text": "A task left", "checked": false],
-                ["indent": 0, "text": "A task done", "checked": true],
+                ["indent": 0, "text": "A task left", "checked": noteTicks["\(notePath):3"] ?? false, "line": 3],
+                ["indent": 0, "text": "A task done", "checked": noteTicks["\(notePath):4"] ?? true, "line": 4],
             ]],
             ["type": "query", "lang": "dataview", "text": "TABLE file.name FROM \"Demo\""],
         ]
@@ -100,6 +102,16 @@ final class FixtureSearch {
         return (200, ["path": notePath, "title": row["title"] ?? "", "folder": folder,
                       "modified": "2026-12-06T09:00:00.000Z", "link": "obsidian://open?vault=Demo&file=\(file)",
                       "properties": [["tags", "demo"]], "blocks": blocks])
+    }
+
+    /// tick_note_task on a fixture note: nil when applied, else the server's drop reason.
+    func tickNoteTask(_ data: [String: Any]) -> String? {
+        guard let path = data["path"] as? String, let line = data["line"] as? Int, let checked = data["checked"] as? Bool
+        else { return "malformed action: needs path, line, text, checked" }
+        guard FixtureSearch.notes.contains(where: { $0["path"] == path }) else { return "note not readable" }
+        guard line == 3 || line == 4 else { return "note changed" }
+        noteTicks["\(path):\(line)"] = checked
+        return nil
     }
 
     /// GET /app/v1/stuck.
