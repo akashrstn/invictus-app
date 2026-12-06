@@ -116,6 +116,10 @@ final class ActionQueue {
 
     /// One line for the screen when the server dropped something. The screen clears it.
     var notice: String?
+    /// A notice clears itself after this long: the change it names is long settled by then, and a
+    /// stale line on Today read as a new fault (6 Dec 2026).
+    static let noticeLasts: TimeInterval = 10 * 60
+    @ObservationIgnored private var noticeAt: Date?
     /// How many actions are waiting. Kept in step with the store.
     private(set) var pendingCount = 0
 
@@ -402,6 +406,7 @@ final class ActionQueue {
     /// Throws `APIError` when a request fails; the actions in it stay queued.
     func flush(force: Bool = false) async throws {
         if isFlushing { return }
+        if let at = noticeAt, now().timeIntervalSince(at) > ActionQueue.noticeLasts { notice = nil; noticeAt = nil }
         isFlushing = true
         defer { isFlushing = false }
 
@@ -465,6 +470,7 @@ final class ActionQueue {
     private func publish(_ lines: [String]) {
         guard let first = lines.first else { return }
         notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
+        noticeAt = now()
     }
 
     /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"

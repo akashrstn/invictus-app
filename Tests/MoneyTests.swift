@@ -87,6 +87,17 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(items.map(\.amountPence), [12000, -2000, -2500, 18000, -60000])
     }
 
+    func testLateShiftPayIsOneRowCountedFromTheOldest() {
+        let p = MoneyPayload(month: "2026-12", spentPence: 0, inPence: 0, latePay: [
+            .init(shiftDay: "2026-11-03", expectedBy: "2026-11-17", amountPence: 0, daysLate: 19),
+            .init(shiftDay: "2026-11-19", expectedBy: "2026-12-03", amountPence: 0, daysLate: 3),
+        ])
+        let items = MoneyTimeline.items(p, today: "2026-12-06")
+        XCTAssertEqual(items.map(\.title), ["Shift pay, 2 shifts"])
+        XCTAssertEqual(items.map(\.chip), ["Late 19 days"])
+        XCTAssertNil(items.first?.amountPence)
+    }
+
     func testCrimsonForPastAndUpToThreeDaysAhead() {
         XCTAssertTrue(MoneyTimeline.warns("2026-12-01", today: "2026-12-04"))
         XCTAssertTrue(MoneyTimeline.warns("2026-12-07", today: "2026-12-04"))

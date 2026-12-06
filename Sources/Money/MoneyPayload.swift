@@ -145,14 +145,17 @@ enum MoneyTimeline {
     static let nearDays = 3
 
     static func items(_ payload: MoneyPayload, today: String) -> [MoneyTimelineItem] {
-        let late = payload.latePay
-            .sorted { ($0.daysLate ?? 0) > ($1.daysLate ?? 0) }
-            .map { pay -> MoneyTimelineItem in
-                let days = pay.daysLate ?? 0
-                return MoneyTimelineItem(id: "late-\(pay.shiftDay)", kind: .latePay, title: "Shift pay",
-                                         chip: "Late \(days) day\(days == 1 ? "" : "s")", warns: true,
-                                         amountPence: positive(pay.amountPence))
-            }
+        // Late shift pay is one row, however many shifts: a list of fifteen identical rows pushed
+        // everything else off the screen (6 Dec 2026). The chip counts from the oldest.
+        var late: [MoneyTimelineItem] = []
+        if let oldest = payload.latePay.map({ $0.daysLate ?? 0 }).max() {
+            let count = payload.latePay.count
+            let sum = payload.latePay.compactMap { positive($0.amountPence) }.reduce(0, +)
+            late = [MoneyTimelineItem(id: "late-shift-pay", kind: .latePay,
+                                      title: count == 1 ? "Shift pay" : "Shift pay, \(count) shifts",
+                                      chip: "Late \(oldest) day\(oldest == 1 ? "" : "s")", warns: true,
+                                      amountPence: sum > 0 ? sum : nil)]
+        }
         var dated: [(date: String, order: Int, item: MoneyTimelineItem)] = []
         for (index, bill) in payload.bills.enumerated() {
             guard let date = bill.showOn ?? bill.hisDate ?? bill.due else { continue }
