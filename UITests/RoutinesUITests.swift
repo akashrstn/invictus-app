@@ -60,9 +60,9 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(meal.waitForExistence(timeout: 20))
         let id = meal.identifier
         TodayUITests.scrollTo(meal, in: app)
-        meal.tap()
-
+        // The next open block starts opened, so tap it only when its buttons are not showing.
         let steps = app.buttons[id + ".steps"]
+        if !steps.waitForExistence(timeout: 3) { meal.tap() }
         XCTAssertTrue(steps.waitForExistence(timeout: 5))
         TodayUITests.scrollTo(steps, in: app)
         steps.tap()
