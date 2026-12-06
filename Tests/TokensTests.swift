@@ -118,4 +118,26 @@ final class TokensTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(try ratio(text, fill), 4.5, name)
         }
     }
+
+    /// His pick, 6 Dec: the floating + goes while the screen scrolls down and returns on a scroll up.
+    func testThePlusHidesOnAScrollDownAndReturnsOnAScrollUp() {
+        var state = (hidden: false, anchor: CGFloat(0))
+        func move(to offset: CGFloat) { state = PlusHideRule.step(hidden: state.hidden, anchor: state.anchor, offset: offset) }
+        move(to: 8)
+        XCTAssertFalse(state.hidden, "a small nudge leaves it")
+        move(to: 40)
+        XCTAssertTrue(state.hidden)
+        move(to: 300)
+        XCTAssertTrue(state.hidden)
+        move(to: 295)
+        XCTAssertTrue(state.hidden, "a small move back leaves it away")
+        move(to: 280)
+        XCTAssertFalse(state.hidden)
+        move(to: 290)
+        XCTAssertFalse(state.hidden, "measured from the lowest point of the move up")
+        move(to: 300)
+        XCTAssertTrue(state.hidden)
+        move(to: 0)
+        XCTAssertFalse(state.hidden, "always there at the top")
+    }
 }

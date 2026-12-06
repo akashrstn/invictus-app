@@ -6,6 +6,21 @@ final class TabShellUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The + slides away while Today scrolls down, and is back and usable once scrolling stops.
+    func testPlusIsBackAfterAScroll() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        app.swipeUp()
+        let plus = app.buttons["plus"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 5))
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 5), .completed)
+        plus.tap()
+        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
+    }
+
     func testTabsAndPlus() {
         let app = XCUIApplication()
         // Fixture mode is paired at launch.

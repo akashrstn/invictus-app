@@ -20,6 +20,8 @@ enum AppTab: String, CaseIterable, Identifiable {
 @Observable
 final class TabBarState {
     var isHidden = false
+    /// The + is away while a screen scrolls down (HidesPlusWhileScrolling).
+    var plusHidden = false
 }
 
 /// The app once paired: the current screen, and one floating row 16 off the bottom: the pill tab
@@ -88,6 +90,10 @@ struct TabShell: View {
                     .allowsHitTesting(!hideTabs)
                     .accessibilityHidden(hideTabs)
                 PlusButton { showingCapture = true }
+                    // Away while the screen scrolls down; with Reduce Motion it only fades.
+                    .opacity(tabBar.plusHidden ? 0 : 1)
+                    .offset(y: tabBar.plusHidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
+                    .allowsHitTesting(!tabBar.plusHidden)
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)
@@ -95,6 +101,7 @@ struct TabShell: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .zIndex(2)
         }
+        .animation(Motion.state(reduceMotion), value: tabBar.plusHidden)
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
