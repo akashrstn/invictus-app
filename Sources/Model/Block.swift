@@ -62,11 +62,11 @@ extension Block {
 
     var isFinished: Bool { state == Block.stateDone || state == Block.stateNotNeeded }
 
-    /// Kind to area, as decided for N3. A block linked to a recipe (a meal) is neutral.
+    /// Kind to area, as decided for N3. A meal (a block linked to a recipe) keeps its kind's
+    /// colour like any other block: grey read to Akash as "the colour is gone" (6 Dec 2026).
     var area: BlockArea { Block.areaFor(kind: kind, linkType: linkType) }
 
     static func areaFor(kind: String, linkType: String?) -> BlockArea {
-        if linkType == "recipe" { return .neutral }
         switch kind {
         case "study": return .education
         case "life": return .interests

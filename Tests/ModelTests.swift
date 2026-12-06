@@ -112,7 +112,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(area("health"), .free)
         XCTAssertEqual(area("free"), .free)
         XCTAssertEqual(area("fixed"), .neutral)
-        XCTAssertEqual(area("health", "recipe"), .neutral)
+        XCTAssertEqual(area("health", "recipe"), .free)
         XCTAssertEqual(area("health", "split"), .free)
         XCTAssertEqual(area("something new"), .neutral)
     }

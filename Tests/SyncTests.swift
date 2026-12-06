@@ -88,7 +88,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(blocks.count, 7)
         XCTAssertEqual(blocks.first?.title, "Porridge")
         XCTAssertEqual(blocks.first?.state, "done")
-        XCTAssertEqual(blocks.first?.area, .neutral)
+        XCTAssertEqual(blocks.first?.area, .free)
         XCTAssertEqual(blocks.first?.minutes, 30)
         XCTAssertEqual(blocks.first?.day, rig.server.todayKey)
         XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.area, .education)
@@ -293,6 +293,22 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(rig.engine.notice, "A tick on 'Module A: read chapter 2' didn't count: block replaced")
         XCTAssertEqual(try rig.queued().count, 0)
         XCTAssertEqual(Set(try rig.blocks().map(\.id)), Set(rig.server.todayBlockIds))
+    }
+
+    func testADroppedNoticeClearsItselfAfterTenMinutes() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
+        try rig.queue.enqueue(.tickBlock(id))
+        rig.server.replaceTodayPlan()
+        await rig.engine.syncNow()
+        XCTAssertNotNil(rig.engine.notice)
+        rig.clock.now = rig.clock.now.addingTimeInterval(9 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice, "still fresh at 9 minutes")
+        rig.clock.now = rig.clock.now.addingTimeInterval(2 * 60)
+        try await rig.queue.flush()
+        XCTAssertNil(rig.engine.notice)
     }
 
     func testNoticeLines() {
