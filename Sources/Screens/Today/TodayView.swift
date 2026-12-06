@@ -266,6 +266,9 @@ struct TodayView: View {
     }
 
     private func timeline(_ today: [Block], dayKey: String, now: Date, featured: String?) -> some View {
+        // Read here, not inside the row closure, so Today redraws when the routines object lands
+        // after the blocks (the Steps button on a meal or study block depends on it).
+        let stepsPayload = model.routines.payload
         let items = today.compactMap { block -> TimelineLayout.Item? in
             guard let start = block.start, let end = block.end else { return nil }
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
@@ -285,7 +288,7 @@ struct TodayView: View {
                                             tapped: toggled.contains(item.id), featured: item.id == featured)
                 if let block = byId[item.id] {
                     BlockCard(block: block, height: layout.slots[index].height, role: role, expanded: open,
-                              now: now, startIsPrimary: current == nil, hasSteps: model.routines.payload.hasSteps(block),
+                              now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
                               actions: blockActions(dayKey: dayKey),
                               onToggle: { toggle(item.id) })
                 }
