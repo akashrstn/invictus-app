@@ -230,27 +230,19 @@ struct TodayView: View {
         }
     }
 
-    /// "Your day" with a segmented Compact / Detailed switch: Compact opens only the block that
-    /// is on or next, Detailed opens every block still to do.
+    /// "Your day", then a full-width Compact / Detailed switch drawn like the tab bar: a cream
+    /// capsule slides under the chosen side. Compact opens only the block that is on or next,
+    /// Detailed opens every block still to do.
     private var dayHeading: some View {
-        HStack(alignment: .center, spacing: Tokens.Space.s2) {
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             Text("Your day")
                 .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Tokens.Space.s2)
-            Picker("How much each block shows", selection: Binding(
-                get: { openMode == .open ? DayDetail.detailed : DayDetail.compact },
-                set: { setOpenMode($0 == .detailed ? .open : .auto) }
-            )) {
-                Text("Compact").tag(DayDetail.compact)
-                Text("Detailed").tag(DayDetail.detailed)
+            DetailSwitch(detailed: openMode == .open) { detailed in
+                setOpenMode(detailed ? .open : .auto)
             }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .accessibilityIdentifier("today.detail")
         }
-        .frame(minHeight: Tokens.Size.target)
     }
 
     enum DayDetail: Hashable { case compact, detailed }

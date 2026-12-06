@@ -115,6 +115,59 @@ struct AgendaList<Card: View>: View {
     }
 }
 
+/// Compact / Detailed as one capsule in the tab bar's style: the warm card paper as the track,
+/// the cream button colour under the chosen side, which slides across when it changes.
+struct DetailSwitch: View {
+    let detailed: Bool
+    let choose: (Bool) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumb
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        HStack(spacing: Tokens.Space.s1) {
+            side("Compact", symbol: "list.bullet", on: !detailed, palette: palette) { choose(false) }
+            side("Detailed", symbol: "list.bullet.below.rectangle", on: detailed, palette: palette) { choose(true) }
+        }
+        .padding(4)
+        .background(Capsule().fill(palette.paper2))
+        .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("How much each block shows")
+        .accessibilityIdentifier("today.detail")
+    }
+
+    private func side(_ title: String, symbol: String, on: Bool, palette: Tokens.Palette,
+                      action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { action() }
+        } label: {
+            HStack(spacing: Tokens.Space.s2) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(on ? palette.buttonInk : palette.ink)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+            .background {
+                if on {
+                    Capsule().fill(palette.button)
+                        .matchedGeometryEffect(id: "thumb", in: thumb)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.detail.\(title.lowercased())")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// Free time between blocks: a soft capsule with a cup, "1 h 10 free", so a break reads as
 /// something to look forward to rather than a hole in the list.
 struct FreeTimePill: View {
