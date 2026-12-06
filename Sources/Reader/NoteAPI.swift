@@ -13,6 +13,32 @@ struct NoteDoc: Decodable, Equatable {
     /// Frontmatter as [key, text] pairs.
     let properties: [[String]]
     let blocks: [NoteBlock]
+    /// Set for a book's own note or one of its chapter notes (04 - Library).
+    var book: NoteBook? = nil
+}
+
+/// Where a note sits in a book, and how far through it he is.
+struct NoteBook: Decodable, Equatable {
+    let title: String
+    /// "book" (the book's own note) or "chapter".
+    let role: String
+    let chapter: Int?
+    let chapters: Int
+    /// 0...100, from the reading list and the chapters read; nil when neither knows.
+    let pct: Int?
+    let note: String?
+    let first: String?
+    let next: String?
+    /// The book's line on a reading list, for the progress slider.
+    let list: NoteListLine?
+
+    var isChapter: Bool { role == "chapter" }
+}
+
+struct NoteListLine: Decodable, Equatable {
+    let path: String
+    let line: Int
+    let text: String
 }
 
 /// One block of a note. `type` is heading, paragraph, list, quote, callout, table, code, math,

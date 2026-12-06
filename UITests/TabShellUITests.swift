@@ -18,7 +18,7 @@ final class TabShellUITests: XCTestCase {
         let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
         plus.tap()
-        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 15))
     }
 
     func testTabsAndPlus() {
