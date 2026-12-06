@@ -46,4 +46,42 @@ final class RoutinesUITests: XCTestCase {
         app.buttons["routine.close"].tap()
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
     }
+
+    /// 6 Dec: an ordinary block (a meal) opens to its own steps from the same Steps button, and
+    /// ticking the last step, "Eat it", marks the block done (Ate it), with no routine counts shown.
+    func testAMealBlockOpensToItsStepsAndEatingMarksItDone() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "12:00"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        let rows = TodayUITests.blockRows(in: app)
+        let meal = rows.matching(NSPredicate(format: "label == 'Rice and beans'")).firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 20))
+        let id = meal.identifier
+        TodayUITests.scrollTo(meal, in: app)
+        meal.tap()
+
+        let steps = app.buttons[id + ".steps"]
+        XCTAssertTrue(steps.waitForExistence(timeout: 5))
+        TodayUITests.scrollTo(steps, in: app)
+        steps.tap()
+
+        XCTAssertTrue(app.staticTexts["screen.routine"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["screen.routine"].label, "Rice and beans")
+        XCTAssertEqual(app.buttons["routine.done"].label, "Ate it")
+        XCTAssertFalse(app.staticTexts["routine.count"].exists)
+        XCTAssertFalse(app.staticTexts["routine.add.notyet"].exists)
+        app.buttons["routine.step.1"].tap()
+        XCTAssertEqual(app.staticTexts["routine.stepcount"].label, "1 of 4 steps")
+        let eat = app.buttons["routine.step.4"]
+        XCTAssertTrue(eat.waitForExistence(timeout: 5))
+        eat.tap()
+        // The Done step did the block's Done: the button now offers the way back.
+        let notDone = NSPredicate(format: "label == 'Not done'")
+        expectation(for: notDone, evaluatedWith: app.buttons["routine.done"])
+        waitForExpectations(timeout: 5)
+        app.buttons["routine.close"].tap()
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
+    }
 }

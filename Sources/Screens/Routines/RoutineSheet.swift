@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// A routine block, opened: its steps as a checklist he ticks, Done for the whole block, and plain
-/// counts (no points). Below, his routines and whether a new one may be added yet (80% for 14 days).
+/// A block, opened to its steps: a checklist he ticks, Done for the whole block. For a routine, also
+/// plain counts (no points), his routines and whether a new one may be added yet (80% for 14 days).
+/// The same sheet opens a task note and any ordinary block with steps (a meal's recipe, a study
+/// card, the plan's step lines). A step marked as the Done step (a meal's "Eat it") does the
+/// block's Done when ticked, so eating logs the meal; ticking every step offers Done, never forces it.
 struct RoutineSheet: View {
     let block: Block
     let routines: RoutinesStore
@@ -12,14 +15,20 @@ struct RoutineSheet: View {
     @Environment(\.colorScheme) private var scheme
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
-    private var routine: RoutineInfo? { routines.payload.routine(named: block.link, title: block.title) }
+    private var routine: RoutineInfo? { routines.payload.steps(for: block) }
     private var isDone: Bool { block.state == Block.stateDone }
+    private var isRoutine: Bool { routine?.isRoutine ?? (block.linkType == "routine") }
+    private var doneTitle: String { block.linkType == "recipe" ? "Ate it" : "Done" }
+    private var allTicked: Bool {
+        guard let routine, !routine.steps.isEmpty else { return false }
+        return routines.tickedCount(routine, day: block.day) == routine.steps.count
+    }
 
     var body: some View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(routine?.name ?? block.title)
+                    Text(routine.map { $0.isRoutine ? $0.name : ($0.title ?? block.title) } ?? block.title)
                         .scaledDisplay(Tokens.Text.xxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -38,16 +47,22 @@ struct RoutineSheet: View {
                         .foregroundStyle(palette.muted)
                 }
                 steps
-                Button(isDone ? "Not done" : "Done") { isDone ? onUndo(block.id) : onDone(block.id) }
+                if allTicked && !isDone {
+                    Text("Every step ticked. Tap \(doneTitle) when you're finished.")
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .accessibilityIdentifier("routine.allticked")
+                }
+                Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
                     .buttonStyle(PillButtonStyle(primary: !isDone))
                     .accessibilityIdentifier("routine.done")
-                if let rate = routine?.rate {
+                if isRoutine, let rate = routine?.rate {
                     Text(rate.countLine)
                         .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("routine.count")
                 }
-                yourRoutines
+                if isRoutine { yourRoutines }
             }
             .padding(Tokens.Space.s4)
         }
@@ -63,6 +78,12 @@ struct RoutineSheet: View {
                     let ticked = routines.isTicked(routine: routine.name, day: block.day, step: n)
                     Button {
                         routines.toggle(routine: routine, day: block.day, step: n)
+                        // The Done step does the block's Done with it (a meal's "Eat it" logs it),
+                        // and unticking it takes the Done back.
+                        if routine.doneStep == n {
+                            if !ticked && !isDone { onDone(block.id) }
+                            if ticked && isDone { onUndo(block.id) }
+                        }
                     } label: {
                         HStack(spacing: Tokens.Space.s3) {
                             Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
@@ -91,7 +112,7 @@ struct RoutineSheet: View {
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("routine.stepcount")
         } else {
-            Text(routine == nil ? "This routine's note has not reached the phone yet." : "This routine has no steps in its note.")
+            Text(routine == nil ? "This block's steps have not reached the phone yet." : "This routine has no steps in its note.")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("routine.nosteps")
