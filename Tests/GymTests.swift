@@ -53,10 +53,28 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(row.suggestion?.weight, 52.5)
         XCTAssertEqual(row.suggestion?.reps, 8)
         XCTAssertEqual(row.suggestion?.asksForDecision, true)
+        XCTAssertEqual(row.warmup, GymWarmup(weight: 30, reps: 6))
 
         let chin = try XCTUnwrap(payload.exercises["Weighted chin-up"])
         XCTAssertNil(chin.weight)
+        XCTAssertNil(chin.warmup)
         XCTAssertEqual(chin.suggestion?.asksForDecision, false)
+    }
+
+    func testWarmupLine() throws {
+        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: 45, reps: 6)), "Warm-up: 1 × 6 at 45 kg")
+        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: nil, reps: 4)), "Warm-up: 1 × 4 at bodyweight")
+        XCTAssertNil(GymFormat.warmup(GymWarmup(weight: nil, reps: nil)))
+        XCTAssertNil(GymFormat.warmup(nil))
+        // The server's own shape, and an older server that sends no warm-up.
+        let sent = try decodeSnake(["splits": [], "exercises": [
+            "A": ["name": "A", "warmup": ["weight": 17.5, "reps": 6]],
+            "B": ["name": "B", "warmup": ["weight": NSNull(), "reps": 4]],
+            "C": ["name": "C"],
+        ]])
+        XCTAssertEqual(sent.exercises["A"]?.warmup, GymWarmup(weight: 17.5, reps: 6))
+        XCTAssertEqual(sent.exercises["B"]?.warmup, GymWarmup(weight: nil, reps: 4))
+        XCTAssertNil(sent.exercises["C"]?.warmup)
     }
 
     func testAGapSlotShowsThreeSets() throws {
