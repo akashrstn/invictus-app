@@ -3,7 +3,8 @@ import SwiftUI
 /// N16: the search pull-down on Today. Pulling Today down opens it above the date; typing a word
 /// or two searches captures and notes on the server (online only). Results come in two groups,
 /// Captures and Notes, best match first; a note opens in the in-app reader (NoteReaderSheet), with
-/// Obsidian as a button there. ✕ closes it.
+/// Obsidian as a button there. ✕ closes it. While the field is empty it lists what he can read
+/// (GET /app/v1/shelves): Reading now, then a shelf per library folder.
 struct SearchPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -13,6 +14,8 @@ struct SearchPanel: View {
     @State private var state: SearchState = .idle
     @State private var pending: Task<Void, Never>?
     @State private var reading: String?
+    /// The Read lists shown while the field is empty.
+    @State private var shelves: [Shelf] = []
     @FocusState private var focused: Bool
 
     enum SearchState: Equatable {
@@ -32,6 +35,7 @@ struct SearchPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("search.panel")
         .onAppear { focused = true }
+        .task { await loadShelves() }
         .onDisappear { pending?.cancel() }
         .sheet(isPresented: Binding(get: { reading != nil }, set: { if !$0 { reading = nil } })) {
             if let path = reading {
@@ -78,7 +82,7 @@ struct SearchPanel: View {
     private var content: some View {
         switch state {
         case .idle:
-            EmptyView()
+            shelfList
         case .searching:
             Text("Searching…")
                 .scaledFont(Tokens.Text.sm)
@@ -121,6 +125,54 @@ struct SearchPanel: View {
                 }
             }
         }
+    }
+
+    /// What he can read, shown while nothing is typed: Reading now, then a shelf per library folder.
+    @ViewBuilder
+    private var shelfList: some View {
+        ForEach(shelves) { shelf in
+            group(shelf.title, id: "read.shelf.\(shelf.title)") {
+                ForEach(shelf.items) { item in
+                    Button {
+                        focused = false
+                        reading = item.path
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
+                            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                                Text(item.title)
+                                    .scaledFont(Tokens.Text.md)
+                                    .foregroundStyle(palette.ink)
+                                    .multilineTextAlignment(.leading)
+                                if let sub = item.subtitle {
+                                    Text(sub).scaledFont(Tokens.Text.xs).foregroundStyle(palette.muted)
+                                }
+                            }
+                            Spacer(minLength: Tokens.Space.s2)
+                            if let pct = item.pct {
+                                Text("\(pct)%")
+                                    .scaledFont(Tokens.Text.sm, digits: true)
+                                    .foregroundStyle(palette.muted)
+                            }
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(palette.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .padding(.vertical, Tokens.Space.s3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the note")
+                    .accessibilityIdentifier("read.item.\(item.path)")
+                }
+            }
+        }
+    }
+
+    private func loadShelves() async {
+        guard let api = model.engine?.api else { return }
+        if let found = try? await api.shelves() { shelves = found.shelves }
     }
 
     private func group<Rows: View>(_ title: String, id: String, @ViewBuilder rows: () -> Rows) -> some View {

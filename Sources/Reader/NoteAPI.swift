@@ -75,7 +75,36 @@ struct NoteItem: Decodable, Equatable {
     func tickKey(in notePath: String) -> String? { line.map { "\(path ?? notePath):\($0)" } }
 }
 
+/// The Read lists: "Reading now" and a shelf per library folder.
+struct ShelvesResponse: Decodable, Equatable {
+    let shelves: [Shelf]
+}
+
+struct Shelf: Decodable, Equatable, Identifiable {
+    let title: String
+    let items: [ShelfItem]
+    var id: String { title }
+}
+
+struct ShelfItem: Decodable, Equatable, Identifiable {
+    let path: String
+    let title: String
+    /// 0...100 when a reading list knows how far he is.
+    let pct: Int?
+    let subtitle: String?
+    var id: String { path }
+}
+
 extension APIClient {
+    /// GET /app/v1/shelves.
+    func shelves() async throws -> ShelvesResponse {
+        decodeShelves(try await perform(try makeRequest("GET", path: "shelves")))
+    }
+
+    private func decodeShelves(_ data: Data) -> ShelvesResponse {
+        (try? decode(ShelvesResponse.self, from: data)) ?? ShelvesResponse(shelves: [])
+    }
+
     /// GET /app/v1/note?path=: 403 for a note the phone may not read, 404 for none.
     func note(path: String) async throws -> NoteDoc {
         let request = try makeRequest("GET", path: "note", query: [URLQueryItem(name: "path", value: path)])
