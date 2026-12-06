@@ -13,6 +13,22 @@ final class MoneyTests: XCTestCase {
 
     // MARK: - Payload
 
+    /// His ask, 6 Dec: the bank balance leads the Money screen when the server can read it.
+    func testTheBalanceLeadsWhenTheServerSendsOne() throws {
+        let json = #"{"month":"2026-12","spent_pence":1250,"in_pence":0,"balance":{"pence":81,"at":"2026-12-06T08:14:00.000Z"}}"#
+        let p = try MoneyPayload.decode(Data(json.utf8))
+        XCTAssertEqual(p.balance, MoneyPayload.Balance(pence: 81, at: "2026-12-06T08:14:00.000Z"))
+        XCTAssertEqual(MoneyTimelinePage.lead(p).label, "Starling balance")
+        XCTAssertEqual(MoneyTimelinePage.lead(p).figure, "£0.81")
+        XCTAssertEqual(MoneyTimelinePage.detail(p), ["£12.50 spent in December", "£0 in"])
+
+        let none = try MoneyPayload.decode(Data(#"{"month":"2026-12","spent_pence":1250,"in_pence":0}"#.utf8))
+        XCTAssertNil(none.balance)
+        XCTAssertEqual(MoneyTimelinePage.lead(none).label, "Spent in December")
+        XCTAssertEqual(MoneyTimelinePage.lead(none).figure, "£12.50")
+        XCTAssertEqual(MoneyTimelinePage.detail(none), ["£0 in"])
+    }
+
     func testDecodesTheServerShape() throws {
         let p = try fixturePayload()
         XCTAssertEqual(p.month, "2026-12")

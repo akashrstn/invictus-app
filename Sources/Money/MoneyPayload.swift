@@ -39,9 +39,17 @@ struct MoneyPayload: Codable, Equatable {
         var amountPence: Int
     }
 
+    /// The bank balance (Starling), when the server holds a token that may read it.
+    struct Balance: Codable, Equatable {
+        var pence: Int
+        /// When the server last read it (ISO time).
+        var at: String?
+    }
+
     var month: String
     var spentPence: Int
     var inPence: Int
+    var balance: Balance?
     var byCategory: [Category]
     var byAccount: [Account]
     var unknownShare: Double
@@ -51,7 +59,9 @@ struct MoneyPayload: Codable, Equatable {
     var expectedPay: [Pay]
 
     init(month: String, spentPence: Int, inPence: Int, byCategory: [Category] = [], byAccount: [Account] = [],
-         unknownShare: Double = 0, lisa: Lisa? = nil, bills: [Bill] = [], latePay: [Pay] = [], expectedPay: [Pay] = []) {
+         unknownShare: Double = 0, lisa: Lisa? = nil, bills: [Bill] = [], latePay: [Pay] = [], expectedPay: [Pay] = [],
+         balance: Balance? = nil) {
+        self.balance = balance
         self.month = month
         self.spentPence = spentPence
         self.inPence = inPence
@@ -65,7 +75,7 @@ struct MoneyPayload: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case month, spentPence, inPence, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
+        case month, spentPence, inPence, balance, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +83,7 @@ struct MoneyPayload: Codable, Equatable {
         month = try c.decode(String.self, forKey: .month)
         spentPence = try c.decode(Int.self, forKey: .spentPence)
         inPence = try c.decodeIfPresent(Int.self, forKey: .inPence) ?? 0
+        balance = try? c.decodeIfPresent(Balance.self, forKey: .balance)
         byCategory = (try? c.decodeIfPresent([Category].self, forKey: .byCategory)) ?? []
         byAccount = (try? c.decodeIfPresent([Account].self, forKey: .byAccount)) ?? []
         unknownShare = (try? c.decodeIfPresent(Double.self, forKey: .unknownShare)) ?? 0

@@ -73,12 +73,13 @@ struct MoneyTimelinePage: View {
     @ViewBuilder
     private func header(_ payload: MoneyPayload, palette: Tokens.Palette) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-            Text("Spent in \(MoneyFormat.month(payload.month))")
+            let lead = MoneyTimelinePage.lead(payload)
+            Text(lead.label)
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("screen.money")
             HStack(alignment: .center, spacing: Tokens.Space.s3) {
-                Text(MoneyFormat.pounds(payload.spentPence))
+                Text(lead.figure)
                     .scaledDisplay(Tokens.Text.hero)
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)
@@ -102,8 +103,25 @@ struct MoneyTimelinePage: View {
         }
     }
 
+    /// What the screen leads with: the bank balance when the server can read it (his ask, 6 Dec),
+    /// else the month's spending.
+    static func lead(_ payload: MoneyPayload) -> (label: String, figure: String) {
+        if let balance = payload.balance { return ("Starling balance", MoneyFormat.pounds(balance.pence)) }
+        return ("Spent in \(MoneyFormat.month(payload.month))", MoneyFormat.pounds(payload.spentPence))
+    }
+
+    /// Under the figure: with a balance on top, the month's spending moves down here.
+    static func detail(_ payload: MoneyPayload) -> [String] {
+        var parts: [String] = []
+        if payload.balance != nil {
+            parts.append("\(MoneyFormat.pounds(payload.spentPence)) spent in \(MoneyFormat.month(payload.month))")
+        }
+        parts.append("\(MoneyFormat.pounds(payload.inPence)) in")
+        return parts
+    }
+
     private func updatedLine(_ payload: MoneyPayload) -> String {
-        var parts = ["\(MoneyFormat.pounds(payload.inPence)) in"]
+        var parts = MoneyTimelinePage.detail(payload)
         if let at = store.fetchedAt { parts.append(MoneyFormat.updated(at, now: AppClock.now())) }
         return parts.joined(separator: " · ")
     }
