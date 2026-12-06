@@ -5,9 +5,8 @@ import SwiftUI
 /// the LISA figure, and spending by category as ink bars. Cached totals only; the figures show
 /// with no signal, with how old they are.
 ///
-/// Placeholder until his marked-up Money screen: the canvas's top figure is a balance across
-/// accounts, but no feed gives balances (bank files' balance columns are never read), so the top
-/// figure is this month's spending.
+/// With a Starling token on the server the top figure is the Starling balance and the Spaces
+/// follow it; without one the top figure is this month's spending, as before.
 struct MoneyView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -49,6 +48,7 @@ struct MoneyTimelinePage: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 if let payload = store.payload {
                     header(payload, palette: palette)
+                    spaces(payload, palette: palette)
                     timeline(payload, palette: palette)
                 } else {
                     Text("Money")
@@ -118,6 +118,67 @@ struct MoneyTimelinePage: View {
         }
         parts.append("\(MoneyFormat.pounds(payload.inPence)) in")
         return parts
+    }
+
+    /// "Saved £50 · up £12 in 30 days": the savings Spaces together, and the change since the
+    /// oldest day the server kept in the last 30 (no change line until there are two days).
+    static func savedLine(_ payload: MoneyPayload, today: String) -> String? {
+        guard let last = payload.saved.last else { return nil }
+        var line = "Saved \(MoneyFormat.pounds(last.pence))"
+        let from = MoneyFormat.dayString(daysBefore: 30, today: today)
+        if let first = payload.saved.first(where: { $0.day >= from }), first.day < last.day {
+            let change = last.pence - first.pence
+            let days = MoneyFormat.daysBetween(first.day, last.day) ?? 0
+            line += change >= 0 ? " · up \(MoneyFormat.pounds(change)) in \(days) days"
+                                : " · down \(MoneyFormat.pounds(-change)) in \(days) days"
+        }
+        return line
+    }
+
+    /// "£50 of £200" for a goal with a target, else the amount.
+    static func spaceFigure(_ space: MoneyPayload.Space) -> String {
+        if let target = space.targetPence, target > 0 {
+            return "\(MoneyFormat.pounds(space.pence)) of \(MoneyFormat.pounds(target))"
+        }
+        return MoneyFormat.pounds(space.pence)
+    }
+
+    @ViewBuilder
+    private func spaces(_ payload: MoneyPayload, palette: Tokens.Palette) -> some View {
+        if let items = payload.spaces?.items, !items.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                Text("Spaces")
+                    .scaledFont(Tokens.Text.md, weight: .semibold)
+                    .foregroundStyle(palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if let line = MoneyTimelinePage.savedLine(payload, today: MoneyFormat.today(AppClock.now())) {
+                    Text(line)
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .accessibilityIdentifier("money.saved")
+                }
+                ForEach(Array(items.enumerated()), id: \.offset) { index, space in
+                    HStack(spacing: Tokens.Space.s2) {
+                        Text(space.name)
+                            .scaledFont(Tokens.Text.md, weight: .semibold)
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                        Spacer(minLength: Tokens.Space.s1)
+                        Text(MoneyTimelinePage.spaceFigure(space))
+                            .scaledDisplay(Tokens.Text.md, weight: .bold)
+                            .foregroundStyle(palette.ink)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, Tokens.Space.s2)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Size.control + 8)
+                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("money.space.\(index)")
+                }
+            }
+            .padding(.top, Tokens.Space.s2)
+        }
     }
 
     private func updatedLine(_ payload: MoneyPayload) -> String {

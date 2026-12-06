@@ -29,6 +29,28 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(MoneyTimelinePage.detail(none), ["£0 in"])
     }
 
+    func testSpacesAndSavingShowWhenTheServerSendsThem() throws {
+        let json = #"""
+        {"month":"2026-12","spent_pence":0,"in_pence":0,
+         "spaces":{"at":"2026-12-06T09:00:00.000Z","items":[
+           {"name":"Bills pot","kind":"spending","pence":1200,"target_pence":null},
+           {"name":"Holiday","kind":"saving","pence":5000,"target_pence":20000}]},
+         "saved":[{"day":"2026-11-01","pence":100},{"day":"2026-11-20","pence":3800},{"day":"2026-12-06","pence":5000}]}
+        """#
+        let p = try MoneyPayload.decode(Data(json.utf8))
+        XCTAssertEqual(p.spaces?.items.count, 2)
+        XCTAssertEqual(MoneyTimelinePage.spaceFigure(p.spaces!.items[0]), "£12")
+        XCTAssertEqual(MoneyTimelinePage.spaceFigure(p.spaces!.items[1]), "£50 of £200")
+        // the 1 Nov figure is older than 30 days, so the change counts from 20 Nov
+        XCTAssertEqual(MoneyTimelinePage.savedLine(p, today: "2026-12-06"), "Saved £50 · up £12 in 16 days")
+
+        let one = try MoneyPayload.decode(Data(#"{"month":"2026-12","spent_pence":0,"saved":[{"day":"2026-12-06","pence":5000}]}"#.utf8))
+        XCTAssertEqual(MoneyTimelinePage.savedLine(one, today: "2026-12-06"), "Saved £50")
+        let none = try MoneyPayload.decode(Data(#"{"month":"2026-12","spent_pence":0}"#.utf8))
+        XCTAssertNil(none.spaces)
+        XCTAssertNil(MoneyTimelinePage.savedLine(none, today: "2026-12-06"))
+    }
+
     func testDecodesTheServerShape() throws {
         let p = try fixturePayload()
         XCTAssertEqual(p.month, "2026-12")

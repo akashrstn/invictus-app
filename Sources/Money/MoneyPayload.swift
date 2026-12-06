@@ -46,10 +46,31 @@ struct MoneyPayload: Codable, Equatable {
         var at: String?
     }
 
+    /// A Starling Space: a savings goal (with its target when set) or a spending space.
+    struct Space: Codable, Equatable {
+        var name: String
+        var kind: String
+        var pence: Int
+        var targetPence: Int?
+    }
+
+    struct Spaces: Codable, Equatable {
+        var at: String?
+        var items: [Space]
+    }
+
+    /// One saving total a day (all savings Spaces together).
+    struct Saved: Codable, Equatable {
+        var day: String
+        var pence: Int
+    }
+
     var month: String
     var spentPence: Int
     var inPence: Int
     var balance: Balance?
+    var spaces: Spaces?
+    var saved: [Saved]
     var byCategory: [Category]
     var byAccount: [Account]
     var unknownShare: Double
@@ -60,8 +81,10 @@ struct MoneyPayload: Codable, Equatable {
 
     init(month: String, spentPence: Int, inPence: Int, byCategory: [Category] = [], byAccount: [Account] = [],
          unknownShare: Double = 0, lisa: Lisa? = nil, bills: [Bill] = [], latePay: [Pay] = [], expectedPay: [Pay] = [],
-         balance: Balance? = nil) {
+         balance: Balance? = nil, spaces: Spaces? = nil, saved: [Saved] = []) {
         self.balance = balance
+        self.spaces = spaces
+        self.saved = saved
         self.month = month
         self.spentPence = spentPence
         self.inPence = inPence
@@ -75,7 +98,7 @@ struct MoneyPayload: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case month, spentPence, inPence, balance, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
+        case month, spentPence, inPence, balance, spaces, saved, byCategory, byAccount, unknownShare, lisa, bills, latePay, expectedPay
     }
 
     init(from decoder: Decoder) throws {
@@ -84,6 +107,8 @@ struct MoneyPayload: Codable, Equatable {
         spentPence = try c.decode(Int.self, forKey: .spentPence)
         inPence = try c.decodeIfPresent(Int.self, forKey: .inPence) ?? 0
         balance = try? c.decodeIfPresent(Balance.self, forKey: .balance)
+        spaces = try? c.decodeIfPresent(Spaces.self, forKey: .spaces)
+        saved = (try? c.decodeIfPresent([Saved].self, forKey: .saved)) ?? []
         byCategory = (try? c.decodeIfPresent([Category].self, forKey: .byCategory)) ?? []
         byAccount = (try? c.decodeIfPresent([Account].self, forKey: .byAccount)) ?? []
         unknownShare = (try? c.decodeIfPresent(Double.self, forKey: .unknownShare)) ?? 0
@@ -215,6 +240,12 @@ enum MoneyFormat {
 
     /// Today's London calendar date as yyyy-MM-dd (money uses midnight, not the planner's 04:00).
     static func today(_ now: Date) -> String { todayKey.string(from: now) }
+
+    /// "2026-12-06", 30 -> "2026-11-06".
+    static func dayString(daysBefore days: Int, today: String) -> String {
+        guard let date = key.date(from: today) else { return today }
+        return key.string(from: date.addingTimeInterval(-Double(days) * 86_400))
+    }
 
     static func daysBetween(_ from: String, _ to: String) -> Int? {
         guard let a = key.date(from: from), let b = key.date(from: to) else { return nil }
