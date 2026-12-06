@@ -16,7 +16,7 @@ struct GymLogSetScreen: View {
     var body: some View {
         let gym = model.gym
         let palette = Tokens.Palette.dark
-        let accent = GymAccent.color(for: split.name)
+        let accent = GymAccent.color(for: split.name, index: gym.payload.splits.firstIndex(of: split) ?? 0)
         let name = gym.chosen(slot)
         let ex = gym.exercise(name)
         let logged = gym.loggedSets(name, split: split.name)
