@@ -131,9 +131,10 @@ struct TodayView: View {
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         dayHeading
-                        let open = today.filter { !$0.isFinished }
-                        if !open.isEmpty {
-                            DaySummaryRow(left: open.count, freeFrom: open.compactMap(\.end).max())
+                        // Only blocks still to come count: a missed block is not "left".
+                        let ahead = TodayView.blocksAhead(today, now: now)
+                        if !ahead.isEmpty {
+                            DaySummaryRow(left: ahead.count, freeFrom: ahead.compactMap(\.end).max())
                                 .padding(.bottom, Tokens.Space.s1)
                         }
                         // A fixed block's Now card has no buttons, so its card stays open below.
@@ -204,7 +205,8 @@ struct TodayView: View {
                     .transition(.opacity)
             }
         case .dayDone:
-            QuietCard(title: "That's today done", detail: "Nothing left to start. Tomorrow's plan opens from 18:00.",
+            QuietCard(title: "That's today done",
+                      detail: TodayView.dayDoneDetail(now: now, tomorrowPlanned: blocks.contains { $0.day > summaryDay(now) }),
                       identifier: "today.dayDone")
         case .noPlan:
             PlanningStub()
@@ -448,6 +450,23 @@ struct TodayView: View {
         let setting = settings.first(where: { $0.key == NightLockSwitch.settingKey })?.value
         let lockOn = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
         return TodayView.showsNightEntry(now: now, lockOn: lockOn, fixture: model.options.fixtureServer)
+    }
+
+    private func summaryDay(_ now: Date) -> String { DayKey.key(for: now) }
+
+    /// Blocks not ticked off that have not ended yet. Missed blocks (ended, not done) are left out,
+    /// so "N blocks left" and "Free from" never contradict "That's today done".
+    static func blocksAhead(_ today: [Block], now: Date) -> [Block] {
+        today.filter { !$0.isFinished && ($0.end.map { $0 > now } ?? false) }
+    }
+
+    /// The line under "That's today done": no "opens from 18:00" once it is past 18:00 or
+    /// tomorrow already has a plan.
+    static func dayDoneDetail(now: Date, tomorrowPlanned: Bool) -> String {
+        if tomorrowPlanned { return "Nothing left to start. Tomorrow is planned." }
+        let hour = DayKey.calendar.component(.hour, from: now)
+        if hour >= 18 || hour < 4 { return "Nothing left to start. Plan tomorrow below." }
+        return "Nothing left to start. Tomorrow's plan opens from 18:00."
     }
 
     /// With the lock on the row still shows from 18:00, so tomorrow can be planned before 22:00.

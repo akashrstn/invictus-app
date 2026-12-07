@@ -225,4 +225,28 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertTrue(TodayView.isOpen(role: .plain, finished: false, mode: .collapsed, tapped: true))
         XCTAssertFalse(TodayView.isOpen(role: .plain, finished: false, mode: .open, tapped: true))
     }
+
+    func testOnlyBlocksStillToComeCountAsLeft() {
+        let missed = Block(id: "m", day: "2027-01-12", startAt: "2027-01-12T09:00:00Z", endAt: "2027-01-12T10:00:00Z",
+                           title: "Missed", kind: "study")
+        let done = Block(id: "d", day: "2027-01-12", startAt: "2027-01-12T15:00:00Z", endAt: "2027-01-12T16:00:00Z",
+                         title: "Done", kind: "study")
+        done.state = Block.stateDone
+        let ahead = Block(id: "a", day: "2027-01-12", startAt: "2027-01-12T14:00:00Z", endAt: "2027-01-12T15:00:00Z",
+                          title: "Ahead", kind: "study")
+        let now = ISOTime.parse("2027-01-12T12:00:00Z")!
+        XCTAssertEqual(TodayView.blocksAhead([missed, done, ahead], now: now).map(\.id), ["a"])
+        let late = ISOTime.parse("2027-01-12T23:30:00Z")!
+        XCTAssertTrue(TodayView.blocksAhead([missed, done, ahead], now: late).isEmpty)
+    }
+
+    func testDayDoneLineNeverPointsAtAPastSixPm() {
+        func at(_ hour: Int) -> Date {
+            DayKey.calendar.date(bySettingHour: hour, minute: 28, second: 0, of: Date())!
+        }
+        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
+        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
+        XCTAssertEqual(TodayView.dayDoneDetail(now: at(14), tomorrowPlanned: false),
+                       "Nothing left to start. Tomorrow's plan opens from 18:00.")
+    }
 }
