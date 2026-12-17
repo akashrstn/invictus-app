@@ -40,9 +40,9 @@ final class SnapshotTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// A store filled from the fixture server (in-process, no network), and a model on it.
-    private func filledModel() async throws -> AppModel {
+    private func filledModel(plannerTasks: Bool = false) async throws -> AppModel {
         let container = try makeContainer(inMemory: true)
-        let server = FixtureServer()
+        let server = FixtureServer(supportsPlannerTasks: plannerTasks)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: container, api: api)
@@ -85,6 +85,17 @@ final class SnapshotTests: XCTestCase {
             .environment(model)
             .modelContainer(model.container)
         assertRendered(Snapshot.write(view, name: "small-tasks"))
+    }
+
+    func testTasks() async throws {
+        let model = try await filledModel(plannerTasks: true)
+        XCTAssertEqual(try SyncState.current(in: model.container.mainContext).plannerTasksEnabled, true)
+        for list in PlannerTaskList.allCases {
+            let view = SmallTasksView(list: list)
+                .environment(model)
+                .modelContainer(model.container)
+            assertRendered(Snapshot.write(view, name: "tasks-\(list.rawValue)"))
+        }
     }
 
     func testGym() async throws {

@@ -55,11 +55,194 @@ private struct Rig {
     func queued() throws -> [QueuedAction] {
         try queue.pending()
     }
+
+    func plannerTask(_ id: String) throws -> PlannerTask? {
+        try context.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
+    }
+
+    func send(_ draft: ActionDraft) async throws {
+        let payload = ActionPayload(id: UUID().uuidString.lowercased(), type: draft.type,
+                                    at: ISOTime.string(from: clock.now),
+                                    dataJSON: try JSONSerialization.data(withJSONObject: draft.data))
+        let results = try await api.send(actions: [payload])
+        XCTAssertEqual(results.first?.result, "applied")
+    }
 }
 
 @MainActor
 final class SyncTests: XCTestCase {
     private let tickTitles = ["Module A: read chapter 2", "Rice and beans", "Gym: upper body"]
+
+    func testPlannerTaskSyncAppliesFieldsAndUpdatesExistingRows() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let book = try XCTUnwrap(try rig.plannerTask("planner-book"))
+        XCTAssertEqual(book.list, "todo")
+        XCTAssertEqual(book.title, "Return the library book")
+        XCTAssertEqual(book.area, "Education")
+        XCTAssertEqual(book.module, "Module A")
+        XCTAssertEqual(book.dueDay, rig.server.todayKey)
+        XCTAssertEqual(book.sortRank, "i")
+        XCTAssertEqual(book.version, 1)
+        XCTAssertNotNil(book.changedAt)
+        XCTAssertNil(book.doneAt)
+        XCTAssertEqual(try rig.plannerTask("planner-job")?.anchor, "18:30")
+        XCTAssertEqual(try SyncState.current(in: rig.context).plannerTasksEnabled, true)
+
+        try await rig.send(.tickTask(book.id))
+        await rig.engine.syncNow()
+        XCTAssertEqual(book.doneAt, ISOTime.string(from: rig.clock.now))
+        XCTAssertEqual(book.version, 2)
+
+        await rig.engine.syncNow()
+        XCTAssertEqual(try SyncState.current(in: rig.context).plannerTasksEnabled, true)
+    }
+
+    func testPlannerTaskFeedBootstrapsWithAnExistingMarkerAndNoDelta() async throws {
+        let rig = try Rig()
+        let state = try SyncState.current(in: rig.context)
+        state.marker = rig.server.marker
+        try rig.context.save()
+
+        await rig.engine.syncNow()
+
+        XCTAssertEqual(state.plannerTasksEnabled, true)
+        XCTAssertNotNil(try rig.plannerTask("planner-book"))
+    }
+
+    func testSyncWithoutPlannerTaskKeyKeepsLegacyMode() async throws {
+        let rig = try Rig(server: FixtureServer(supportsPlannerTasks: false))
+        await rig.engine.syncNow()
+
+        XCTAssertNil(try SyncState.current(in: rig.context).plannerTasksEnabled)
+        XCTAssertNil(try rig.plannerTask("planner-book"))
+        XCTAssertEqual(try rig.context.fetchCount(FetchDescriptor<SmallTask>()), 2)
+    }
+
+    func testEmptyPlannerTasksKeyEnablesPlannerMode() throws {
+        let rig = try Rig()
+        let payload = Data(#"{"marker":1,"full":true,"changed":{"tasks":[]}}"#.utf8)
+        try rig.engine.apply(JSONDecoder().decode(SyncResponse.self, from: payload))
+        XCTAssertEqual(try SyncState.current(in: rig.context).plannerTasksEnabled, true)
+    }
+
+    func testFullSyncDropsStalePlannerTasksAndKeepsQueuedAdds() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        rig.context.insert(PlannerTask(id: "stale-task", list: "todo", title: "Old"))
+        let id = UUID().uuidString.lowercased()
+        try rig.queue.enqueue(.addTask(id: id, list: .shopping, title: "Pears"))
+        rig.server.setFailActions(true)
+
+        await rig.engine.syncNow()
+        XCTAssertNotNil(try rig.plannerTask("stale-task"))
+
+        await rig.engine.syncNow(full: true)
+        XCTAssertNil(try rig.plannerTask("stale-task"))
+        XCTAssertNotNil(try rig.plannerTask("planner-book"))
+        XCTAssertEqual(try rig.plannerTask(id)?.title, "Pears")
+        XCTAssertEqual(try rig.queued().count, 1)
+    }
+
+    func testDeltaRemovesGonePlannerTasks() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        XCTAssertNotNil(try rig.plannerTask("planner-email"))
+        try await rig.send(.deleteTask("planner-email"))
+        await rig.engine.syncNow()
+
+        XCTAssertNil(try rig.plannerTask("planner-email"))
+        XCTAssertNotNil(try rig.plannerTask("planner-milk"))
+    }
+
+    func testPlannerTaskActionsAreOptimisticAndSyncToFixture() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let id = UUID().uuidString.lowercased()
+
+        let add = try rig.queue.enqueue(.addTask(id: id, list: .shopping, title: "Pears",
+                                                area: "Free time", module: "Module A"))
+        let task = try XCTUnwrap(try rig.plannerTask(id))
+        XCTAssertEqual(add.dataObject["list"] as? String, "shopping")
+        XCTAssertEqual(add.dataObject["id"] as? String, id)
+        XCTAssertEqual(task.title, "Pears")
+        XCTAssertEqual(task.list, "shopping")
+        XCTAssertEqual(task.area, "Free time")
+        XCTAssertEqual(task.module, "Module A")
+        XCTAssertNil(task.doneAt)
+        XCTAssertNil(task.version)
+        await rig.engine.syncNow()
+        XCTAssertEqual(task.version, 1)
+
+        let tick = try rig.queue.enqueue(.tickTask(id))
+        XCTAssertEqual(tick.dataObject["id"] as? String, id)
+        XCTAssertEqual(task.doneAt, tick.atISO)
+        await rig.engine.syncNow()
+        XCTAssertEqual(task.doneAt, tick.atISO)
+        XCTAssertEqual(task.version, 2)
+
+        let untick = try rig.queue.enqueue(.untickTask(id))
+        XCTAssertEqual(untick.dataObject["id"] as? String, id)
+        XCTAssertNil(task.doneAt)
+        await rig.engine.syncNow()
+        XCTAssertNil(task.doneAt)
+        XCTAssertEqual(task.version, 3)
+
+        let delete = try rig.queue.enqueue(.deleteTask(id))
+        XCTAssertEqual(delete.dataObject["id"] as? String, id)
+        XCTAssertEqual(task.deletedAt, delete.atISO)
+        XCTAssertFalse(PlannerTaskRules.isListed(task))
+        await rig.engine.syncNow()
+        XCTAssertNil(try rig.plannerTask(id))
+        XCTAssertTrue(try rig.queued().isEmpty)
+    }
+
+    func testDroppedPlannerTaskActionsRestoreOptimisticChanges() async throws {
+        let rig = try Rig(server: FixtureServer(supportsPlannerTasks: false))
+        let id = UUID().uuidString.lowercased()
+        try rig.queue.enqueue(.addTask(id: id, list: .shopping, title: "Pears"))
+        XCTAssertNotNil(try rig.plannerTask(id))
+        try await rig.queue.flush()
+        XCTAssertNil(try rig.plannerTask(id))
+        XCTAssertEqual(rig.queue.notice, "A new task 'Pears' didn't count: unknown action")
+
+        let task = PlannerTask(id: id, list: "shopping", title: "Pears", version: 1)
+        rig.context.insert(task)
+        try rig.queue.enqueue(.tickTask(id))
+        XCTAssertNotNil(task.doneAt)
+        try await rig.queue.flush()
+        XCTAssertNil(task.doneAt)
+        XCTAssertEqual(rig.queue.notice, "A tick on 'Pears' didn't count: unknown action")
+
+        let doneAt = ISOTime.string(from: rig.clock.now.addingTimeInterval(-60))
+        task.doneAt = doneAt
+        try rig.queue.enqueue(.untickTask(id))
+        XCTAssertNil(task.doneAt)
+        try await rig.queue.flush()
+        XCTAssertEqual(task.doneAt, doneAt)
+        XCTAssertEqual(rig.queue.notice, "An untick on 'Pears' didn't count: unknown action")
+
+        try rig.queue.enqueue(.deleteTask(id))
+        XCTAssertNotNil(task.deletedAt)
+        try await rig.queue.flush()
+        XCTAssertNil(task.deletedAt)
+        XCTAssertEqual(task.doneAt, doneAt)
+        XCTAssertEqual(rig.queue.notice, "A deleted task on 'Pears' didn't count: unknown action")
+    }
+
+    func testDroppedPlannerTickRebasesLaterUntick() async throws {
+        let rig = try Rig(server: FixtureServer(supportsPlannerTasks: false))
+        let task = PlannerTask(id: "pear-task", list: "shopping", title: "Pears", version: 1)
+        rig.context.insert(task)
+        try rig.queue.enqueue(.tickTask(task.id))
+        try rig.queue.enqueue(.untickTask(task.id))
+        XCTAssertNil(task.doneAt)
+
+        try await rig.queue.flush()
+
+        XCTAssertTrue(try rig.queued().isEmpty)
+        XCTAssertNil(task.doneAt)
+    }
 
     private func temporaryStoreURL() throws -> URL {
         let folder = FileManager.default.temporaryDirectory

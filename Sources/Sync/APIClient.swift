@@ -40,10 +40,11 @@ final class APIClient {
         _ = try await perform(request)
     }
 
-    /// GET /app/v1/sync?since=<marker>.
+    /// GET /app/v1/sync?since=<marker>&caps=tasks1.
     func sync(since: Int) async throws -> SyncResponse {
         let request = try makeRequest("GET", path: "sync",
-                                      query: [URLQueryItem(name: "since", value: String(since))])
+                                      query: [URLQueryItem(name: "since", value: String(since)),
+                                              URLQueryItem(name: "caps", value: "tasks1")])
         let data = try await perform(request)
         return try decode(SyncResponse.self, from: data)
     }
@@ -248,6 +249,7 @@ struct SyncResponse: Decodable {
 struct SyncTables: Decodable {
     let blocks: [BlockRow]?
     let smallTasks: [SmallTaskRow]?
+    let tasks: [PlannerTaskRow]?
     let inboxPicks: [PickRow]?
     let settings: [SettingRow]?
     let deadlineTicks: [DeadlineTickRow]?
@@ -257,9 +259,25 @@ struct SyncTables: Decodable {
 struct SyncGone: Decodable {
     let blocks: [LooseText]?
     let smallTasks: [LooseText]?
+    let tasks: [LooseText]?
     let inboxPicks: [LooseText]?
     let settings: [LooseText]?
     let deadlineTicks: [LooseText]?
+}
+
+struct PlannerTaskRow: Decodable {
+    let id: String
+    let list: String
+    let title: String
+    let area: String?
+    let module: String?
+    let dueDay: String?
+    let doneAt: String?
+    let anchor: String?
+    let sortRank: String?
+    let version: Int?
+    let changedAt: String?
+    let deletedAt: String?
 }
 
 struct BlockRow: Decodable {

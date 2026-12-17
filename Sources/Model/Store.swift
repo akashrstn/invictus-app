@@ -4,7 +4,7 @@ import SwiftData
 /// Every model in the local cache, and the containers built from them.
 enum AppSchema {
     static let models: [any PersistentModel.Type] = [
-        Block.self, Deadline.self, SmallTask.self, Pick.self, Setting.self,
+        Block.self, Deadline.self, SmallTask.self, PlannerTask.self, Pick.self, Setting.self,
         QueuedAction.self, SyncState.self, LockCache.self,
     ]
 
