@@ -302,7 +302,7 @@ final class SyncEngine {
                     }
                 }
             } else {
-                // No feed (the real server today): ticks still move the deadlines already cached.
+                // No list (an older server): ticks still move the deadlines already cached.
                 for tick in changed?.deadlineTicks ?? [] {
                     cached[tick.deadlineKey]?.ticked = tick.isTicked
                 }

@@ -612,4 +612,43 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(deadline.ticked, "a tick row moves a cached deadline")
         XCTAssertEqual(try SyncState.current(in: context).marker, 12)
     }
+
+    func testPlannerDueListFillsDeadlines() throws {
+        // The planner server (db mode, 17 Dec 2026) sends the Due list as `due`; a key it leaves out is gone.
+        let json = """
+        {"since": 0, "marker": 40, "full": true,
+         "changed": {"deadline_ticks": []}, "gone": {},
+         "due": [{"key": "dl-1", "title": "MECH0020 report", "due": "2027-01-14", "ticked": false},
+                 {"key": "dl-2", "title": "COMP0035 quiz", "due": "2027-01-12", "ticked": true}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(SyncResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.deadlines?.count, 2)
+
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let context = container.mainContext
+        context.insert(Deadline(key: "old-note-key", title: "From the old note", due: "2027-01-10"))
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: container, api: api)
+        try engine.apply(response)
+
+        let cached = try context.fetch(FetchDescriptor<Deadline>())
+        XCTAssertEqual(Set(cached.map(\.key)), ["dl-1", "dl-2"])
+        XCTAssertEqual(cached.first { $0.key == "dl-2" }?.ticked, true)
+        XCTAssertEqual(cached.first { $0.key == "dl-1" }?.due, "2027-01-14")
+    }
+
+    func testABadDueRowKeepsTheSyncWorking() throws {
+        let json = """
+        {"marker": 41, "full": false, "changed": {}, "gone": {},
+         "due": [{"key": "dl-1", "title": "No day", "due": null, "ticked": false}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(SyncResponse.self, from: Data(json.utf8))
+        XCTAssertNil(response.deadlines)
+        XCTAssertEqual(response.marker, 41)
+    }
 }
