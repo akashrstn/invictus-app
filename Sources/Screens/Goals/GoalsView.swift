@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The Goals tab (6 Dec 2026, from his screenshot): Today and Week, one row per goal with its
 /// colour dot, a progress bar, the time done and "% of target", and a tick once the target is hit.
-/// Targets live in his Goals note (AI OS/6 Data/Goals.md); time comes from the server, which counts
+/// Targets live in the planner (set on the laptop's Goals screen since the 17 Dec cut-over; the
+/// Goals note before it); time comes from the server, which counts
 /// only timers, done blocks and gym sessions. Cached, so it shows with no signal.
 struct GoalsView: View {
     @Environment(AppModel.self) private var model
@@ -51,19 +52,19 @@ struct GoalsPage: View {
     @ViewBuilder
     private func content(_ payload: GoalsPayload, palette: Tokens.Palette) -> some View {
         if !payload.noteFound {
-            Text("No Goals note yet. Add your targets to \(payload.note ?? "AI OS/6 Data/Goals.md") and they show here.")
+            Text("No goals yet. Add your targets on the laptop planner's Goals screen and they show here.")
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("goals.noNote")
         }
         GoalsSection(id: "today", title: "Today", trailing: GoalsFormat.day(payload.today.day),
-                     goals: payload.today.goals, empty: "No daily goals in your Goals note.")
+                     goals: payload.today.goals, empty: "No daily goals yet. Add them on the laptop planner.")
         GoalsSection(id: "week", title: "Week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
-                     goals: payload.week.goals, empty: "No weekly goals in your Goals note.")
+                     goals: payload.week.goals, empty: "No weekly goals yet. Add them on the laptop planner.")
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if !payload.unread.isEmpty {
                 Label {
-                    Text("Not read from your Goals note: \(payload.unread.joined(separator: "; ")). Write each goal as \"- Study · 4 h\".")
+                    Text("Not read: \(payload.unread.joined(separator: "; ")).")
                 } icon: {
                     Image(systemName: "exclamationmark.circle")
                 }
@@ -71,7 +72,7 @@ struct GoalsPage: View {
                 .foregroundStyle(Tokens.warningText(scheme))
                 .accessibilityIdentifier("goals.unread")
             }
-            Text("Time comes from your timers and gym sessions. A block you mark done without a timer counts its planned length. Targets are in \(payload.note ?? "AI OS/6 Data/Goals.md").")
+            Text("Time comes from your timers and gym sessions. A block you mark done without a timer counts its planned length. Targets are set on the laptop planner's Goals screen.")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
