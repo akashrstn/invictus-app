@@ -11,6 +11,8 @@ final class SyncState {
     var lastSyncedAt: Date?
     var serverURL: String?
     var deviceId: String?
+    /// True once a sync has advertised the planner task feed. Optional for older stores.
+    var plannerTasksEnabled: Bool?
     /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
     /// so an older store migrates by itself.
     var nightJSON: Data?

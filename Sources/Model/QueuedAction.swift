@@ -21,7 +21,7 @@ final class QueuedAction {
     var nextTryAt: Date?
 
     // Undo info for the optimistic change.
-    /// block | small_task | deadline | setting | pick | none
+    /// The kind of cached row this action changes.
     var targetKind: String
     var targetId: String?
     /// The title shown in the notice when the action is dropped.
@@ -30,7 +30,7 @@ final class QueuedAction {
     var previousValue: String?
     /// What the optimistic change set the field to.
     var optimisticValue: String?
-    /// True when the optimistic change made the row (add_small_task): undoing deletes it.
+    /// True when the optimistic change made the row: undoing deletes it.
     var createdTarget: Bool
 
     init(id: String, type: String, atISO: String, dataJSON: Data, createdAt: Date, order: Int,
@@ -57,6 +57,7 @@ final class QueuedAction {
 extension QueuedAction {
     static let targetBlock = "block"
     static let targetSmallTask = "small_task"
+    static let targetPlannerTask = "planner_task"
     static let targetDeadline = "deadline"
     static let targetSetting = "setting"
     static let targetPick = "pick"

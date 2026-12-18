@@ -12,6 +12,8 @@ struct TodayView: View {
     @Query private var blocks: [Block]
     @Query private var deadlines: [Deadline]
     @Query private var smallTasks: [SmallTask]
+    @Query private var plannerTasks: [PlannerTask]
+    @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
 
     @State private var showingSettings = false
@@ -102,7 +104,7 @@ struct TodayView: View {
         let today = todayBlocks(dayKey: dayKey)
         let summary = NowSummary.make(today, now: now)
         let due = TimelineLayout.dueSoon(deadlines, today: dayKey)
-        let footer = TimelineLayout.footerLine(smallTasks: openSmallTasks.count, stuck: 0)
+        let footer = taskFooter
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
@@ -422,6 +424,19 @@ struct TodayView: View {
             let right = rhs.start ?? Date.distantFuture
             return left == right ? lhs.id < rhs.id : left < right
         }
+    }
+
+    private var taskFooter: String? {
+        if syncStates.first?.plannerTasksEnabled == true {
+            // Keep the sheet reachable when only Shopping or Calls & emails has items.
+            let count = PlannerTaskRules.openTodoCount(plannerTasks)
+            switch count {
+            case 0: return "Tasks"
+            case 1: return "1 to-do"
+            default: return "\(count) to-dos"
+            }
+        }
+        return TimelineLayout.footerLine(smallTasks: openSmallTasks.count, stuck: 0)
     }
 
     private var openSmallTasks: [SmallTask] {

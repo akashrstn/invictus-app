@@ -25,6 +25,17 @@ struct ActionDraft {
     static func tickSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_small_task", data: ["task_id": id]) }
     static func dropSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "drop_small_task", data: ["task_id": id]) }
 
+    static func addTask(id: String, list: PlannerTaskList, title: String,
+                        area: String? = nil, module: String? = nil) -> ActionDraft {
+        var data: [String: Any] = ["id": id, "list": list.rawValue, "title": title]
+        if let area { data["area"] = area }
+        if let module { data["module"] = module }
+        return ActionDraft(type: "add_task", data: data)
+    }
+    static func tickTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_task", data: ["id": id]) }
+    static func untickTask(_ id: String) -> ActionDraft { ActionDraft(type: "untick_task", data: ["id": id]) }
+    static func deleteTask(_ id: String) -> ActionDraft { ActionDraft(type: "delete_task", data: ["id": id]) }
+
     static func tickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "tick_deadline", data: ["deadline_key": key]) }
     static func untickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "untick_deadline", data: ["deadline_key": key]) }
     /// How far he scrolled through a book chapter in the reader (0...1); the server keeps the furthest.
@@ -215,6 +226,12 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetSmallTask
             action.targetId = data["task_id"] as? String
             action.optimisticValue = action.type == "tick_small_task" ? SmallTask.stateDone : SmallTask.stateDropped
+        case "add_task", "tick_task", "untick_task", "delete_task":
+            action.targetKind = QueuedAction.targetPlannerTask
+            action.targetId = data["id"] as? String
+            action.targetTitle = data["title"] as? String
+            action.createdTarget = action.type == "add_task"
+            action.optimisticValue = action.type == "untick_task" ? "" : action.atISO
         case "tick_deadline", "untick_deadline":
             action.targetKind = QueuedAction.targetDeadline
             action.targetId = data["deadline_key"] as? String
@@ -252,6 +269,9 @@ final class ActionQueue {
     private func smallTask(_ id: String) throws -> SmallTask? {
         try context.fetch(FetchDescriptor<SmallTask>()).first { $0.id == id }
     }
+    private func plannerTask(_ id: String) throws -> PlannerTask? {
+        try context.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
+    }
     private func deadline(_ key: String) throws -> Deadline? {
         try context.fetch(FetchDescriptor<Deadline>()).first { $0.key == key }
     }
@@ -285,6 +305,23 @@ final class ActionQueue {
                                          module: data["module"] as? String,
                                          createdDay: DayKey.key(for: action.createdAt),
                                          state: value, source: "app"))
+            }
+        case QueuedAction.targetPlannerTask:
+            if action.createdTarget {
+                guard try plannerTask(id) == nil else { return }
+                let data = action.dataObject
+                guard let list = data["list"] as? String, let title = data["title"] as? String else { return }
+                context.insert(PlannerTask(id: id, list: list, title: title, area: data["area"] as? String,
+                                           module: data["module"] as? String, changedAt: action.atISO))
+            } else if let row = try plannerTask(id) {
+                action.targetTitle = row.title
+                if action.type == "delete_task" {
+                    action.previousValue = row.deletedAt
+                    row.deletedAt = value
+                } else {
+                    action.previousValue = row.doneAt
+                    row.doneAt = value.isEmpty ? nil : value
+                }
             }
         case QueuedAction.targetDeadline:
             guard let row = try deadline(id) else { return }
@@ -333,6 +370,15 @@ final class ActionQueue {
                 context.delete(row)
             } else if row.state == value, let before = action.previousValue {
                 row.state = before
+            }
+        case QueuedAction.targetPlannerTask:
+            guard let row = try plannerTask(id) else { return }
+            if action.createdTarget {
+                if row.version == nil { context.delete(row) }
+            } else if action.type == "delete_task" {
+                if row.deletedAt == value { row.deletedAt = action.previousValue }
+            } else if (row.doneAt ?? "") == value {
+                row.doneAt = action.previousValue
             }
         case QueuedAction.targetDeadline:
             guard let row = try deadline(id), let before = action.previousValue else { return }
@@ -402,6 +448,15 @@ final class ActionQueue {
         }
     }
 
+    /// Exposes the base values before sync so replay can record the right undo values even
+    /// when the server omits an unchanged task.
+    func rewindPlannerTaskEdits() throws {
+        for action in try pending().reversed()
+            where action.targetKind == QueuedAction.targetPlannerTask && !action.createdTarget {
+            try revertOptimistic(action)
+        }
+    }
+
     /// After fresh rows arrived from the server: puts the optimistic changes of everything still
     /// queued back on top, oldest first, so a queued tick does not flicker back to unticked.
     /// The caller saves.
@@ -427,7 +482,11 @@ final class ActionQueue {
         var tried = Set<String>()
         while true {
             let moment = now()
+            var plannerIds = Set<String>()
             let due = try pending().filter { action in
+                // A later untick must wait for a tick on the same task, including during backoff.
+                if action.targetKind == QueuedAction.targetPlannerTask, let id = action.targetId,
+                   !plannerIds.insert(id).inserted { return false }
                 if tried.contains(action.id) { return false }
                 if force { return true }
                 guard let wait = action.nextTryAt else { return true }
@@ -460,7 +519,11 @@ final class ActionQueue {
                     if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
                     context.delete(action)
                 case "dropped":
-                    try revertOptimistic(action)
+                    if action.targetKind == QueuedAction.targetPlannerTask {
+                        try revertDroppedPlannerAction(action)
+                    } else {
+                        try revertOptimistic(action)
+                    }
                     droppedLines.append(ActionQueue.noticeLine(for: action, reason: resultById[action.id]?.reason))
                     context.delete(action)
                 default:
@@ -472,6 +535,15 @@ final class ActionQueue {
             pendingCount = try pending().count
         }
         publish(droppedLines)
+    }
+
+    private func revertDroppedPlannerAction(_ action: QueuedAction) throws {
+        let later = try pending().filter {
+            $0.targetKind == QueuedAction.targetPlannerTask && $0.targetId == action.targetId && $0.order > action.order
+        }
+        for edit in later.reversed() { try revertOptimistic(edit) }
+        try revertOptimistic(action)
+        for edit in later { try applyOptimistic(edit) }
     }
 
     private func postpone(_ action: QueuedAction) {
@@ -499,15 +571,17 @@ final class ActionQueue {
         }
         let what: String
         switch type {
-        case "tick_block", "tick_small_task", "tick_deadline": what = "A tick"
+        case "tick_block", "tick_small_task", "tick_task", "tick_deadline": what = "A tick"
         case "tick_note_task": what = "A tick in a note"
         case "read_progress", "set_book_pct": what = "Book progress"
-        case "untick_block", "untick_deadline": what = "An untick"
+        case "untick_block", "untick_task", "untick_deadline": what = "An untick"
         case "not_needed_block": what = "A not needed mark"
         case "start_block": what = "A start"
         case "replan_from_now", "replan_blocks": what = "A replan"
         case "add_small_task": what = "A new small task"
         case "drop_small_task": what = "A dropped small task"
+        case "add_task": what = "A new task"
+        case "delete_task": what = "A deleted task"
         case "set_setting": what = "A setting change"
         case "start_timer", "extend_timer", "stop_timer": what = "A timer change"
         case "add_pick": what = "A pick"
@@ -521,7 +595,7 @@ final class ActionQueue {
         }
         var line = what
         if let title, !title.isEmpty {
-            line += (type == "add_small_task" || type == "add_pick") ? " '\(title)'" : " on '\(title)'"
+            line += ["add_small_task", "add_task", "add_pick"].contains(type) ? " '\(title)'" : " on '\(title)'"
         }
         line += " didn't count"
         if let reason, !reason.isEmpty { line += ": " + reason }
