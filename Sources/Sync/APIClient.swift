@@ -40,10 +40,11 @@ final class APIClient {
         _ = try await perform(request)
     }
 
-    /// GET /app/v1/sync?since=<marker>.
+    /// GET /app/v1/sync?since=<marker>&caps=tasks1.
     func sync(since: Int) async throws -> SyncResponse {
         let request = try makeRequest("GET", path: "sync",
-                                      query: [URLQueryItem(name: "since", value: String(since))])
+                                      query: [URLQueryItem(name: "since", value: String(since)),
+                                              URLQueryItem(name: "caps", value: "tasks1")])
         let data = try await perform(request)
         return try decode(SyncResponse.self, from: data)
     }
@@ -62,6 +63,17 @@ final class APIClient {
         let data = try await perform(request)
         do {
             return try MoneyPayload.decode(data)
+        } catch {
+            throw APIError.unreadable
+        }
+    }
+
+    /// GET /app/v1/goals: minutes per goal today and this week against his Goals note.
+    func goals() async throws -> GoalsPayload {
+        let request = try makeRequest("GET", path: "goals")
+        let data = try await perform(request)
+        do {
+            return try GoalsPayload.decode(data)
         } catch {
             throw APIError.unreadable
         }
@@ -203,7 +215,8 @@ struct SyncResponse: Decodable {
     let full: Bool?
     let changed: SyncTables?
     let gone: SyncGone?
-    /// Fixture-only feed for now: the whole list of deadlines. The real server does not send it yet.
+    /// The whole list of deadlines for "Due". The planner server (db mode, since 17 Dec 2026) sends it
+    /// as `due`; the fixture server as `deadlines`. Missing: nil, and ticks still move the cached ones.
     let deadlines: [DeadlineRow]?
     let serverTime: String?
     /// The night screen's data (Night 4). Missing or unreadable: nil, which the engine reads as empty.
@@ -223,7 +236,7 @@ struct SyncResponse: Decodable {
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, serverTime, night, settings, lock, gym, routines, meals, week
+        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week
     }
 
     init(from decoder: Decoder) throws {
@@ -232,7 +245,9 @@ struct SyncResponse: Decodable {
         full = try c.decodeIfPresent(Bool.self, forKey: .full)
         changed = try c.decodeIfPresent(SyncTables.self, forKey: .changed)
         gone = try c.decodeIfPresent(SyncGone.self, forKey: .gone)
+        // `due` is read softly: one bad row keeps the cached list instead of failing the whole sync.
         deadlines = try c.decodeIfPresent([DeadlineRow].self, forKey: .deadlines)
+            ?? (try? c.decodeIfPresent([DeadlineRow].self, forKey: .due))
         serverTime = try c.decodeIfPresent(String.self, forKey: .serverTime)
         night = try? c.decodeIfPresent(NightPayload.self, forKey: .night)
         settings = try? c.decodeIfPresent([String: LooseText].self, forKey: .settings)
@@ -248,6 +263,7 @@ struct SyncResponse: Decodable {
 struct SyncTables: Decodable {
     let blocks: [BlockRow]?
     let smallTasks: [SmallTaskRow]?
+    let tasks: [PlannerTaskRow]?
     let inboxPicks: [PickRow]?
     let settings: [SettingRow]?
     let deadlineTicks: [DeadlineTickRow]?
@@ -257,9 +273,25 @@ struct SyncTables: Decodable {
 struct SyncGone: Decodable {
     let blocks: [LooseText]?
     let smallTasks: [LooseText]?
+    let tasks: [LooseText]?
     let inboxPicks: [LooseText]?
     let settings: [LooseText]?
     let deadlineTicks: [LooseText]?
+}
+
+struct PlannerTaskRow: Decodable {
+    let id: String
+    let list: String
+    let title: String
+    let area: String?
+    let module: String?
+    let dueDay: String?
+    let doneAt: String?
+    let anchor: String?
+    let sortRank: String?
+    let version: Int?
+    let changedAt: String?
+    let deletedAt: String?
 }
 
 struct BlockRow: Decodable {

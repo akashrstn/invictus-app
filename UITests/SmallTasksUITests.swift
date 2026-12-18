@@ -12,6 +12,42 @@ final class SmallTasksUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testAddToShoppingAndTick() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-resetState"]
+        app.launch()
+
+        let footer = app.buttons["today.footer"]
+        XCTAssertTrue(footer.waitForExistence(timeout: 20))
+        XCTAssertEqual(footer.label, "1 to-do")
+        TodayUITests.scrollTo(footer, in: app)
+        footer.tap()
+        XCTAssertTrue(app.staticTexts["screen.tasks"].waitForExistence(timeout: 5))
+        // The job (it has an anchor) is a block on Today, never a row here. Its title is still on the
+        // Today screen under the sheet, so look for the row, not the text.
+        XCTAssertFalse(app.descendants(matching: .any)["task.planner-job.tick"].exists)
+        app.buttons["tasks.list.shopping"].tap()
+        XCTAssertTrue(app.staticTexts["Oat milk"].exists)
+        XCTAssertFalse(app.buttons["smalltasks.area.education"].exists)
+
+        let add = app.buttons["smalltasks.add"]
+        XCTAssertFalse(add.isEnabled)
+        let field = app.textFields["smalltasks.title"]
+        field.tap()
+        field.typeText("Pears")
+        XCTAssertTrue(add.isEnabled)
+        add.tap()
+
+        let tick = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'task.' AND identifier ENDSWITH '.tick' AND label == 'Pears'"
+        )).firstMatch
+        XCTAssertTrue(tick.waitForExistence(timeout: 5))
+        XCTAssertEqual(tick.value as? String, "open")
+        tick.tap()
+        expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: tick)
+        waitForExpectations(timeout: 10)
+    }
+
     func testAddTickAndDrop() {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState"]

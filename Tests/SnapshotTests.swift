@@ -40,9 +40,9 @@ final class SnapshotTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// A store filled from the fixture server (in-process, no network), and a model on it.
-    private func filledModel() async throws -> AppModel {
+    private func filledModel(plannerTasks: Bool = false) async throws -> AppModel {
         let container = try makeContainer(inMemory: true)
-        let server = FixtureServer()
+        let server = FixtureServer(supportsPlannerTasks: plannerTasks)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: container, api: api)
@@ -87,6 +87,17 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "small-tasks"))
     }
 
+    func testTasks() async throws {
+        let model = try await filledModel(plannerTasks: true)
+        XCTAssertEqual(try SyncState.current(in: model.container.mainContext).plannerTasksEnabled, true)
+        for list in PlannerTaskList.allCases {
+            let view = SmallTasksView(list: list)
+                .environment(model)
+                .modelContainer(model.container)
+            assertRendered(Snapshot.write(view, name: "tasks-\(list.rawValue)"))
+        }
+    }
+
     func testGym() async throws {
         let model = try await filledModel()
         let view = TabShell(selection: .gym).environment(model).modelContainer(model.container)
@@ -105,6 +116,18 @@ final class SnapshotTests: XCTestCase {
     func testMoneyAccounts() throws {
         let view = MoneyAccountsPage(payload: try moneyPayload(), back: {})
         assertRendered(Snapshot.write(view, name: "money-accounts"))
+    }
+
+    /// The Goals tab on the fixture's invented minutes: a hit target with its tick, a running timer,
+    /// a goal partly from a block marked done without a timer, and one not started.
+    func testGoals() async throws {
+        let model = try await filledModel()
+        let json = FixtureGoals.payload(today: MoneyFormat.today(Date()))
+        let payload = try GoalsPayload.decode(JSONSerialization.data(withJSONObject: json))
+        model.goals.set(.init(payload: payload, fetchedAt: Date()))
+        let view = TabShell(selection: .goals).environment(model).modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "goals"))
+        model.goals.set(nil)
     }
 
     private func moneyPayload() throws -> MoneyPayload {

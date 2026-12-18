@@ -40,8 +40,13 @@ final class SmallTaskActions {
     /// Queues the intent's action. False if it could not be saved.
     @discardableResult
     func perform(_ intent: SmallTaskIntent) -> Bool {
+        perform(intent.draft)
+    }
+
+    @discardableResult
+    func perform(_ draft: ActionDraft) -> Bool {
         do {
-            try queue.enqueue(intent.draft)
+            try queue.enqueue(draft)
         } catch {
             return false
         }

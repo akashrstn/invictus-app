@@ -9,7 +9,8 @@ import Foundation
 /// `makeSession()` returns, so nothing touches the network. All state sits behind one lock.
 final class FixtureServer: @unchecked Sendable {
     /// The one the app uses with `-fixtureServer`.
-    static let shared = FixtureServer()
+    static let shared = FixtureServer(supportsPlannerTasks:
+        ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -22,6 +23,7 @@ final class FixtureServer: @unchecked Sendable {
 
     private let lock = NSLock()
     private let clock: () -> Date
+    private let supportsPlannerTasks: Bool
 
     // State, all guarded by `lock`.
     private var tables: [String: [[String: Any]]] = [:]
@@ -78,8 +80,9 @@ final class FixtureServer: @unchecked Sendable {
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
-    init(now: @escaping () -> Date = { AppClock.now() }) {
+    init(supportsPlannerTasks: Bool = true, now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
+        self.supportsPlannerTasks = supportsPlannerTasks
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
@@ -266,7 +269,9 @@ final class FixtureServer: @unchecked Sendable {
             syncRequests += 1
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let since = Int(query.first { $0.name == "since" }?.value ?? "") ?? 0
-            let reply = answer(200, syncLocked(since: since))
+            let caps = query.first { $0.name == "caps" }?.value ?? ""
+            let includeTasks = supportsPlannerTasks && caps.split(separator: ",").contains("tasks1")
+            let reply = answer(200, syncLocked(since: since, includeTasks: includeTasks))
             if offlineAfterSync {
                 offlineAfterSync = false
                 offline = true
@@ -276,6 +281,9 @@ final class FixtureServer: @unchecked Sendable {
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             moneyRequests += 1
             return answer(200, FixtureMoney.payload(today: FixtureMoney.londonToday(Date())))
+        case ("GET", "/app/v1/goals"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            return answer(200, FixtureGoals.payload(today: FixtureMoney.londonToday(Date())))
         case ("POST", "/app/v1/uploads"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             guard !body.isEmpty else { return answer(400, ["error": "empty upload"]) }
@@ -341,16 +349,17 @@ final class FixtureServer: @unchecked Sendable {
 
     // MARK: - Sync
 
-    private func syncLocked(since: Int) -> [String: Any] {
+    private func syncLocked(since: Int, includeTasks: Bool) -> [String: Any] {
         let full = since <= 0 || since > seq
+        let names = FixtureServer.tableNames + (includeTasks ? ["tasks"] : [])
         var changed: [String: Any] = [:]
         var gone: [String: Any] = [:]
         if full {
-            for name in FixtureServer.tableNames {
+            for name in names {
                 changed[name] = tables[name] ?? []
             }
         } else {
-            for name in FixtureServer.tableNames {
+            for name in names {
                 var ids: [String] = []
                 for entry in log where entry.seq > since && entry.table == name {
                     if !ids.contains(entry.id) { ids.append(entry.id) }
@@ -536,6 +545,8 @@ final class FixtureServer: @unchecked Sendable {
             }
         case "tick_small_task": dropped = setSmallTaskState(data, to: "done")
         case "drop_small_task": dropped = setSmallTaskState(data, to: "dropped")
+        case "add_task", "tick_task", "untick_task", "delete_task":
+            dropped = plannerTaskAction(type, data: data, at: action["at"] as? String ?? stamp())
         case "tick_deadline": dropped = setDeadline(data, ticked: true)
         case "untick_deadline": dropped = setDeadline(data, ticked: false)
         case "tick_note_task": dropped = searchFixture.tickNoteTask(data)
@@ -657,6 +668,35 @@ final class FixtureServer: @unchecked Sendable {
         }
         applied += 1
         return ["id": id, "result": "applied"]
+    }
+
+    private func plannerTaskAction(_ type: String, data: [String: Any], at: String) -> String? {
+        guard supportsPlannerTasks else { return "unknown action" }
+        guard let id = data["id"] as? String, !id.isEmpty else { return "missing id" }
+        if type == "add_task" {
+            guard let list = data["list"] as? String, PlannerTaskList(rawValue: list) != nil else { return "bad list" }
+            guard let text = data["title"] as? String else { return "bad title" }
+            let title = SmallTaskRules.cleanTitle(text)
+            guard !title.isEmpty else { return "bad title" }
+            if row(in: "tasks", id: id) != nil { return nil }
+            let lastRank = tables["tasks"]?.filter { $0["list"] as? String == list }
+                .compactMap { $0["sort_rank"] as? String }.max() ?? ""
+            var task: [String: Any] = ["id": id, "list": list, "title": title, "sort_rank": lastRank + "i",
+                                        "version": 1, "created_at": at]
+            task["area"] = data["area"]
+            task["module"] = data["module"]
+            put(task, in: "tasks")
+        } else {
+            guard var task = row(in: "tasks", id: id) else { return "no such task" }
+            if type == "delete_task" {
+                remove(id: id, from: "tasks")
+            } else {
+                task["done_at"] = type == "tick_task" ? (task["done_at"] as? String ?? at) : nil
+                task["version"] = (task["version"] as? Int ?? 1) + 1
+                put(task, in: "tasks")
+            }
+        }
+        return nil
     }
 
     private func addPickLocked(_ data: [String: Any]) -> String? {
@@ -1088,6 +1128,17 @@ final class FixtureServer: @unchecked Sendable {
         put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000102", "title": "Restring the old guitar",
              "area": "Interests", "created_day": today, "state": "open",
              "carried_days": 0, "source": "app"], in: "small_tasks")
+
+        if supportsPlannerTasks {
+            put(["id": "planner-book", "list": "todo", "title": "Return the library book", "area": "Education",
+                 "module": "Module A", "due_day": today, "sort_rank": "i", "version": 1], in: "tasks")
+            put(["id": "planner-job", "list": "todo", "title": "Laundry and tidy up", "area": "Free time",
+                 "due_day": today, "anchor": "18:30", "sort_rank": "j", "version": 1], in: "tasks")
+            put(["id": "planner-milk", "list": "shopping", "title": "Oat milk", "sort_rank": "i",
+                 "version": 1], in: "tasks")
+            put(["id": "planner-email", "list": "contact", "title": "Email the module lead", "sort_rank": "i",
+                 "version": 1], in: "tasks")
+        }
 
         // One chunk already placed for tomorrow, so the night screen shows a picked chunk and
         // the place-a-chunk sheet shows a block between gaps.

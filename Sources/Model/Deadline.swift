@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// A deadline shown under "Due". The real server does not send these yet; the fixture server does.
+/// A deadline shown under "Due", from the planner's deadlines table (the sync's `due` list).
 @Model
 final class Deadline {
     @Attribute(.unique) var key: String

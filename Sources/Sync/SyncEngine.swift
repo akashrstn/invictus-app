@@ -93,13 +93,25 @@ final class SyncEngine {
     @ObservationIgnored private var rerun = false
     @ObservationIgnored private var pendingForce = false
     @ObservationIgnored private var pendingFull = false
+    @ObservationIgnored private var checkedPlannerTasks = false
 
     private func syncOnce(force: Bool, full: Bool) async {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)
-            let response = try await api.sync(since: full ? 0 : state.marker)
+            var response = try await api.sync(since: full ? 0 : state.marker)
+            if state.plannerTasksEnabled != true, response.full != true {
+                if response.changed?.tasks != nil || response.gone?.tasks != nil {
+                    // A delta can advertise tasks, but the phone still needs the complete list.
+                    response = try await api.sync(since: 0)
+                } else if !checkedPlannerTasks, let probe = try? await api.sync(since: 0),
+                          probe.changed?.tasks != nil {
+                    // An upgraded phone can have a current marker before it has ever fetched tasks.
+                    response = probe
+                }
+            }
             try apply(response)
+            checkedPlannerTasks = true
             isOffline = false
             needsPairing = false
             onSynced?()
@@ -144,6 +156,7 @@ final class SyncEngine {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
+        try queue.rewindPlannerTaskEdits()
 
         // Blocks
         do {
@@ -200,6 +213,10 @@ final class SyncEngine {
             for id in remove.subtracting(mine) {
                 if let item = cached[id] { context.delete(item) }
             }
+        }
+
+        if changed?.tasks != nil || gone?.tasks != nil {
+            try applyPlannerTasks(changed?.tasks, gone: gone?.tasks ?? [], full: full)
         }
 
         // Inbox picks
@@ -302,7 +319,7 @@ final class SyncEngine {
                     }
                 }
             } else {
-                // No feed (the real server today): ticks still move the deadlines already cached.
+                // No list (an older server): ticks still move the deadlines already cached.
                 for tick in changed?.deadlineTicks ?? [] {
                     cached[tick.deadlineKey]?.ticked = tick.isTicked
                 }
@@ -317,6 +334,7 @@ final class SyncEngine {
             try LockCache.store(lock, in: context, at: moment)
         }
         let state = try SyncState.current(in: context)
+        if changed?.tasks != nil || gone?.tasks != nil { state.plannerTasksEnabled = true }
         state.marker = response.marker
         state.lastSyncedAt = moment
         state.serverURL = api.baseURL.absoluteString
@@ -347,6 +365,40 @@ final class SyncEngine {
         try queue.reapplyOptimistic()
         try context.save()
         lastSyncedAt = moment
+    }
+
+    private func applyPlannerTasks(_ rows: [PlannerTaskRow]?, gone: [LooseText], full: Bool) throws {
+        var cached: [String: PlannerTask] = [:]
+        for task in try context.fetch(FetchDescriptor<PlannerTask>()) { cached[task.id] = task }
+        for row in rows ?? [] {
+            let task: PlannerTask
+            if let found = cached[row.id] {
+                task = found
+            } else {
+                task = PlannerTask(id: row.id, list: row.list, title: row.title)
+                context.insert(task)
+                cached[row.id] = task
+            }
+            task.list = row.list
+            task.title = row.title
+            task.area = row.area
+            task.module = row.module
+            task.dueDay = row.dueDay
+            task.doneAt = row.doneAt
+            task.anchor = row.anchor
+            task.sortRank = row.sortRank
+            task.version = row.version
+            task.changedAt = row.changedAt
+            task.deletedAt = row.deletedAt
+        }
+        var remove = Set(gone.map(\.text))
+        if full, let rows {
+            remove.formUnion(Set(cached.keys).subtracting(rows.map(\.id)))
+        }
+        let queuedAdds = try queue.queuedTargetIds(kind: QueuedAction.targetPlannerTask, createdOnly: true)
+        for id in remove.subtracting(queuedAdds) {
+            if let task = cached[id] { context.delete(task) }
+        }
     }
 
     private static func fill(_ item: Block, from row: BlockRow) {
