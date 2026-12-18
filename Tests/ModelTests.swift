@@ -18,7 +18,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testSchemaListsEveryModel() {
-        XCTAssertEqual(AppSchema.models.count, 8)
+        XCTAssertEqual(AppSchema.models.count, 9)
     }
 
     func testSchemaLoadsFromAnEmptyStoreInMemory() throws {
