@@ -23,7 +23,9 @@ final class SmallTasksUITests: XCTestCase {
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
         XCTAssertTrue(app.staticTexts["screen.tasks"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Laundry and tidy up"].exists)
+        // The job (it has an anchor) is a block on Today, never a row here. Its title is still on the
+        // Today screen under the sheet, so look for the row, not the text.
+        XCTAssertFalse(app.descendants(matching: .any)["task.planner-job.tick"].exists)
         app.buttons["tasks.list.shopping"].tap()
         XCTAssertTrue(app.staticTexts["Oat milk"].exists)
         XCTAssertFalse(app.buttons["smalltasks.area.education"].exists)
