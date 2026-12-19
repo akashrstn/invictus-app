@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AppTab: String, CaseIterable, Identifiable {
     // Today sits second; Goals (6 Dec) sits between Today and Money.
@@ -90,11 +91,7 @@ struct TabShell: View {
                     .opacity(hideTabs ? 0 : 1)
                     .allowsHitTesting(!hideTabs)
                     .accessibilityHidden(hideTabs)
-                PlusButton { showingCapture = true }
-                    // Away while the screen scrolls down; with Reduce Motion it only fades.
-                    .opacity(tabBar.plusHidden ? 0 : 1)
-                    .offset(y: tabBar.plusHidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
-                    .allowsHitTesting(!tabBar.plusHidden)
+                PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture) { showingCapture = true }
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)
@@ -102,7 +99,6 @@ struct TabShell: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .zIndex(2)
         }
-        .animation(Motion.state(reduceMotion), value: tabBar.plusHidden)
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
@@ -212,22 +208,61 @@ struct FloatingTabBar: View {
 
 /// The floating +: opens capture. Stays when the tab bar hides.
 struct PlusButton: View {
+    let hidden: Bool
+    let captureRequested: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        Button(action: action) {
-            Image(systemName: "plus")
-                .scaledFont(22, weight: .bold)
-                .foregroundStyle(palette.buttonInk)
-                .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-                .background(Circle().fill(palette.button))
-                .contentShape(Circle())
+        PlusControl(hidden: hidden, captureRequested: captureRequested, action: action)
+            .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+            .allowsHitTesting(!hidden)
+            .overlay {
+                Image(systemName: "plus")
+                    .scaledFont(22, weight: .bold)
+                    .foregroundStyle(palette.buttonInk)
+                    .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+                    .background(Circle().fill(palette.button))
+                    .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                    .opacity(hidden ? 0 : 1)
+                    .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
+                    .animation(Motion.state(reduceMotion), value: hidden)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+/// A sibling of the native scroll views. A touch in the visible circle belongs to this
+/// control from touch-down, including while the content underneath is decelerating.
+private struct PlusControl: UIViewRepresentable {
+    let hidden: Bool
+    let captureRequested: Bool
+    let action: () -> Void
+
+    final class Control: UIButton {
+        var onActivate: (() -> Void)?
+
+        @objc func activate() { onActivate?() }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            UIBezierPath(ovalIn: bounds).contains(point)
         }
-        .buttonStyle(.plain)
-        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("plus")
+    }
+
+    func makeUIView(context: Context) -> Control {
+        let control = Control(type: .custom)
+        control.accessibilityLabel = "Add"
+        control.accessibilityIdentifier = "plus"
+        control.addTarget(control, action: #selector(Control.activate), for: .primaryActionTriggered)
+        return control
+    }
+
+    func updateUIView(_ control: Control, context: Context) {
+        control.onActivate = action
+        control.isHidden = hidden
+        control.accessibilityValue = captureRequested ? "capture requested" : (hidden ? "hidden" : "shown")
     }
 }

@@ -15,7 +15,8 @@ final class TabShellUITests: XCTestCase {
         app.swipeUp()
         let plus = app.buttons["plus"]
         XCTAssertTrue(plus.waitForExistence(timeout: 5))
-        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
+        let back = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == 'shown' AND isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
         plus.tap()
         let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
@@ -24,7 +25,8 @@ final class TabShellUITests: XCTestCase {
             // summary greps for).
             // The tail of the tree first: sheets and overlays sit last, and the CI log keeps 100 lines.
             let tree = app.debugDescription.split(separator: "\n").filter { !$0.contains("StaticText") }
-            print("screen missing: capture after a scroll; plus frame \(plus.frame), hittable \(plus.isHittable), windows \(app.windows.count)\n\(tree.suffix(90).joined(separator: "\n"))")
+            let plusState = plus.exists ? (plus.value as? String ?? "unknown") : "absent"
+            print("screen missing: capture after a scroll; plus \(plusState), frame \(plus.frame), hittable \(plus.isHittable), windows \(app.windows.count)\n\(tree.suffix(90).joined(separator: "\n"))")
         }
         XCTAssertTrue(opened)
     }
