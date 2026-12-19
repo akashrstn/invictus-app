@@ -15,7 +15,8 @@ final class TabShellUITests: XCTestCase {
         app.swipeUp()
         let plus = app.buttons["plus"]
         XCTAssertTrue(plus.waitForExistence(timeout: 5))
-        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: plus)
+        let back = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == 'shown' AND isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
         plus.tap()
         let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
