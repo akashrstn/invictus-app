@@ -167,7 +167,12 @@ enum DayKey {
             moment = calendar.date(byAdding: .day, value: -1, to: date) ?? date
         }
         let parts = calendar.dateComponents([.year, .month, .day], from: moment)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        return "\(parts.year ?? 0)-\(twoDigits(parts.month ?? 0))-\(twoDigits(parts.day ?? 0))"
+    }
+
+    /// By hand, not String(format:): screens ask for the day key many times in one redraw.
+    private static func twoDigits(_ number: Int) -> String {
+        number < 10 ? "0\(number)" : "\(number)"
     }
 
     /// A clock time on a day key, in London time. Hours before 04:00 fall on the next calendar date.

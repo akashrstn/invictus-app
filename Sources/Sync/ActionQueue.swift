@@ -613,7 +613,10 @@ final class ActionQueue {
                 case "dropped":
                     try undoRefused(action)
                     if ActionQueue.changesBlocks(action) { blocksChanged = true }
-                    droppedLines.append(ActionQueue.noticeLine(for: action, reason: resultById[action.id]?.reason))
+                    let reason = resultById[action.id]?.reason
+                    if !ActionQueue.alreadyOver(type: action.type, reason: reason) {
+                        droppedLines.append(ActionQueue.noticeLine(for: action, reason: reason))
+                    }
                     context.delete(action)
                 default:
                     // `error`, or no result at all: try again later with the same id.
@@ -654,6 +657,13 @@ final class ActionQueue {
         guard let first = lines.first else { return }
         notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
         noticeAt = now()
+    }
+
+    /// A stop for a timer or gym session that has already ended, which the app also sends by itself
+    /// to tidy up a forgotten one: the outcome is what was wanted, so there is nothing to tell him.
+    nonisolated static func alreadyOver(type: String, reason: String?) -> Bool {
+        guard type == "stop_timer" || type == "end_gym_session" else { return false }
+        return ["older than current state", "no such timer", "no such session"].contains(reason ?? "")
     }
 
     /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"

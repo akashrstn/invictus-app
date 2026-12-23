@@ -356,4 +356,11 @@ final class ActionOrderTests: XCTestCase {
         try await engine.queue.flush(force: true)
         XCTAssertEqual(calls, 2, "the refused tick was undone")
     }
+
+    func testAStopForSomethingAlreadyOverIsNotNews() {
+        XCTAssertTrue(ActionQueue.alreadyOver(type: "stop_timer", reason: "no such timer"))
+        XCTAssertTrue(ActionQueue.alreadyOver(type: "end_gym_session", reason: "older than current state"))
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "tick_block", reason: "older than current state"))
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "stop_timer", reason: nil))
+    }
 }
