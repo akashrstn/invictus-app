@@ -663,6 +663,7 @@ final class ActionQueue {
             switch reason {
             case "overlap", "no room": return "\(name) didn't fit there any more, so it stays as it was."
             case "slot in the past": return "That time has passed, so \(name) stays as it was."
+            case "job already placed": return "\(name) was already on that day, so it's only on your to-do list."
             case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
             default: break
             }
