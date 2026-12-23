@@ -6,17 +6,20 @@ import WidgetKit
 enum WidgetSync {
     /// The blocks not yet finished, with readable times, as the widget's items: every day the phone
     /// has, so tomorrow morning is right before the app is opened. The snapshot leaves out the past.
-    static func items(from blocks: [Block]) -> [WidgetSnapshot.Item] {
+    /// The block the timer runs on has the timer's times, as on the Now card.
+    static func items(from blocks: [Block], timer: FocusTimerState? = nil) -> [WidgetSnapshot.Item] {
         blocks.compactMap { block in
-            guard !block.isFinished, let start = block.start, let end = block.end else { return nil }
-            return WidgetSnapshot.Item(title: block.title, start: start, end: end,
-                                       areaHex: block.area.activityHex, firstStep: block.firstStep)
+            guard !block.isFinished, let span = NowSummary.span(block, timer: timer) else { return nil }
+            let started = block.state == Block.stateStarted || timer?.blockId == block.id
+            return WidgetSnapshot.Item(title: block.title, start: span.start, end: span.end,
+                                       areaHex: block.area.activityHex, firstStep: block.firstStep,
+                                       started: started ? true : nil)
         }
     }
 
     /// Writes the snapshot into the App Group (when there is one) and asks the widget to redraw.
-    static func write(blocks: [Block], now: Date) {
-        let snapshot = WidgetSnapshot.make(items: items(from: blocks), at: now)
+    static func write(blocks: [Block], timer: FocusTimerState?, now: Date) {
+        let snapshot = WidgetSnapshot.make(items: items(from: blocks, timer: timer), at: now)
         if WidgetSnapshotStore.write(snapshot) {
             WidgetCenter.shared.reloadAllTimelines()
         }

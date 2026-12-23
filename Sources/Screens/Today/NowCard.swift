@@ -21,7 +21,7 @@ struct NowSummary: Equatable {
 
     /// A started block still counts as on now for this long past its end; after that he has most
     /// likely forgotten to end it.
-    static let longestOverrun: TimeInterval = 3 * 3600
+    static let longestOverrun: TimeInterval = WidgetSnapshot.longestOverrun
 
     /// A block is on now.
     var isCurrentLead: Bool {
@@ -29,15 +29,22 @@ struct NowSummary: Equatable {
         return false
     }
 
-    static func make(_ blocks: [Block], now: Date) -> NowSummary {
+    static func make(_ blocks: [Block], now: Date, timer: FocusTimerState? = nil) -> NowSummary {
         let day = blocks.compactMap { block -> (Block, Date, Date)? in
             guard let start = block.start, let end = block.end else { return nil }
             return (block, start, end)
         }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 < $1.1 }
         if day.isEmpty { return NowSummary(lead: .noPlan, missed: []) }
+        // The block his timer runs on is on now, whatever its planned time.
+        let timed = timer.flatMap { timer in
+            day.first { b, _, _ in
+                b.id == timer.blockId && !b.isFinished && (!timer.isOver(at: now)
+                    || (b.state == Block.stateStarted && now < timer.endsAt.addingTimeInterval(longestOverrun)))
+            }
+        }
         // A block he started stays the one on now while it runs over; nothing asks for anything
         // until he ends it (his rule, 23 Dec 2026).
-        let started = day.last { b, start, end in
+        let started = timed ?? day.last { b, start, end in
             b.state == Block.stateStarted && start <= now && now < end.addingTimeInterval(longestOverrun)
         }
         let current = started ?? day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
@@ -45,8 +52,8 @@ struct NowSummary: Equatable {
             guard b.state == Block.statePlanned, b.kind != "fixed", start < now, b.id != current?.0.id else { return false }
             // Two at the same time: the other one still has time left.
             if current != nil, now < end { return false }
-            // Blocks waiting behind the one that runs over are not missed yet.
-            if let started { return start < started.1 }
+            // Blocks waiting behind the one that runs over, or that he started early, are not missed yet.
+            if let started { return start < (span(started.0, timer: timer)?.start ?? started.1) }
             return true
         }.map { $0.0.id }
         if let current { return NowSummary(lead: .current(id: current.0.id), missed: missed) }
@@ -54,6 +61,14 @@ struct NowSummary: Equatable {
             return NowSummary(lead: .next(id: next.0.id), missed: missed)
         }
         return NowSummary(lead: .dayDone, missed: missed)
+    }
+
+    /// When the block on now runs: its planned time, or its timer's once one runs on it, which can
+    /// have begun before or after that. A fixed block keeps its own time.
+    static func span(_ block: Block, timer: FocusTimerState?) -> (start: Date, end: Date)? {
+        guard let start = block.start, let end = block.end else { return nil }
+        guard let timer, timer.blockId == block.id, block.kind != "fixed" else { return (start, end) }
+        return (timer.startedAt < end ? min(start, timer.startedAt) : timer.startedAt, timer.endsAt)
     }
 
     /// The block the card shows, if any.
@@ -73,7 +88,7 @@ struct NowCard: View {
     let block: Block
     let isCurrent: Bool
     let now: Date
-    /// The timer running on this block: the number is then its clock, by the second.
+    /// The timer on this block: the number is then its clock, by the second, and the times are its own.
     var timer: FocusTimerState? = nil
     var onPrimary: () -> Void = {}
     var onDone: () -> Void = {}
@@ -104,7 +119,9 @@ struct NowCard: View {
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var isFixed: Bool { block.kind == "fixed" }
-    private var isRunning: Bool { block.state == Block.stateStarted }
+    private var isRunning: Bool { block.state == Block.stateStarted || timer != nil }
+    /// The times the card counts by.
+    private var span: (start: Date, end: Date)? { NowSummary.span(block, timer: isCurrent ? timer : nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -182,7 +199,7 @@ struct NowCard: View {
     @ViewBuilder
     private var whenWords: some View {
         Text(isCurrent ? "Now" : "Next").fontWeight(.semibold)
-        if let start = block.start, let end = block.end {
+        if let (start, end) = span {
             Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))").foregroundStyle(palette.muted)
         }
     }
@@ -257,7 +274,7 @@ struct NowCard: View {
     }
 
     var countNow: Count? {
-        guard let start = block.start, let end = block.end else { return nil }
+        guard let (start, end) = span else { return nil }
         if !isCurrent {
             let wait = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
             return NowCard.length(wait, unit: "to go")
@@ -278,7 +295,7 @@ struct NowCard: View {
 
     /// ("Now, until 09:30", "24 min left") / ("Next, at 10:00", "in 40 min") / ("Now, until 15:00", "").
     var kicker: (when: String, left: String) {
-        guard let start = block.start, let end = block.end else { return (isCurrent ? "Now" : "Next", "") }
+        guard let (start, end) = span else { return (isCurrent ? "Now" : "Next", "") }
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
             if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
@@ -295,7 +312,7 @@ struct NowCard: View {
 
     /// How far through its time the block on now is.
     private var progress: CGFloat? {
-        guard isCurrent, let start = block.start, let end = block.end, end > start else { return nil }
+        guard isCurrent, let (start, end) = span, end > start else { return nil }
         return min(max(CGFloat(now.timeIntervalSince(start) / end.timeIntervalSince(start)), 0), 1)
     }
 

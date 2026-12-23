@@ -50,6 +50,9 @@ final class FocusTimerController {
         didSet { stopForgotten() }
     }
 
+    /// The timer began, was made longer or ended: the widget shows its time.
+    @ObservationIgnored var onChange: (() -> Void)?
+
     /// A saved timer too old to show again. It is stopped on the server as soon as the queue is
     /// there, and stays saved until then.
     @ObservationIgnored private var forgotten: FocusTimerState?
@@ -109,8 +112,10 @@ final class FocusTimerController {
 
     // MARK: - Buttons
 
-    /// Starts a timer for the block, or shows the one already running for it.
-    func start(block: Block) {
+    /// Starts a timer for the block, or shows the one already running for it. A block that was already
+    /// started (`resuming`) and is past its end opens at "Time is up", with +25 there, not on a whole
+    /// new length.
+    func start(block: Block, resuming: Bool = false) {
         if let running = timer, running.blockId == block.id {
             isPresented = true
             return
@@ -120,11 +125,13 @@ final class FocusTimerController {
         }
         let moment = now()
         let area = block.area
+        // Counted from the block's own start, so the timer is over by now.
+        let over: Date? = resuming ? block.end.flatMap { $0 <= moment ? block.start : nil } : nil
         let state = FocusTimerState(
             id: UUID().uuidString.lowercased(), blockId: block.id, title: block.title,
             firstStep: block.firstStep, area: area.rawValue, areaHex: area.activityHex,
-            startedAt: moment,
-            plannedMinutes: FocusTimerState.plannedMinutes(blockStart: block.start, blockEnd: block.end, now: moment),
+            startedAt: over ?? moment,
+            plannedMinutes: FocusTimerState.plannedMinutes(blockStart: block.start, blockEnd: block.end, now: over ?? moment),
             extendedMinutes: 0)
         timer = state
         isPresented = true
@@ -160,6 +167,25 @@ final class FocusTimerController {
         finish(outcome: "not_needed") { [actions] blockId in
             if let blockId { actions?.notNeeded(blockId) }
         }
+    }
+
+    /// Its block was ended elsewhere (the laptop, Plan tomorrow's list): the timer goes, quietly.
+    func stopIfFinished(_ blocks: [Block]) {
+        guard let id = timer?.blockId, blocks.contains(where: { $0.id == id && $0.isFinished }) else { return }
+        finish(outcome: "stopped") { _ in }
+    }
+
+    /// Undo of a Done or Not needed: the timer runs on from when it began, its screen shut. The server
+    /// has ended the old one, so it goes there as a new one.
+    func restore(_ old: FocusTimerState) {
+        guard timer == nil else { return }
+        var state = old
+        state.id = UUID().uuidString.lowercased()
+        timer = state
+        save()
+        actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, state.minutesLeft(at: now()))))
+        startActivity(state)
+        scheduleEnd(state)
     }
 
     /// Today's replan sheet should open (set by the timer's Replan, cleared by Today).
@@ -206,6 +232,7 @@ final class FocusTimerController {
     }
 
     private func save() {
+        onChange?()
         guard let defaults else { return }
         if let timer, let data = try? JSONEncoder().encode(timer) {
             defaults.set(data, forKey: FocusTimerController.defaultsKey)

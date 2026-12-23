@@ -109,12 +109,20 @@ struct NowWidgetView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(2)
                 Spacer(minLength: 0)
-                Text(timerInterval: min(item.start, item.end)...item.end, countsDown: true)
-                    .font(.system(size: 24, weight: .semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text("left, until \(NowWidgetView.clock(item.end))")
+                // A started block that runs over counts up from its end.
+                let isOver = entry.date >= item.end
+                Group {
+                    if isOver {
+                        Text(item.end, style: .timer)
+                    } else {
+                        Text(timerInterval: min(item.start, item.end)...item.end, countsDown: true)
+                    }
+                }
+                .font(.system(size: 24, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                Text(isOver ? "over since \(NowWidgetView.clock(item.end))" : "left, until \(NowWidgetView.clock(item.end))")
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
             }

@@ -167,7 +167,7 @@ struct TodayView: View {
         // The old day still on show because it is before his wake time: nothing on it can change now.
         let isOver = dayKey < clockDay
         let today = todayBlocks(dayKey: dayKey)
-        let summary = NowSummary.make(today, now: now)
+        let summary = NowSummary.make(today, now: now, timer: model.focus.timer)
         let nextDay = OpenDay.following(dayKey, now: now)
         let nextPlanned = isPlanned(nextDay)
         let offersNewDay = OpenDay.canStartNew(shown: dayKey, now: now,
@@ -279,7 +279,7 @@ struct TodayView: View {
         }
         .overlay(alignment: .top) {
             if leadIsAway, let onNowBlock {
-                NowPill(block: onNowBlock, now: now)
+                NowPill(block: onNowBlock, end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
                     .padding(.top, Tokens.Space.s1)
                     .transition(reduceMotion ? .opacity : .offset(y: -16).combined(with: .opacity).combined(with: .scale(scale: 0.92)))
             }
@@ -450,41 +450,21 @@ struct TodayView: View {
 
     /// The block buttons, through BlockActions on the engine's queue.
     private func blockActions() -> BlockCardActions {
-        guard let engine = model.engine else { return BlockCardActions() }
-        let actions = BlockActions(engine: engine)
+        guard model.engine != nil else { return BlockCardActions() }
         return BlockCardActions(
             // Start and Open timer both open the focus timer (Start also marks the block started).
             start: { id in model.startTimer(blockId: id) },
             done: { id in
-                let block = blocks.first { $0.id == id }
-                withAnimation(Motion.state(reduceMotion)) {
-                    // The timer on it stops with it.
-                    if model.focus.timer?.blockId == id {
-                        model.focus.done()
-                    } else {
-                        actions.done(id)
-                        Haptics.play(.done)
-                    }
-                }
-                guard let block else { return }
-                if block.linkType == "recipe" {
-                    model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title)
-                }
-                model.undo.show("\(block.title) done", about: block.title) { notDone(id, actions) }
+                withAnimation(Motion.state(reduceMotion)) { model.finishBlock(id) }
+                Haptics.play(.done)
             },
             undo: { id in
                 Haptics.play(.undo)
-                notDone(id, actions)
+                withAnimation(Motion.state(reduceMotion)) { model.reopenBlock(id) }
             },
             openTimer: { id in model.startTimer(blockId: id) },
             openRoutine: { id in routineBlockId = id }
         )
-    }
-
-    private func notDone(_ id: String, _ actions: BlockActions) {
-        let meal = blocks.first { $0.id == id && $0.linkType == "recipe" && $0.state == Block.stateDone }
-        withAnimation(Motion.state(reduceMotion)) { actions.notDone(id) }
-        if let meal { model.meals.ateFromBlock(day: meal.day, recipe: meal.link, title: meal.title, done: false) }
     }
 
     /// How blocks open: `auto` opens the current and the next open block; `collapsed` only the
@@ -661,27 +641,10 @@ struct TodayView: View {
     /// By id, looked up fresh: it runs after the card has slid away, and a sync may have dropped the
     /// block by then.
     private func remove(_ id: String) {
-        guard let engine = model.engine,
-              let block = (try? model.container.mainContext.fetch(FetchDescriptor<Block>()))?.first(where: { $0.id == id })
+        guard (try? model.container.mainContext.fetch(FetchDescriptor<Block>()))?.contains(where: { $0.id == id }) == true
         else { return }
         moveHintSeen = true
-        let actions = BlockActions(engine: engine)
-        let title = block.title, wasStarted = block.state == Block.stateStarted
-        withAnimation(Motion.state(reduceMotion)) {
-            // The timer on it stops with it.
-            if model.focus.timer?.blockId == id {
-                model.focus.notNeeded()
-            } else {
-                actions.notNeeded(id)
-            }
-        }
-        model.undo.show("\(title) taken off the day", about: title) {
-            if wasStarted {
-                actions.start(id)
-            } else {
-                actions.notDone(id)
-            }
-        }
+        withAnimation(Motion.state(reduceMotion)) { model.removeBlock(id) }
     }
 
     /// A routine that is there again tomorrow by itself.
@@ -976,6 +939,8 @@ struct YouButton: View {
 /// What is on now, small, once its card has scrolled away: its colour, its name and the time left.
 struct NowPill: View {
     let block: Block
+    /// When it ends: its timer's end while one runs on it.
+    let end: Date?
     let now: Date
     @Environment(\.colorScheme) private var scheme
 
@@ -988,7 +953,7 @@ struct NowPill: View {
             Text(block.title)
                 .lineLimit(1)
                 .foregroundStyle(palette.ink)
-            if let end = block.end {
+            if let end {
                 Text(end > now ? "\(Int((end.timeIntervalSince(now) / 60).rounded(.up))) min" : "over")
                     .foregroundStyle(palette.muted)
                     .fixedSize()

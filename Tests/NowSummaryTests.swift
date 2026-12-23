@@ -63,6 +63,48 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertNotEqual(NowSummary.make(day, now: at(12, 31)).lead, .current(id: "moduleA"))
     }
 
+    private func timer(_ id: String, from start: Date, minutes: Int) -> FocusTimerState {
+        FocusTimerState(id: "t", blockId: id, title: id, firstStep: nil, area: "education", areaHex: "#E3175B",
+                        startedAt: start, plannedMinutes: minutes, extendedMinutes: 0)
+    }
+
+    /// Gym at 17:00, started at 16:10: it is on now by its timer, and nothing after that is missed.
+    func testABlockStartedOutsideItsSlotIsOnNowWhileItsTimerRuns() throws {
+        var day = blocks
+        day[4] = block("gym", (17, 0), (18, 0), kind: "health", state: Block.stateStarted)
+        day.append(block("reading", (16, 20), (16, 40)))
+        let early = timer("gym", from: at(16, 10), minutes: 60)
+        let summary = NowSummary.make(day, now: at(16, 50), timer: early)
+        XCTAssertEqual(summary.lead, .current(id: "gym"))
+        XCTAssertEqual(summary.missed, ["moduleA", "lunch"], "reading waits behind it")
+        let span = try XCTUnwrap(NowSummary.span(day[4], timer: early))
+        XCTAssertEqual(span.start, at(16, 10))
+        XCTAssertEqual(span.end, at(17, 10))
+
+        // Missed in the morning, started at 15:50 after its slot.
+        day[4] = block("gym", (17, 0), (18, 0), kind: "health")
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateStarted)
+        let late = timer("moduleA", from: at(15, 50), minutes: 90)
+        XCTAssertEqual(NowSummary.make(day, now: at(17, 5), timer: late).lead, .current(id: "moduleA"))
+        XCTAssertEqual(NowSummary.span(day[1], timer: late)?.start, at(15, 50))
+        // Its time is up: still on now until he ends it, but not for ever.
+        XCTAssertEqual(NowSummary.make(day, now: at(17, 40), timer: late).lead, .current(id: "moduleA"))
+        XCTAssertNotEqual(NowSummary.make(day, now: at(20, 21), timer: late).lead, .current(id: "moduleA"))
+        // Ended: the timer of a finished block counts for nothing.
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateDone)
+        XCTAssertEqual(NowSummary.make(day, now: at(17, 5), timer: late).lead, .current(id: "gym"))
+    }
+
+    @MainActor
+    func testTheCardCountsByTheTimer() {
+        let gym = block("gym", (17, 0), (18, 0), kind: "health", state: Block.stateStarted)
+        let card = NowCard(block: gym, isCurrent: true, now: at(16, 50), timer: timer("gym", from: at(16, 10), minutes: 60))
+        XCTAssertEqual(card.kicker.when, "Now, until 17:10")
+        XCTAssertEqual(card.kicker.left, "20 min left")
+        XCTAssertEqual(card.countNow, NowCard.Count(number: "20", unit: "min left"))
+        XCTAssertEqual(NowCard(block: gym, isCurrent: true, now: at(17, 50)).kicker.when, "Now, until 18:00")
+    }
+
     func testEarlierLineCountsDoneAndNotNeeded() {
         XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 done")
         XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 done, 1 not needed")

@@ -186,12 +186,13 @@ struct TabShell: View {
     }
 
     private var focusActions: FocusTimerActions {
-        let focus = model.focus
+        let model = model, focus = model.focus
         return FocusTimerActions(
             extend: { focus.extend(by: $0) },
             replan: { focus.replan() },
-            done: { focus.done() },
-            notNeeded: { focus.notNeeded() },
+            // The same Done and Not needed as on Today; a timer with no block only stops.
+            done: { if let id = focus.timer?.blockId { model.finishBlock(id) } else { focus.done() } },
+            notNeeded: { if let id = focus.timer?.blockId { model.removeBlock(id) } else { focus.notNeeded() } },
             close: { focus.close() }
         )
     }
