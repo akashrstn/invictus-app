@@ -211,11 +211,9 @@ struct TimelineLayout {
         return (String(code), rest)
     }
 
-    /// "25 min", "1 h", "1 h 30".
+    /// "25 min", "1 h", "1 h 30 min": one way to write a length everywhere.
     static func durationText(minutes: Int) -> String {
-        if minutes < 60 { return "\(max(0, minutes)) min" }
-        let hours = minutes / 60, rest = minutes % 60
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
+        ReplanPlanner.lengthText(minutes: max(0, minutes))
     }
 
     // MARK: - Due

@@ -175,7 +175,7 @@ struct BlockCard: View {
     }
 
     private var underTitle: String {
-        if role == .current, let item { return "\(kindText) · \(TimelineLayout.minutesLeft(item, now: now)) min left" }
+        if role == .current, let item { return "\(kindText) · \(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left" }
         return block.start == nil ? kindText : "\(kindText) · \(TimelineLayout.durationText(minutes: block.minutes))"
     }
 
@@ -213,7 +213,7 @@ struct BlockCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             if role == .current, let item = item {
-                Text("\(TimelineLayout.minutesLeft(item, now: now)) min left, until \(TimelineLayout.clock(item.end))")
+                Text("\(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left, until \(TimelineLayout.clock(item.end))")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(ink)
@@ -231,13 +231,13 @@ struct BlockCard: View {
                     .accessibilityIdentifier("block.\(block.id).steps")
                     .accessibilityLabel("Steps: \(block.title)")
             }
-            buttons
+            if block.isFinished || block.canBeDone(at: now) { buttons }
         }
     }
 
     /// Start (or Open timer) and Done (a fixed block only Done); a finished block has the way back. Rescheduling and "not
     /// needed" are swipes on the card (SwipeCard). Two per row with labels that never shrink; one
-    /// per row at the largest text sizes. A fixed block has no timer, so only Done.
+    /// per row at the largest text sizes. A fixed block has no timer, so only Done, once it has begun.
     @ViewBuilder
     private var buttons: some View {
         let area = block.isFinished ? BlockArea.neutral : block.area

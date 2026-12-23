@@ -204,7 +204,8 @@ struct TodayView: View {
                 TodayTimes(day: max(dayKey, clockDay), now: now, spans: rulerSpans(today),
                            left: TodayView.blocksAhead(today, now: now).count)
                 if !(offersNewDay && !TodayView.anythingLeft(summary)) {
-                    lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
+                    // With tomorrow open already, the day after it is not "tomorrow".
+                    lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
                 }
                 if !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
@@ -297,7 +298,7 @@ struct TodayView: View {
 
     /// The Now card, or what stands in for it when nothing is on or next.
     @ViewBuilder
-    private func lead(_ summary: NowSummary, blocks: [Block], now: Date, tomorrowPlanned: Bool) -> some View {
+    private func lead(_ summary: NowSummary, blocks: [Block], now: Date, tomorrowPlanned: Bool, offersNight: Bool) -> some View {
         switch summary.lead {
         case .current(let id), .next(let id):
             if let block = blocks.first(where: { $0.id == id }) {
@@ -319,7 +320,7 @@ struct TodayView: View {
         case .dayDone:
             // Not "done" beside a list of what he missed.
             QuietCard(title: summary.missed.isEmpty ? "That's today done" : "Nothing else today",
-                      detail: TodayView.dayDoneDetail(tomorrowPlanned: tomorrowPlanned),
+                      detail: TodayView.dayDoneDetail(tomorrowPlanned: tomorrowPlanned, offersNight: offersNight),
                       identifier: "today.dayDone")
         case .noPlan where isGettingFirstDay:
             QuietCard(title: "Getting your day",
@@ -856,9 +857,10 @@ struct TodayView: View {
         today.filter { !$0.isFinished && ($0.end.map { $0 > now } ?? false) }
     }
 
-    /// The line under "That's today done".
-    static func dayDoneDetail(tomorrowPlanned: Bool) -> String {
-        tomorrowPlanned ? "Nothing left to start. Tomorrow is planned." : "Nothing left to start. Plan tomorrow below."
+    /// The line under "That's today done". `offersNight`: the Plan tomorrow row is on the page.
+    static func dayDoneDetail(tomorrowPlanned: Bool, offersNight: Bool) -> String {
+        if tomorrowPlanned { return "Nothing left to start. Tomorrow is planned." }
+        return offersNight ? "Nothing left to start. Plan tomorrow below." : "Nothing left to start."
     }
 
     /// Whether "Plan tomorrow" sits above the day.
@@ -950,7 +952,7 @@ struct NowPill: View {
                 .lineLimit(1)
                 .foregroundStyle(palette.ink)
             if let end {
-                Text(end > now ? "\(Int((end.timeIntervalSince(now) / 60).rounded(.up))) min" : "over")
+                Text(end > now ? TimelineLayout.durationText(minutes: Int((end.timeIntervalSince(now) / 60).rounded(.up))) : "over")
                     .foregroundStyle(palette.muted)
                     .fixedSize()
             }

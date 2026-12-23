@@ -33,7 +33,7 @@ struct GoalsView: View {
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("goals.noNote")
         }
-        GoalsSection(id: "today", title: "Goals today", trailing: GoalsFormat.day(payload.today.day),
+        GoalsSection(id: "today", title: GoalsFormat.dayTitle(payload.today.day, today: DayKey.key(for: AppClock.now())), trailing: GoalsFormat.day(payload.today.day),
                      goals: payload.today.goals, empty: "No daily goals yet. Add them on the laptop planner.")
         GoalsSection(id: "week", title: "Goals this week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
                      goals: payload.week.goals, empty: "No weekly goals yet. Add them on the laptop planner.")
@@ -63,7 +63,7 @@ struct GoalsView: View {
     }
 }
 
-/// "Goals today" or "Goals this week" with its date on the right and a hairline under it, then the goals in one
+/// "Goals today" ("Goals on Tuesday" for another day's figures) or "Goals this week" with its date on the right and a hairline under it, then the goals in one
 /// card: a soft outer tray and the paper card inside it, corners kept concentric.
 struct GoalsSection: View {
     let id: String

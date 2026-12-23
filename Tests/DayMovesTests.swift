@@ -45,7 +45,7 @@ final class DayMovesTests: XCTestCase {
                      DayMoves.Knot(y: 150, time: at(12))]
         XCTAssertEqual(DayMoves.time(at: 50, knots: knots), at(9, 30))
         XCTAssertEqual(DayMoves.time(at: 125, knots: knots), at(11))
-        XCTAssertEqual(DayMoves.time(at: -20, knots: knots), at(9))
+        XCTAssertEqual(DayMoves.time(at: -20, knots: knots), at(8, 40), "a minute a point above the first row too")
         XCTAssertEqual(DayMoves.time(at: 180, knots: knots), at(12, 30))
         XCTAssertNil(DayMoves.time(at: 10, knots: []))
     }

@@ -158,13 +158,18 @@ enum GoalsFormat {
     private static let longDay = formatter("EEEE d MMM")
     private static let shortDay = formatter("d MMM")
 
-    /// 80 -> "1h 20m", 13 -> "0h 13m", 360 -> "6h 0m" (the screenshot's style).
+    /// 80 -> "1 h 20 min", as lengths are written everywhere in the app.
     static func done(_ minutes: Int) -> String {
-        let m = max(0, minutes)
-        return "\(m / 60)h \(m % 60)m"
+        ReplanPlanner.lengthText(minutes: max(0, minutes))
     }
 
-    /// A target in words: "20 min", "1 hour", "6 hours", "3 h 45 min".
+    /// The day's heading. The figures can be another day's: offline into a new one, or before he is up.
+    static func dayTitle(_ day: String, today: String) -> String {
+        guard day != today, let date = key.date(from: day) else { return "Goals today" }
+        return "Goals on " + String(longDay.string(from: date).prefix { $0 != " " })
+    }
+
+    /// A target for VoiceOver: "20 min", "1 hour", "6 hours", "3 h 45 min".
     static func target(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" }
         if minutes % 60 == 0 { return minutes == 60 ? "1 hour" : "\(minutes / 60) hours" }
@@ -173,7 +178,7 @@ enum GoalsFormat {
 
     /// "65% of 20 min".
     static func progress(_ goal: GoalsPayload.Goal) -> String {
-        "\(goal.percent)% of \(target(goal.targetMinutes))"
+        "\(goal.percent)% of \(ReplanPlanner.lengthText(minutes: goal.targetMinutes))"
     }
 
     /// "2026-12-06" -> "Sunday 6 Dec".

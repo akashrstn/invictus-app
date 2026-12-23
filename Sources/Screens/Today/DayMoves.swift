@@ -63,7 +63,7 @@ enum DayMoves {
     }
 
     /// The moment at a height in the agenda. The list is not drawn to scale, so the time runs evenly
-    /// between the edges of the rows around it; below the last row it runs a minute a point.
+    /// between the edges of the rows around it; above the first row and below the last it runs a minute a point.
     static func time(at y: CGFloat, knots: [Knot]) -> Date? {
         var line: [Knot] = []
         for knot in knots.sorted(by: { $0.y == $1.y ? $0.time < $1.time : $0.y < $1.y }) {
@@ -72,7 +72,7 @@ enum DayMoves {
             line.append(knot)
         }
         guard let first = line.first, let last = line.last else { return nil }
-        if y <= first.y { return first.time }
+        if y <= first.y { return first.time.addingTimeInterval(TimeInterval(y - first.y) * 60) }
         if y >= last.y { return last.time.addingTimeInterval(TimeInterval(y - last.y) * 60) }
         for (above, below) in zip(line, line.dropFirst()) where y <= below.y {
             let height = below.y - above.y

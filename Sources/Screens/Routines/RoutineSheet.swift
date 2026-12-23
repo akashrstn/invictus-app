@@ -53,9 +53,11 @@ struct RoutineSheet: View {
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("routine.allticked")
                 }
-                Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
-                    .buttonStyle(PillButtonStyle(primary: !isDone))
-                    .accessibilityIdentifier("routine.done")
+                if isDone || block.canBeDone(at: AppClock.now()) {
+                    Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
+                        .buttonStyle(PillButtonStyle(primary: !isDone))
+                        .accessibilityIdentifier("routine.done")
+                }
                 if isRoutine, let rate = routine?.rate {
                     Text(rate.countLine)
                         .scaledFont(Tokens.Text.sm)

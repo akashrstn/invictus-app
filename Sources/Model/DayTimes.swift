@@ -88,13 +88,21 @@ struct DayTimes: Equatable {
         return (1...16 * 60).contains(length) ? length : nil
     }
 
-    /// "8 h of sleep tonight": the night these times are about. Until he is up it is the night
-    /// before the day; once he is, the one that ends it.
+    /// "Bed 21:00 tonight, 11 h of sleep": the night these times are about, by its other end, which is
+    /// not one of the day's own two times. Until he is up it is the night before the day; once he is,
+    /// the one that ends it.
     func sleepLine(for day: String, now: Date) -> String? {
         guard let length = sleepLength(for: day, now: now) else { return nil }
-        let night = night(for: day, now: now)
-        let when = night == DayKey.key(for: now) ? "tonight" : (night == day ? "that night" : "the night before")
-        return "\(length) of sleep \(when)"
+        let night = night(for: day, now: now), isTonight = night == DayKey.key(for: now)
+        let end: String
+        if night == day {
+            guard let up = wake(DayKey.key(day, addingDays: 1)) else { return nil }
+            end = "Up \(up) \(isTonight ? "tomorrow" : "the next day")"
+        } else {
+            guard let bed = sleep(night) else { return nil }
+            end = "Bed \(bed) \(isTonight ? "tonight" : "the night before")"
+        }
+        return "\(end), \(length) of sleep"
     }
 
     /// The same for the night that ends `day`.
@@ -116,9 +124,7 @@ struct DayTimes: Equatable {
     }
 
     static func lengthText(_ minutes: Int) -> String {
-        let hours = minutes / 60, rest = minutes % 60
-        if hours == 0 { return "\(rest) min" }
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+        ReplanPlanner.lengthText(minutes: minutes)
     }
 
     // MARK: - In the morning

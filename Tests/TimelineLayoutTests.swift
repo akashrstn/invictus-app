@@ -57,7 +57,7 @@ final class TimelineLayoutTests: XCTestCase {
     func testDurationText() {
         XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
         XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")
-        XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 h 30")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 h 30 min")
     }
 
     @MainActor
@@ -295,8 +295,9 @@ final class TimelineLayoutTests: XCTestCase {
     }
 
     func testDayDoneLineSaysWhetherTomorrowIsPlanned() {
-        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
-        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: true, offersNight: false), "Nothing left to start. Tomorrow is planned.")
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false, offersNight: true), "Nothing left to start. Plan tomorrow below.")
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false, offersNight: false), "Nothing left to start.")
     }
 
     func testSwipesCountByDistanceOrAFlickTheSameWay() {

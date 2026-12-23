@@ -29,18 +29,20 @@ final class GoalsTests: XCTestCase {
     }
 
     func testRowWording() {
-        XCTAssertEqual(GoalsFormat.done(13), "0h 13m")
-        XCTAssertEqual(GoalsFormat.done(377), "6h 17m")
+        XCTAssertEqual(GoalsFormat.done(13), "13 min")
+        XCTAssertEqual(GoalsFormat.done(377), "6 h 17 min")
         XCTAssertEqual(GoalsFormat.target(20), "20 min")
         XCTAssertEqual(GoalsFormat.target(60), "1 hour")
         XCTAssertEqual(GoalsFormat.target(360), "6 hours")
         XCTAssertEqual(GoalsFormat.target(225), "3 h 45 min")
         let work = GoalsPayload.Goal(name: "Work", targetMinutes: 360, doneMinutes: 377)
-        XCTAssertEqual(GoalsFormat.progress(work), "105% of 6 hours")
+        XCTAssertEqual(GoalsFormat.progress(work), "105% of 6 h")
         XCTAssertTrue(work.isHit)
         XCTAssertFalse(GoalsPayload.Goal(name: "Habits", targetMinutes: 20, doneMinutes: 13).isHit)
         XCTAssertEqual(GoalsFormat.spoken(work), "Work, 6 hours 17 minutes of 6 hours, 105 percent, target hit")
         XCTAssertEqual(GoalsFormat.day("2026-12-06"), "Sunday 6 Dec")
+        XCTAssertEqual(GoalsFormat.dayTitle("2026-12-06", today: "2026-12-06"), "Goals today")
+        XCTAssertEqual(GoalsFormat.dayTitle("2026-12-06", today: "2026-12-07"), "Goals on Sunday")
         XCTAssertEqual(GoalsFormat.range("2026-11-30", "2026-12-06"), "30 Nov to 6 Dec")
     }
 

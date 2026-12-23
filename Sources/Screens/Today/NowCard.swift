@@ -82,8 +82,8 @@ struct NowSummary: Equatable {
 
 /// The Now card: the one loud thing on Today. The block on now (or next) on a card lit from below
 /// in its area colour, with the time left as the one big number, its first step and Start and Done.
-/// A fixed block (a shift, a lecture) has no timer: it shows when it ends, and Done. Done floods the
-/// card with its light, closes it to a circle with a tick, and only then is the block done.
+/// A fixed block (a shift, a lecture) has no timer: it shows when it ends, and Done once it has begun.
+/// Done floods the card with its light, closes it to a circle with a tick, and only then is the block done.
 struct NowCard: View {
     let block: Block
     let isCurrent: Bool
@@ -132,8 +132,11 @@ struct NowCard: View {
                 TimeWave(progress: Double(progress), ink: palette.ink)
                     .animation(Motion.state(reduceMotion), value: progress)
             }
-            buttons
-                .padding(.top, Tokens.Space.s1)
+            // A shift that has not begun has nothing to press: one slip would mark it all done.
+            if block.canBeDone(at: now) {
+                buttons
+                    .padding(.top, Tokens.Space.s1)
+            }
         }
         .opacity(finish.words)
         .foregroundStyle(palette.ink)
@@ -301,13 +304,12 @@ struct NowCard: View {
             if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
             if now >= end {
                 let over = Int(now.timeIntervalSince(end) / 60)
-                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(over) min over")
+                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(ReplanPlanner.lengthText(minutes: over)) over")
             }
-            return ("Now, until \(TimelineLayout.clock(end))", "\(TimelineLayout.minutesLeft(item, now: now)) min left")
+            return ("Now, until \(TimelineLayout.clock(end))", "\(ReplanPlanner.lengthText(minutes: TimelineLayout.minutesLeft(item, now: now))) left")
         }
         let minutes = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
-        let wait = minutes < 60 ? "in \(minutes) min" : "in \(ReplanPlanner.lengthText(minutes: minutes))"
-        return ("Next, at \(TimelineLayout.clock(start))", wait)
+        return ("Next, at \(TimelineLayout.clock(start))", "in \(ReplanPlanner.lengthText(minutes: minutes))")
     }
 
     /// How far through its time the block on now is.

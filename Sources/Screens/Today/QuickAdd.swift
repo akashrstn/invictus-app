@@ -76,6 +76,23 @@ extension AppModel {
         return blockId
     }
 
+    /// Undo for `place`: back where it came from, or marked not needed once that can no longer be done.
+    func takeOff(_ blockId: String) {
+        guard let engine else { return }
+        if engine.queue.unplace(blockId) {
+            Task { await engine.syncNow() }
+        } else {
+            BlockActions(engine: engine).notNeeded(blockId)
+        }
+    }
+
+    /// The day he has open, from what the phone has saved.
+    var openDay: String {
+        let context = container.mainContext
+        return OpenDay.shown(settings: (try? context.fetch(FetchDescriptor<Setting>())) ?? [],
+                             days: (try? context.fetch(FetchDescriptor<DaySetting>())) ?? [], now: AppClock.now())
+    }
+
     /// A board's next chunk, onto a day at a time. Answers with its block's id.
     @discardableResult
     func place(chunk: NightChunk, start: Date, minutes: Int) -> String {
@@ -156,14 +173,17 @@ struct WhenPicker: View {
 
 struct LengthPicker: View {
     @Binding var minutes: Int
+    /// The free time there is, when it is for one slot.
+    var room: Int? = nil
 
     /// A length he typed ("20 min") gets a chip of its own.
-    private var lengths: [Int] {
-        WhenPicker.lengths.contains(minutes) ? WhenPicker.lengths : (WhenPicker.lengths + [minutes]).sorted()
+    static func lengths(chosen: Int, room: Int? = nil) -> [Int] {
+        let fitting = WhenPicker.lengths.filter { $0 <= room ?? .max }
+        return fitting.contains(chosen) ? fitting : (fitting + [chosen]).sorted()
     }
 
     var body: some View {
-        ChipRow(values: lengths, title: { TimelineLayout.durationText(minutes: $0) },
+        ChipRow(values: LengthPicker.lengths(chosen: minutes, room: room), title: { TimelineLayout.durationText(minutes: $0) },
                 id: { "length.\($0)" }, chosen: $minutes)
     }
 }
@@ -180,8 +200,16 @@ struct FillSlotSheet: View {
     @Query private var tasks: [PlannerTask]
     @Query private var blocks: [Block]
     @State private var text = ""
-    @State private var minutes = 30
+    @State private var minutes: Int
     @FocusState private var typing: Bool
+
+    init(start: Date, end: Date, onClose: @escaping () -> Void) {
+        self.start = start
+        self.end = end
+        self.onClose = onClose
+        let room = Int((end.timeIntervalSince(start) / 60).rounded())
+        _minutes = State(initialValue: max(min(30, room), 5))
+    }
 
     private var room: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -227,7 +255,7 @@ struct FillSlotSheet: View {
                     .frame(minHeight: Tokens.Size.tabbar)
                     .card(fill: palette.paper3)
                     .accessibilityIdentifier("fill.text")
-                LengthPicker(minutes: $minutes)
+                LengthPicker(minutes: $minutes, room: room)
                 if !trimmed.isEmpty {
                     Button("Add", action: addNew)
                         .buttonStyle(PillButtonStyle())
@@ -239,8 +267,8 @@ struct FillSlotSheet: View {
                             let length = max(min(chunk.min > 0 ? chunk.min : 30, room), 5)
                             ChoiceRow(title: chunk.title, value: TimelineLayout.durationText(minutes: length),
                                       symbol: "square.stack", id: "fill.chunk.\(chunk.id)") {
-                                model.place(chunk: chunk, start: start, minutes: length)
-                                finished()
+                                let block = model.place(chunk: chunk, start: start, minutes: length)
+                                finished(chunk.title) { [model] in model.takeOff(block) }
                             }
                         }
                     }
@@ -250,8 +278,9 @@ struct FillSlotSheet: View {
                         ForEach(openTasks.prefix(12)) { task in
                             ChoiceRow(title: task.title, value: TimelineLayout.durationText(minutes: min(minutes, room)),
                                       symbol: "circle", id: "fill.task.\(task.id)") {
-                                model.place(taskId: task.id, start: start, minutes: min(minutes, room))
-                                finished()
+                                let title = task.title
+                                let block = model.place(taskId: task.id, start: start, minutes: min(minutes, room))
+                                finished(title) { [model] in model.takeOff(block) }
                             }
                         }
                     }
@@ -276,12 +305,18 @@ struct FillSlotSheet: View {
 
     private func addNew() {
         guard !trimmed.isEmpty else { return }
-        model.addToDay(title: trimmed, start: start, minutes: min(minutes, room))
-        finished()
+        let title = trimmed
+        guard let added = model.addToDay(title: title, start: start, minutes: min(minutes, room)) else {
+            Haptics.play(.error)
+            return
+        }
+        finished(title) { [model] in model.engine?.takeBack(added) }
     }
 
-    private func finished() {
+    /// The same line as after the + sheet, with Undo.
+    private func finished(_ title: String, undo: @escaping () -> Void) {
         Haptics.play(.drop)
+        model.undo.show(QuickWhen.added(title, start: start, today: model.openDay), about: title, undo: undo)
         onClose()
     }
 }

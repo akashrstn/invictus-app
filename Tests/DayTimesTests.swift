@@ -76,11 +76,12 @@ final class DayTimesTests: XCTestCase {
     func testTheSleepLineNamesTheNight() {
         let tomorrow = "2027-01-13"
         let book = times([day: .init(sleep: "23:30")])
-        // Planning tomorrow this evening, and today's own card once he is up: both are tonight.
-        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 21)), "8 h 30 min of sleep tonight")
-        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "8 h 30 min of sleep tonight")
-        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "8 h 30 min of sleep tonight")
-        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "8 h of sleep the night before")
+        // Planning tomorrow this evening, and today's own card once he is up: both are tonight, named by
+        // the end the card does not show.
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 21)), "Bed 23:30 tonight, 8 h 30 min of sleep")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "Up 08:00 tomorrow, 8 h 30 min of sleep")
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "Bed 23:30 tonight, 8 h 30 min of sleep")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "Bed 00:00 the night before, 8 h of sleep")
         XCTAssertEqual(book.sleepLength(for: day, now: at(day, 9)), "8 h 30 min")
         XCTAssertEqual(DayTimes.lengthText(45), "45 min")
     }

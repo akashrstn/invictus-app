@@ -105,6 +105,20 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertEqual(NowCard(block: gym, isCurrent: true, now: at(17, 50)).kicker.when, "Now, until 18:00")
     }
 
+    func testAFixedBlockHasNoDoneBeforeItBegins() {
+        let shift = blocks[2], gym = blocks[4]
+        XCTAssertFalse(shift.canBeDone(at: at(8, 20)))
+        XCTAssertTrue(shift.canBeDone(at: at(10, 0)))
+        XCTAssertTrue(gym.canBeDone(at: at(8, 20)), "his own blocks can be done early")
+    }
+
+    @MainActor
+    func testALengthIsWrittenOneWay() {
+        let card = NowCard(block: blocks[1], isCurrent: true, now: at(8, 20))
+        XCTAssertEqual(card.kicker.left, "1 h 10 min left")
+        XCTAssertEqual(NowCard(block: blocks[1], isCurrent: false, now: at(6, 30)).kicker.left, "in 1 h 30 min")
+    }
+
     func testEarlierLineCountsDoneAndNotNeeded() {
         XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 done")
         XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 done, 1 not needed")
