@@ -49,7 +49,7 @@ final class FocusTimerTests: XCTestCase {
     }
 
     /// R4: once the time is up, +25 counts from now, however long ago that was.
-    func testPlus25AfterTheEndGives25MinutesFromNow() {
+    func testExtendingAfterTheEndCountsFromNow() {
         var timer = FocusTimerState(id: "t", blockId: nil, title: "Read", firstStep: nil, area: "education",
                                     areaHex: "E3175B", startedAt: Date(timeIntervalSince1970: 0),
                                     plannedMinutes: 25, extendedMinutes: 0)
