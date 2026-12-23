@@ -1,0 +1,125 @@
+import XCTest
+@testable import Invictus
+
+/// Wake and sleep times per day: what they mean on the clock, and what follows from them.
+/// Days are in January (GMT) unless the test is about the clocks changing.
+final class DayTimesTests: XCTestCase {
+    private let day = "2027-01-12"
+    private func at(_ day: String, _ h: Int, _ m: Int = 0) -> Date { DayKey.date(day: day, hour: h, minute: m)! }
+
+    private func times(_ saved: [String: DayTimes.Saved] = [:]) -> DayTimes {
+        DayTimes(saved: saved, usualWake: "08:00", usualSleep: "00:00")
+    }
+
+    func testReadsOnlyRealClockTimes() {
+        XCTAssertEqual(DayTimes.minutes("08:05"), 485)
+        XCTAssertEqual(DayTimes.minutes("00:00"), 0)
+        XCTAssertEqual(DayTimes.minutes("23:59"), 1439)
+        for bad in [nil, "", "8:05", "24:00", "12:60", "12:5", "ab:cd", "-1:30", "+1:30", "08:00:00", "08:"] {
+            XCTAssertNil(DayTimes.minutes(bad), bad ?? "nil")
+        }
+        XCTAssertEqual(DayTimes.text(485), "08:05")
+        XCTAssertEqual(DayTimes.text(0), "00:00")
+    }
+
+    func testSetTimesWinOverTheUsualOnes() {
+        let book = times([day: .init(wake: "09:30", sleep: nil)])
+        XCTAssertEqual(book.wake(day), "09:30")
+        XCTAssertEqual(book.sleep(day), "00:00")
+        XCTAssertEqual(book.wake("2027-01-13"), "08:00")
+        XCTAssertFalse(book.isSet(day), "sleep is still the usual one")
+        XCTAssertTrue(times([day: .init(wake: "09:30", sleep: "23:00")]).isSet(day))
+    }
+
+    func testHiddenOnAServerThatSendsNothing() {
+        XCTAssertFalse(DayTimes().isSupported)
+        XCTAssertNil(DayTimes().wake(day))
+        XCTAssertNil(DayTimes().sleepDate(day))
+        XCTAssertNil(DayTimes().sleepLine(for: day, now: at(day, 9)))
+        XCTAssertTrue(times().isSupported)
+        XCTAssertTrue(DayTimes(saved: [day: .init(wake: "08:00")]).isSupported)
+    }
+
+    func testBedtimeAfterMidnightIsOnTheNextDate() {
+        let next = "2027-01-13"
+        XCTAssertEqual(DayTimes.sleepDate(day: day, sleep: "23:30", wake: "08:00"), at(day, 23, 30))
+        // 00:30 on the planning day is half past midnight on the 13th.
+        XCTAssertEqual(DayTimes.sleepDate(day: day, sleep: "00:30", wake: "08:00"),
+                       at(next, 12).addingTimeInterval(-11.5 * 3600))
+        XCTAssertEqual(DayTimes.sleepDate(day: day, sleep: "03:55", wake: nil), at(day, 3, 55))
+        // Up all night: 05:00 comes round after waking at 08:00 only on the next date.
+        XCTAssertEqual(DayTimes.sleepDate(day: day, sleep: "05:00", wake: "08:00"), at(next, 5))
+        XCTAssertNil(DayTimes.sleepDate(day: day, sleep: "late", wake: "08:00"))
+        XCTAssertEqual(DayTimes.wakeDate(day: day, wake: "09:15"), at(day, 9, 15))
+        XCTAssertNil(DayTimes.wakeDate(day: day, wake: nil))
+    }
+
+    func testTimesThatCannotBeSaved() {
+        XCTAssertNil(DayTimes.problem(wake: "08:00", sleep: "00:00"))
+        XCTAssertNil(DayTimes.problem(wake: "04:00", sleep: nil))
+        XCTAssertNotNil(DayTimes.problem(wake: "03:55", sleep: "00:00"))
+        XCTAssertNotNil(DayTimes.problem(wake: "08:00", sleep: "08:00"))
+    }
+
+    func testHoursOfSleepRunFromOneDayIntoTheNext() {
+        XCTAssertEqual(times().sleepMinutes(after: day), 480)
+        let late = times([day: .init(sleep: "01:30"), "2027-01-13": .init(wake: "09:00")])
+        XCTAssertEqual(late.sleepMinutes(after: day), 450)
+        // In bed at 13:00 until 08:00 is not a night.
+        XCTAssertNil(times([day: .init(sleep: "13:00")]).sleepMinutes(after: day))
+        // Bed at 05:00 and up at 04:30: no sleep at all.
+        XCTAssertNil(times([day: .init(sleep: "05:00"), "2027-01-13": .init(wake: "04:30")]).sleepMinutes(after: day))
+        // The clocks go forward at 01:00 on 28 March 2027: an hour less.
+        XCTAssertEqual(times().sleepMinutes(after: "2027-03-27"), 420)
+    }
+
+    func testTheSleepLineNamesTheNight() {
+        let tomorrow = "2027-01-13"
+        let book = times([day: .init(sleep: "23:30")])
+        // Planning tomorrow this evening, and today's own card once he is up: both are tonight.
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 21)), "8 h 30 min of sleep tonight")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "8 h 30 min of sleep tonight")
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "8 h 30 min of sleep tonight")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "8 h of sleep the night before")
+        XCTAssertEqual(DayTimes.lengthText(45), "45 min")
+    }
+
+    func testAsksOnTheMorningOfTheOpenDayUntilAnswered() {
+        XCTAssertTrue(DayTimes.asksInMorning(day: day, now: at(day, 8), answered: nil))
+        XCTAssertTrue(DayTimes.asksInMorning(day: day, now: at(day, 4), answered: "2027-01-11"))
+        XCTAssertFalse(DayTimes.asksInMorning(day: day, now: at(day, 8), answered: day))
+        XCTAssertFalse(DayTimes.asksInMorning(day: day, now: at(day, 12), answered: nil))
+        // Tomorrow opened the evening before, and yesterday still on show before the wake time.
+        XCTAssertFalse(DayTimes.asksInMorning(day: "2027-01-13", now: at(day, 23), answered: nil))
+        XCTAssertFalse(DayTimes.asksInMorning(day: "2027-01-11", now: at(day, 7), answered: nil))
+    }
+
+    func testUpNowIsNeverStillToCome() {
+        XCTAssertEqual(DayTimes.upNow(at(day, 9, 34)), "09:30")
+        XCTAssertEqual(DayTimes.upNow(at(day, 9, 35)), "09:35")
+        XCTAssertEqual(OpenDay.shown(setting: nil, wake: DayTimes.upNow(at(day, 9, 34)), now: at(day, 9, 34)), day)
+    }
+
+    func testBlocksEndingAfterBedNoLongerFit() {
+        func item(_ id: String, _ h: Int, _ m: Int = 0, movable: Bool = true) -> DayTimes.Item {
+            DayTimes.Item(id: id, start: at(day, h, m), end: at(day, h, m).addingTimeInterval(3600), movable: movable)
+        }
+        let book = times([day: .init(sleep: "22:00")])
+        let items = [item("late", 23), item("over", 21, 30), item("fits", 21), item("fixed", 22, movable: false)]
+        XCTAssertEqual(book.overflow(items, day: day, now: at(day, 12)), ["over", "late"])
+        // One that is already over is a missed block, not one that has to go.
+        XCTAssertEqual(book.overflow(items, day: day, now: at(day, 22, 30)), ["late"])
+        XCTAssertEqual(times().overflow(items, day: day, now: at(day, 12)), [])
+        XCTAssertNotEqual(book.keepKey("late", day: day), times().keepKey("late", day: day), "a new bedtime asks again")
+    }
+
+    func testNudgesAnHourBeforeASetBedtimeOnly() {
+        let book = times([day: .init(sleep: "00:30"), "2027-01-13": .init(sleep: "23:00"),
+                          "2027-01-14": .init(wake: "09:00")])
+        let nudges = book.nudges(after: at(day, 9))
+        XCTAssertEqual(nudges.map(\.day), [day, "2027-01-13"])
+        XCTAssertEqual(nudges.map(\.at), [at(day, 23, 30), at("2027-01-13", 22)])
+        XCTAssertEqual(book.nudges(after: at(day, 23, 30)).map(\.day), ["2027-01-13"])
+        XCTAssertTrue(times().nudges(after: at(day, 9)).isEmpty)
+    }
+}

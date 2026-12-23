@@ -1,0 +1,149 @@
+import Foundation
+
+/// When he gets up and goes to bed, per day (his rule, 23 Dec 2026: he sets both, and can change
+/// them at any time; the plan follows). Pure rules, no store and no views. Times are "HH:MM" on the
+/// London clock, as the server keeps them (its table `day_settings`; nil means the usual time).
+struct DayTimes: Equatable {
+    /// The usual times, from the Rhythm note: the server sends them with every sync as settings.
+    static let usualWakeKey = "rhythm_wake"
+    static let usualSleepKey = "rhythm_sleep"
+    static let step = 5
+
+    struct Saved: Equatable {
+        var wake: String?
+        var sleep: String?
+    }
+
+    /// What he set himself, by day key.
+    var saved: [String: Saved] = [:]
+    var usualWake: String?
+    var usualSleep: String?
+
+    /// An older server sends neither usual times nor set ones: the controls stay hidden.
+    var isSupported: Bool { usualWake != nil || usualSleep != nil || !saved.isEmpty }
+
+    func wake(_ day: String) -> String? { saved[day]?.wake ?? usualWake }
+    func sleep(_ day: String) -> String? { saved[day]?.sleep ?? usualSleep }
+    func isSet(_ day: String) -> Bool { saved[day]?.wake != nil && saved[day]?.sleep != nil }
+
+    func wakeDate(_ day: String) -> Date? { DayTimes.wakeDate(day: day, wake: wake(day)) }
+    func sleepDate(_ day: String) -> Date? { DayTimes.sleepDate(day: day, sleep: sleep(day), wake: wake(day)) }
+
+    // MARK: - Clock text
+
+    /// Minutes after midnight for "HH:MM"; nil for anything else.
+    static func minutes(_ text: String?) -> Int? {
+        guard let text else { return nil }
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ $0.count == 2 && $0.allSatisfy { ("0"..."9").contains($0) } }),
+              let hour = Int(parts[0]), let minute = Int(parts[1]), hour < 24, minute < 60 else { return nil }
+        return hour * 60 + minute
+    }
+
+    static func text(_ minutes: Int) -> String {
+        String(format: "%02d:%02d", minutes / 60 % 24, minutes % 60)
+    }
+
+    // MARK: - On a day
+
+    static func wakeDate(day: String, wake: String?) -> Date? {
+        guard let at = minutes(wake) else { return nil }
+        return DayKey.date(day: day, hour: at / 60, minute: at % 60)
+    }
+
+    /// Bedtime of a planning day: the first time that clock comes round after waking, so 00:30 is
+    /// on the next calendar date (the server's rule too).
+    static func sleepDate(day: String, sleep: String?, wake: String?) -> Date? {
+        guard let at = minutes(sleep) else { return nil }
+        let onNextDate = at >= 4 * 60 && (minutes(wake).map { at <= $0 } ?? false)
+        return DayKey.date(day: onNextDate ? DayKey.key(day, addingDays: 1) : day, hour: at / 60, minute: at % 60)
+    }
+
+    /// Why a pair cannot be saved, or nil. A day begins at 04:00, so waking before that would fall at
+    /// the end of it; and the server reads equal times as a day with no time in it.
+    static func problem(wake: String?, sleep: String?) -> String? {
+        if let at = minutes(wake), at < 4 * 60 { return "A day starts at 04:00, so pick 04:00 or later." }
+        if let wake, wake == sleep { return "Wake up and sleep can't be the same time." }
+        return nil
+    }
+
+    // MARK: - Hours of sleep
+
+    /// The minutes between going to bed at the end of `day` and waking on the next one. Nil when a
+    /// time is missing or the two do not make a night.
+    func sleepMinutes(after day: String) -> Int? {
+        guard let bed = sleepDate(day), let up = wakeDate(DayKey.key(day, addingDays: 1)) else { return nil }
+        let length = Int((up.timeIntervalSince(bed) / 60).rounded())
+        return (1...16 * 60).contains(length) ? length : nil
+    }
+
+    /// "8 h of sleep tonight": the night these times are about. Until he is up it is the night
+    /// before the day; once he is, the one that ends it.
+    func sleepLine(for day: String, now: Date) -> String? {
+        guard let up = wakeDate(day) else { return nil }
+        let night = now < up ? DayKey.key(day, addingDays: -1) : day
+        guard let length = sleepMinutes(after: night) else { return nil }
+        let when = night == DayKey.key(for: now) ? "tonight" : (night == day ? "that night" : "the night before")
+        return "\(DayTimes.lengthText(length)) of sleep \(when)"
+    }
+
+    static func lengthText(_ minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest) min" }
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+
+    // MARK: - In the morning
+
+    /// The morning card shows on the clock's own day, from 04:00 to noon, until he answers it.
+    static func asksInMorning(day: String, now: Date, answered: String?) -> Bool {
+        guard day == DayKey.key(for: now), answered != day,
+              let noon = DayKey.date(day: day, hour: 12, minute: 0) else { return false }
+        return now < noon
+    }
+
+    /// "I'm up now" as a wake time. Rounded down: a wake time still to come would put yesterday
+    /// back on Today until it passed (OpenDay).
+    static func upNow(_ now: Date) -> String {
+        let parts = DayKey.calendar.dateComponents([.hour, .minute], from: now)
+        return text((parts.hour ?? 0) * 60 + (parts.minute ?? 0) / step * step)
+    }
+
+    // MARK: - What no longer fits
+
+    /// A block as the overflow rule needs it.
+    struct Item: Equatable {
+        let id: String
+        let start: Date
+        let end: Date
+        /// Planned and not fixed: only these can go elsewhere.
+        let movable: Bool
+    }
+
+    /// The blocks still to come that end after bedtime, in time order. Worked out from the synced day,
+    /// so it survives a relaunch (the server does the same on the laptop).
+    func overflow(_ items: [Item], day: String, now: Date) -> [String] {
+        guard let bed = sleepDate(day) else { return [] }
+        return items.filter { $0.movable && $0.end > bed && $0.end > now }
+            .sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+            .map(\.id)
+    }
+
+    /// Remembers "Keep" for a block: a different bedtime asks again.
+    func keepKey(_ id: String, day: String) -> String { "\(day) \(sleep(day) ?? "") \(id)" }
+
+    // MARK: - Bedtime
+
+    static let nudgeLead: TimeInterval = 60 * 60
+
+    /// An hour before bed on each day he set a sleep time for, still ahead, nearest first. The usual
+    /// time alone gives no reminder.
+    func nudges(after now: Date) -> [(day: String, at: Date)] {
+        saved.compactMap { day, times -> (day: String, at: Date)? in
+            guard times.sleep != nil, let bed = sleepDate(day) else { return nil }
+            let at = bed.addingTimeInterval(-DayTimes.nudgeLead)
+            return at > now ? (day, at) : nil
+        }
+        .sorted { $0.at < $1.at }
+    }
+}
