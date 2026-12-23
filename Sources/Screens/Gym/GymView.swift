@@ -72,6 +72,10 @@ struct GymView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        // The splits changed under an open exercise that is no longer among them.
+        .onChange(of: isRouteLost(gym)) { _, lost in
+            if lost { route = .split }
+        }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = now != .split }
@@ -85,6 +89,11 @@ struct GymView: View {
         Binding(get: { route }, set: { next in
             withAnimation(Motion.state(reduceMotion)) { route = next }
         })
+    }
+
+    private func isRouteLost(_ gym: GymStore) -> Bool {
+        guard let key = route.slotKey else { return false }
+        return !(currentSplit(gym)?.slots.contains { $0.key == key } ?? false)
     }
 
     private func currentSplit(_ gym: GymStore) -> GymSplit? {

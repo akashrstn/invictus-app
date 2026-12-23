@@ -55,7 +55,7 @@ struct GymChoiceBar<Option: Hashable>: View {
             ForEach(options, id: \.self) { option in
                 let on = option == selected
                 Button {
-                    withAnimation(Motion.state(reduceMotion)) { choose(option) }
+                    withAnimation(reduceMotion ? nil : Motion.state(false)) { choose(option) }
                 } label: {
                     Text(title(option))
                         .font(.system(size: Tokens.Text.sm, weight: .semibold))

@@ -13,6 +13,19 @@ enum SwipeBackRule {
     }
 }
 
+private struct FrontScreenKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False on a tab that is not the one showing. All tabs stay built, and a swipe on one must
+    /// not go back on another.
+    var isFrontScreen: Bool {
+        get { self[FrontScreenKey.self] }
+        set { self[FrontScreenKey.self] = newValue }
+    }
+}
+
 extension View {
     /// A screen lying over the one it was opened from: on its own paper, and dragged off from the
     /// left edge of the phone. `back` runs inside the spring that carries the finger's movement on.
@@ -33,6 +46,7 @@ private struct PushedScreen: ViewModifier {
     let isTop: Bool
     let back: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isFrontScreen) private var isFrontScreen
     @State private var dragged: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -41,7 +55,7 @@ private struct PushedScreen: ViewModifier {
             .background(paper.ignoresSafeArea())
             .contentShape(Rectangle())
             .offset(x: dragged)
-            .gesture(EdgePan(isEnabled: isTop, moved: { dragged = max(0, $0) }, ended: { distance, velocity, width in
+            .gesture(EdgePan(isEnabled: isTop && isFrontScreen, moved: { dragged = max(0, $0) }, ended: { distance, velocity, width in
                 if SwipeBackRule.goesBack(distance: distance, velocity: velocity, width: width) {
                     withAnimation(Motion.settle(reduceMotion)) { back() }
                 } else {
