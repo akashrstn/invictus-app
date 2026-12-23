@@ -33,28 +33,12 @@ struct NowProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowEntry>) -> Void) {
         let now = Date()
         let saved = WidgetSnapshotStore.read()
-        // At midnight "Tomorrow" stops being true, so the widget redraws then too.
-        let changes = saved.map { $0.changeDates(after: now) + LondonDay.midnights(after: now) } ?? []
+        // At 04:00 "Tomorrow" stops being true, so the widget redraws then too.
+        let changes = saved.map { $0.changeDates(after: now) + WidgetDay.turns(after: now) } ?? []
         let moments = [now] + Set(changes).sorted()
         let entries = moments.map { NowEntry(date: $0, snapshot: saved) }
         // The app reloads the timeline after each sync; this is a fallback.
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
-    }
-}
-
-/// Calendar days in London. Apart from the view, whose members belong to the main actor: the
-/// provider calls this from outside it.
-private enum LondonDay {
-    static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
-        return calendar
-    }()
-
-    /// The next two midnights: the phone never holds more than two days of blocks.
-    static func midnights(after date: Date) -> [Date] {
-        let today = calendar.startOfDay(for: date)
-        return [1, 2].compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
     }
 }
 
@@ -114,7 +98,8 @@ struct NowWidgetView: View {
         }
     }
 
-    /// The block on now, filled with its area colour; "Nothing on now" when between blocks.
+    /// The block on now, filled with its area colour; "Nothing on now" when between blocks. The small
+    /// widget has no other place to say that it does not know today.
     @ViewBuilder
     private func nowCard(_ item: WidgetSnapshot.Item?) -> some View {
         if let item {
@@ -140,7 +125,7 @@ struct NowWidgetView: View {
                 .fill(SharedColor.color(hex: item.areaHex)))
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing on now")
+                Text(family == .systemMedium || knowsToday ? "Nothing on now" : "Open Invictus to see your day")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer(minLength: 0)
@@ -187,20 +172,12 @@ struct NowWidgetView: View {
 
     /// Nil for a block later today, "Tomorrow", or the weekday for one further off.
     private func dayLabel(_ item: WidgetSnapshot.Item) -> String? {
-        let calendar = LondonDay.calendar
-        let today = calendar.startOfDay(for: entry.date)
-        let day = calendar.startOfDay(for: item.start)
-        let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+        let days = WidgetDay.days(from: entry.date, to: item.start)
         if days <= 0 { return nil }
-        return days == 1 ? "Tomorrow" : NowWidgetView.text(item.start, format: "EEE")
+        return days == 1 ? "Tomorrow" : NowWidgetView.text(WidgetDay.start(of: item.start), format: "EEE")
     }
 
-    /// The snapshot was written today, or holds a block of today.
-    private var knowsToday: Bool {
-        guard let snapshot = entry.snapshot else { return false }
-        let moments = [snapshot.writtenAt] + (snapshot.later ?? []).map { $0.start }
-        return moments.contains { LondonDay.calendar.isDate($0, inSameDayAs: entry.date) }
-    }
+    private var knowsToday: Bool { entry.snapshot?.knowsDay(of: entry.date) ?? false }
 
     /// "08:00" in London time, as the app shows it.
     static func clock(_ date: Date) -> String {

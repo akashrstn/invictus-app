@@ -78,6 +78,27 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.changeDates(after: at(90)), [at(150), at(180), at(480)])
     }
 
+    /// His day runs from 04:00: a block at 00:30 is still tonight's.
+    func testTheWidgetsDayTurnsAtFour() throws {
+        func at(_ text: String) throws -> Date { try XCTUnwrap(ISOTime.parse(text)) }
+        let evening = try at("2027-01-12T23:00:00Z")
+        XCTAssertEqual(WidgetDay.days(from: evening, to: try at("2027-01-13T00:30:00Z")), 0)
+        XCTAssertEqual(WidgetDay.days(from: evening, to: try at("2027-01-13T04:00:00Z")), 1)
+        XCTAssertEqual(WidgetDay.turns(after: evening), [try at("2027-01-13T04:00:00Z"), try at("2027-01-14T04:00:00Z")])
+        XCTAssertEqual(WidgetDay.turns(after: try at("2027-01-13T02:00:00Z")).first, try at("2027-01-13T04:00:00Z"))
+        XCTAssertEqual(WidgetDay.turns(after: try at("2027-07-01T10:00:00Z")).first, try at("2027-07-02T03:00:00Z"), "summer time")
+    }
+
+    func testTheWidgetKnowsOnlyTheDaysItWasToldAbout() throws {
+        func at(_ text: String) throws -> Date { try XCTUnwrap(ISOTime.parse(text)) }
+        let block = WidgetSnapshot.Item(title: "Module A", start: try at("2027-01-13T09:00:00Z"),
+                                        end: try at("2027-01-13T10:00:00Z"), areaHex: "#E3175B", firstStep: nil)
+        let snapshot = WidgetSnapshot.make(items: [block], at: try at("2027-01-12T21:00:00Z"))
+        XCTAssertTrue(snapshot.knowsDay(of: try at("2027-01-13T02:00:00Z")), "still the day it was written")
+        XCTAssertTrue(snapshot.knowsDay(of: try at("2027-01-13T12:00:00Z")), "it holds a block of that day")
+        XCTAssertFalse(snapshot.knowsDay(of: try at("2027-01-14T12:00:00Z")))
+    }
+
     func testJSONRoundTripThroughAFile() throws {
         let snapshot = WidgetSnapshot.make(items: day, at: at(90))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
