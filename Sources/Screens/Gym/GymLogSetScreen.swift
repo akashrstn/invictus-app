@@ -24,7 +24,7 @@ struct GymLogSetScreen: View {
         let position = (split.slots.firstIndex(of: slot) ?? 0) + 1
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack {
-                GymBackButton(title: name) { route = .exercise(slot: slot.key) }
+                GymBackButton(title: name, identifier: "gym.log.back") { route = .exercise(slot: slot.key) }
                 Spacer()
                 Text("\(position) of \(split.slots.count)")
                     .font(.system(size: Tokens.Text.sm))
