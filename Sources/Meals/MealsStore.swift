@@ -28,7 +28,7 @@ final class MealsStore {
     /// A fresh object from a sync. A local change the server now shows is dropped; one it does
     /// not show yet stays (its action is still queued).
     func serverUpdate(_ fresh: MealsPayload) {
-        payload = fresh
+        if payload != fresh { payload = fresh }
         let all = fresh.days.flatMap(\.meals)
         localSwaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
         localStates = localStates.filter { id, state in all.first { $0.id == id }?.state != state }

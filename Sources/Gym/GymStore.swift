@@ -81,7 +81,7 @@ final class GymStore {
 
     /// A fresh payload from a sync. A local session the server has seen ended is cleared.
     func serverUpdate(_ fresh: GymPayload) {
-        payload = fresh
+        if payload != fresh { payload = fresh }
         let today = DayKey.key(for: now())
         if earlier.contains(where: { $0.day != today }) {
             earlier.removeAll { $0.day != today }

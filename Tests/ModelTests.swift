@@ -102,6 +102,42 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(ISOTime.string(from: expected), "2027-01-12T08:00:00Z")
     }
 
+    /// The digit reader and the formatters give the same moment for every form both can read.
+    func testQuickTimesMatchTheFormatters() throws {
+        let days = ["1970-01-01", "1999-12-31", "2000-02-29", "2024-02-29", "2026-03-01", "2026-12-23", "2027-01-12", "2100-02-28"]
+        let clocks = ["00:00:00", "04:05:06", "23:59:59"]
+        for day in days {
+            for clock in clocks {
+                for zone in ["Z", "+00:00", "+01:00", "-05:30", ".250Z", ".007+01:00"] {
+                    let text = "\(day)T\(clock)\(zone)"
+                    let quick = try XCTUnwrap(ISOTime.quick(text), text)
+                    let slow = try XCTUnwrap(ISOTime.slow(text), text)
+                    XCTAssertEqual(quick.timeIntervalSince(slow), 0, accuracy: 0.002, text)
+                }
+            }
+        }
+        for text in ["", "tomorrow", "2027-01-12", "2027-01-12T08:00Z", "2026-02-29T08:00:00Z", "2027-13-01T08:00:00Z",
+                     "2027-01-12T24:00:00Z", "2027-01-12T08:00:00.2Z", "2027-01-12T08:00:00+0100", "2027-01-12T08:00:00Zx",
+                     "２０２７-01-12T08:00:00Z"] {
+            XCTAssertNil(ISOTime.quick(text), text)
+        }
+    }
+
+    /// Printed for the record (CI log): what the digit reader saves on the usual server form.
+    func testQuickTimesAreFasterThanTheFormatters() {
+        let text = "2027-01-12T08:00:00Z"
+        func seconds(_ read: () -> Date?) -> Double {
+            let start = Date()
+            for _ in 0..<5000 { _ = read() }
+            return Date().timeIntervalSince(start)
+        }
+        _ = ISOTime.slow(text)
+        let slow = seconds { ISOTime.slow(text) }
+        let quick = seconds { ISOTime.parse(text) }
+        print("measured [ISOTime 5000 reads] formatters \(slow) s, quick \(quick) s")
+        XCTAssertLessThan(quick, slow)
+    }
+
     func testBlockArea() {
         func area(_ kind: String, _ linkType: String = "none") -> BlockArea {
             Block(id: "x", day: "2027-01-12", startAt: "", endAt: "", title: "t",

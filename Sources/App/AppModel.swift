@@ -175,6 +175,7 @@ final class AppModel {
             .first(where: { $0.id == blockId }) else { return }
         if block.state == Block.statePlanned {
             focus.actions?.start(blockId)
+            Haptics.play(.start)
         }
         focus.start(block: block)
     }

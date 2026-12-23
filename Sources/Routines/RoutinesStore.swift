@@ -26,7 +26,7 @@ final class RoutinesStore {
     /// A fresh object from a sync. A local tick the server now agrees with is dropped; one it does
     /// not know yet stays (its action is still queued).
     func serverUpdate(_ fresh: RoutinesPayload) {
-        payload = fresh
+        if payload != fresh { payload = fresh }
         localTicks = localTicks.filter { key, value in
             let parts = key.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard parts.count == 3, let step = Int(parts[2]) else { return false }

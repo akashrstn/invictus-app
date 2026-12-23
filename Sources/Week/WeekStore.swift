@@ -32,7 +32,7 @@ final class WeekStore {
             localDecisions = [:]
             localChunks = [:]
         }
-        payload = fresh
+        if payload != fresh { payload = fresh }
         localDecisions = localDecisions.filter { id, mine in
             guard let task = fresh.carried.first(where: { $0.id == id }) else { return false }
             return task.decision != mine.decision || task.day != mine.day
@@ -133,11 +133,7 @@ enum WeekWords {
     /// "Mon 14 Dec" for a day key.
     static func day(_ key: String) -> String {
         guard let noon = DayKey.date(day: key, hour: 12, minute: 0) else { return key }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = DayKey.calendar.timeZone
-        format.dateFormat = "EEE d MMM"
-        return format.string(from: noon)
+        return LondonFormat.weekdayAndDay.string(from: noon)
     }
 
     /// "Mon" for a day key.
@@ -148,11 +144,7 @@ enum WeekWords {
     /// "Sunday 6 December" for the header.
     static func header(_ key: String) -> String {
         guard let noon = DayKey.date(day: key, hour: 12, minute: 0) else { return key }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = DayKey.calendar.timeZone
-        format.dateFormat = "EEEE d MMMM"
-        return format.string(from: noon)
+        return LondonFormat.longDay.string(from: noon)
     }
 
     static func carriedButton(_ undecided: Int) -> String {
