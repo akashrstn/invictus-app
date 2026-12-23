@@ -46,6 +46,9 @@ targets:
         # Only the custom keys (SentryDSN); the generated Info.plist adds the rest and merges this.
         INFOPLIST_FILE: Config/Invictus-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Invictus
+        # Home screen icon: Sources/Resources/Assets.xcassets/AppIcon (one 1024 px image; iOS makes
+        # the smaller, dark and tinted versions). Assets/icon.png is the same picture for the SideStore source.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
