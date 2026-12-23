@@ -257,7 +257,11 @@ final class ActionQueue {
         let at = ahead.map { $0 + 1 } ?? current
         // Older ones can only matter again if the clock goes back more than a day.
         newestAt = newestAt.filter { $0.value > current - day }
-        for key in keys { newestAt[key] = at }
+        for key in keys {
+            // Sets logged side by side can carry a time below the newest: the session's end follows the newest.
+            let known = newestAt[key].map { $0 < current + day ? $0 : at } ?? at
+            newestAt[key] = max(known, at)
+        }
         return at
     }
 
