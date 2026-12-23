@@ -176,8 +176,10 @@ final class SyncEngine {
                     cached[row.id] = item
                 }
             }
+            // A block placed on the phone and still queued is not on the server yet: it stays.
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetNewBlock, createdOnly: true)
             let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.blocks ?? []).map { $0.text })
-            for id in remove {
+            for id in remove.subtracting(mine) {
                 if let item = cached[id] { context.delete(item) }
             }
         }

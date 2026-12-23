@@ -56,6 +56,10 @@ final class QueuedAction {
 
 extension QueuedAction {
     static let targetBlock = "block"
+    /// A block's times (move_block): `previousValue` is "start|end".
+    static let targetBlockTime = "block_time"
+    /// A block made on the phone (place_task, place_chunks).
+    static let targetNewBlock = "new_block"
     static let targetSmallTask = "small_task"
     static let targetPlannerTask = "planner_task"
     static let targetDeadline = "deadline"

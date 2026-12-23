@@ -528,6 +528,14 @@ final class FixtureServer: @unchecked Sendable {
             dropped = nil
         case "replan_blocks":
             dropped = replanBlocksLocked(data)
+        case "move_block":
+            dropped = moveBlockLocked(data)
+        case "missed_tomorrow":
+            dropped = missedTomorrowLocked(data)
+        case "place_task":
+            dropped = placeTaskLocked(data)
+        case "place_chunks":
+            dropped = placeChunksLocked(data)
         case "add_small_task":
             if let taskId = data["id"] as? String {
                 if row(in: "small_tasks", id: taskId) == nil {
@@ -982,6 +990,91 @@ final class FixtureServer: @unchecked Sendable {
         }
         block["state"] = state
         put(block, in: "blocks")
+        return nil
+    }
+
+    // The planner's day actions, with the real server's main checks (its own tests cover the rest).
+
+    private func overlapsLocked(day: String, start: String, end: String, except: String? = nil) -> Bool {
+        guard let from = ISOTime.parse(start), let to = ISOTime.parse(end) else { return true }
+        return (tables["blocks"] ?? []).contains { block in
+            guard (block["day"] as? String) == day, (block["id"] as? String) != except,
+                  !["done", "not_needed"].contains(block["state"] as? String ?? ""),
+                  let a = ISOTime.parse(block["start_at"] as? String ?? ""),
+                  let b = ISOTime.parse(block["end_at"] as? String ?? "") else { return false }
+            return a < to && b > from
+        }
+    }
+
+    private func addBlockLocked(id: String, day: String, start: String, minutes: Int, title: String, kind: String,
+                                extra: [String: Any] = [:]) -> String? {
+        guard let from = ISOTime.parse(start) else { return "bad start_at" }
+        let end = ISOTime.string(from: from.addingTimeInterval(TimeInterval(minutes) * 60))
+        if overlapsLocked(day: day, start: start, end: end) { return "overlap" }
+        var block: [String: Any] = ["id": id, "plan_id": "planner", "day": day, "start_at": start, "end_at": end,
+                                    "title": title, "kind": kind, "link_type": "none", "state": "planned"]
+        block.merge(extra) { _, new in new }
+        put(block, in: "blocks")
+        return nil
+    }
+
+    private func moveBlockLocked(_ data: [String: Any]) -> String? {
+        guard let id = data["block_id"] as? String, var block = row(in: "blocks", id: id) else { return "no such block" }
+        guard (block["kind"] as? String) != "fixed" else { return "fixed block" }
+        guard (block["state"] as? String) == "planned" else { return "not planned" }
+        guard let start = data["start_at"] as? String, let end = data["end_at"] as? String,
+              let from = ISOTime.parse(start) else { return "bad slot" }
+        if from < clock() { return "slot in the past" }
+        if overlapsLocked(day: block["day"] as? String ?? "", start: start, end: end, except: id) { return "overlap" }
+        block["start_at"] = start
+        block["end_at"] = end
+        put(block, in: "blocks")
+        return nil
+    }
+
+    private func missedTomorrowLocked(_ data: [String: Any]) -> String? {
+        guard let id = data["block_id"] as? String, let newId = data["new_block_id"] as? String,
+              var block = row(in: "blocks", id: id) else { return "no such block" }
+        guard (block["kind"] as? String) != "fixed" else { return "fixed block" }
+        guard (block["state"] as? String) == "planned" else { return "not planned" }
+        guard let from = ISOTime.parse(block["start_at"] as? String ?? ""),
+              let to = ISOTime.parse(block["end_at"] as? String ?? "") else { return "bad slot" }
+        let day = DayKey.key(block["day"] as? String ?? today, addingDays: 1)
+        guard let start = DayKey.date(day: day, hour: 8, minute: 0) else { return "bad day" }
+        let dropped = addBlockLocked(id: newId, day: day, start: ISOTime.string(from: start),
+                                     minutes: Int(to.timeIntervalSince(from) / 60),
+                                     title: block["title"] as? String ?? "", kind: block["kind"] as? String ?? "life")
+        if dropped != nil { return dropped }
+        block["state"] = "not_needed"
+        put(block, in: "blocks")
+        return nil
+    }
+
+    private func placeTaskLocked(_ data: [String: Any]) -> String? {
+        guard let taskId = data["task_id"] as? String, let task = row(in: "tasks", id: taskId) else { return "no such task" }
+        guard let id = data["block_id"] as? String, let day = data["day"] as? String,
+              let start = data["start_at"] as? String, let minutes = data["minutes"] as? Int else { return "bad minutes" }
+        let title = task["title"] as? String ?? ""
+        return addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
+                              extra: ["link_type": "routine", "link": title])
+    }
+
+    private func placeChunksLocked(_ data: [String: Any]) -> String? {
+        guard let day = data["day"] as? String, let items = data["items"] as? [[String: Any]], !items.isEmpty else {
+            return "no items"
+        }
+        for item in items {
+            guard let ref = item["chunk"] as? String, let id = item["block_id"] as? String,
+                  let start = item["start_at"] as? String,
+                  let chunk = FixtureServer.nightChunks.first(where: { ($0["id"] as? String) == ref }) else {
+                return "no such chunk"
+            }
+            let dropped = addBlockLocked(id: id, day: day, start: start,
+                                         minutes: item["minutes"] as? Int ?? chunk["min"] as? Int ?? 30,
+                                         title: chunk["title"] as? String ?? "", kind: chunk["kind"] as? String ?? "life",
+                                         extra: ["chunk_id": ref, "first_step": chunk["first"] as? String ?? ""])
+            if dropped != nil { return dropped }
+        }
         return nil
     }
 

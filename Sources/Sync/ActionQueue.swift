@@ -17,6 +17,31 @@ struct ActionDraft {
         ActionDraft(type: "replan_blocks", data: ["day": day, "moves": moves])
     }
 
+    // MARK: The planner's day actions (src/planner/day-actions.js): the client makes block ids.
+
+    /// Moves a planned block to another time on its day.
+    static func moveBlock(_ id: String, start: Date, end: Date) -> ActionDraft {
+        ActionDraft(type: "move_block", data: ["block_id": id, "start_at": ISOTime.string(from: start),
+                                               "end_at": ISOTime.string(from: end)])
+    }
+    /// Off today and onto tomorrow, in the first gap the server finds there.
+    static func missedTomorrow(_ id: String, newBlockId: String) -> ActionDraft {
+        ActionDraft(type: "missed_tomorrow", data: ["block_id": id, "new_block_id": newBlockId])
+    }
+    /// An open to-do onto a day at a time.
+    static func placeTask(_ taskId: String, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
+        ActionDraft(type: "place_task", data: ["task_id": taskId, "block_id": blockId, "day": day,
+                                               "start_at": ISOTime.string(from: start), "minutes": minutes])
+    }
+    /// A board chunk onto a day at a time. `title`, `kind` and `first` are only for showing it on
+    /// the phone at once; the server reads its own.
+    static func placeChunk(_ chunk: NightChunk, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
+        ActionDraft(type: "place_chunks", data: ["day": day, "items": [
+            ["chunk": chunk.id, "block_id": blockId, "start_at": ISOTime.string(from: start), "minutes": minutes,
+             "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
+        ]])
+    }
+
     static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "title": title, "area": area]
         if let module { data["module"] = module }
@@ -251,6 +276,27 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetPick
             action.targetId = data["pick_id"] as? String
             action.optimisticValue = "removed"
+        case "missed_tomorrow":
+            action.targetKind = QueuedAction.targetBlock
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = Block.stateNotNeeded
+        case "move_block":
+            action.targetKind = QueuedAction.targetBlockTime
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = data["start_at"] as? String
+        case "place_task":
+            action.targetKind = QueuedAction.targetNewBlock
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = Block.statePlanned
+            action.createdTarget = true
+        case "place_chunks":
+            // The phone places one chunk an action, so a refusal names the chunk it is about.
+            let item = (data["items"] as? [[String: Any]])?.first
+            action.targetKind = QueuedAction.targetNewBlock
+            action.targetId = item?["block_id"] as? String
+            action.targetTitle = item?["title"] as? String
+            action.optimisticValue = Block.statePlanned
+            action.createdTarget = true
         case "replan_blocks":
             action.targetKind = QueuedAction.targetReplan
             action.targetId = data["day"] as? String
@@ -292,6 +338,16 @@ final class ActionQueue {
             action.targetTitle = row.title
             action.previousValue = row.state
             row.state = value
+        case QueuedAction.targetBlockTime:
+            guard let row = try block(id), let end = action.dataObject["end_at"] as? String else { return }
+            action.targetTitle = row.title
+            // Kept once: applied again after a sync, the row may already show the new time.
+            if action.previousValue == nil { action.previousValue = row.startAt + "|" + row.endAt }
+            row.startAt = value
+            row.endAt = end
+        case QueuedAction.targetNewBlock:
+            guard try block(id) == nil else { return }
+            try insertPlacedBlock(id: id, action: action)
         case QueuedAction.targetSmallTask:
             if let row = try smallTask(id) {
                 if action.createdTarget { return }
@@ -364,6 +420,13 @@ final class ActionQueue {
         case QueuedAction.targetBlock:
             guard let row = try block(id), row.state == value, let before = action.previousValue else { return }
             row.state = before
+        case QueuedAction.targetBlockTime:
+            let before = (action.previousValue ?? "").split(separator: "|").map(String.init)
+            guard let row = try block(id), row.startAt == value, before.count == 2 else { return }
+            row.startAt = before[0]
+            row.endAt = before[1]
+        case QueuedAction.targetNewBlock:
+            if let row = try block(id) { context.delete(row) }
         case QueuedAction.targetSmallTask:
             guard let row = try smallTask(id) else { return }
             if action.createdTarget {
@@ -402,6 +465,32 @@ final class ActionQueue {
         default:
             return
         }
+    }
+
+    /// A to-do or a chunk just placed: its block shows at once, and the server's row replaces it.
+    private func insertPlacedBlock(id: String, action: QueuedAction) throws {
+        let data = action.dataObject
+        guard let day = data["day"] as? String else { return }
+        let made: Block
+        if action.type == "place_task" {
+            guard let taskId = data["task_id"] as? String, let task = try plannerTask(taskId),
+                  let startAt = data["start_at"] as? String, let start = ISOTime.parse(startAt),
+                  let minutes = data["minutes"] as? Int else { return }
+            action.targetTitle = task.title
+            made = Block(id: id, day: day, startAt: startAt,
+                         endAt: ISOTime.string(from: start.addingTimeInterval(TimeInterval(minutes) * 60)),
+                         title: task.title, kind: "health", linkType: "routine", link: task.title)
+        } else {
+            guard let item = (data["items"] as? [[String: Any]])?.first,
+                  let startAt = item["start_at"] as? String, let start = ISOTime.parse(startAt),
+                  let minutes = item["minutes"] as? Int else { return }
+            let first = item["first"] as? String ?? ""
+            made = Block(id: id, day: day, startAt: startAt,
+                         endAt: ISOTime.string(from: start.addingTimeInterval(TimeInterval(minutes) * 60)),
+                         title: item["title"] as? String ?? "", kind: item["kind"] as? String ?? "life",
+                         chunkId: item["chunk"] as? String, firstStep: first.isEmpty ? nil : first)
+        }
+        context.insert(made)
     }
 
     /// A replan's moves on the cache: Now blocks take their new times, Later blocks are not
@@ -569,6 +658,15 @@ final class ActionQueue {
                 return "Your day changed before the replan arrived, so nothing moved. Open Replan to check it again."
             }
         }
+        if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block"
+            switch reason {
+            case "overlap", "no room": return "\(name) didn't fit there any more, so it stays as it was."
+            case "slot in the past": return "That time has passed, so \(name) stays as it was."
+            case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
+            default: break
+            }
+        }
         let what: String
         switch type {
         case "tick_block", "tick_small_task", "tick_task", "tick_deadline": what = "A tick"
@@ -577,6 +675,8 @@ final class ActionQueue {
         case "untick_block", "untick_task", "untick_deadline": what = "An untick"
         case "not_needed_block": what = "A not needed mark"
         case "start_block": what = "A start"
+        case "move_block", "missed_tomorrow": what = "A move"
+        case "place_task", "place_chunks": what = "A new block"
         case "replan_from_now", "replan_blocks": what = "A replan"
         case "add_small_task": what = "A new small task"
         case "drop_small_task": what = "A dropped small task"
