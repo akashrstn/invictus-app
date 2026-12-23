@@ -28,19 +28,22 @@ final class WeekStore {
     /// A fresh object from a sync. A local choice the server now agrees with is dropped; one it
     /// does not know yet stays (its action is still queued).
     func serverUpdate(_ fresh: WeekPayload) {
+        // Each map is assigned only when it changes: an equal one would still redraw the screen.
         if fresh.week != payload.week {
-            localDecisions = [:]
-            localChunks = [:]
+            if !localDecisions.isEmpty { localDecisions = [:] }
+            if !localChunks.isEmpty { localChunks = [:] }
         }
-        payload = fresh
-        localDecisions = localDecisions.filter { id, mine in
+        if payload != fresh { payload = fresh }
+        let keptDecisions = localDecisions.filter { id, mine in
             guard let task = fresh.carried.first(where: { $0.id == id }) else { return false }
             return task.decision != mine.decision || task.day != mine.day
         }
-        localChunks = localChunks.filter { id, mine in
+        if keptDecisions != localDecisions { localDecisions = keptDecisions }
+        let keptChunks = localChunks.filter { id, mine in
             guard let chunk = fresh.chunks.first(where: { $0.id == id }) else { return mine.picked }
             return chunk.picked != mine.picked || chunk.day != mine.day
         }
+        if keptChunks != localChunks { localChunks = keptChunks }
     }
 
     // MARK: - What the screen shows
@@ -133,11 +136,7 @@ enum WeekWords {
     /// "Mon 14 Dec" for a day key.
     static func day(_ key: String) -> String {
         guard let noon = DayKey.date(day: key, hour: 12, minute: 0) else { return key }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = DayKey.calendar.timeZone
-        format.dateFormat = "EEE d MMM"
-        return format.string(from: noon)
+        return LondonFormat.weekdayAndDay.string(from: noon)
     }
 
     /// "Mon" for a day key.
@@ -148,11 +147,7 @@ enum WeekWords {
     /// "Sunday 6 December" for the header.
     static func header(_ key: String) -> String {
         guard let noon = DayKey.date(day: key, hour: 12, minute: 0) else { return key }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = DayKey.calendar.timeZone
-        format.dateFormat = "EEEE d MMMM"
-        return format.string(from: noon)
+        return LondonFormat.longDay.string(from: noon)
     }
 
     static func carriedButton(_ undecided: Int) -> String {

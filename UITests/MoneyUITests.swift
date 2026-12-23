@@ -45,4 +45,33 @@ final class MoneyUITests: XCTestCase {
         // the tab bar stays on both pages
         XCTAssertTrue(tab.isHittable)
     }
+
+    /// A swipe back in Gym leaves the accounts page, open on another tab, where it was.
+    func testSwipeInGymLeavesMoneyAlone() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
+        app.launch()
+        let money = app.buttons["tab.money"]
+        XCTAssertTrue(money.waitForExistence(timeout: 20))
+        money.tap()
+        let accounts = app.buttons["money.accounts"]
+        XCTAssertTrue(accounts.waitForExistence(timeout: 15))
+        accounts.tap()
+        let page = app.staticTexts["screen.money.accounts"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+
+        app.buttons["tab.gym"].tap()
+        let start = app.buttons["gym.next.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let exercise = app.staticTexts["screen.gym.exercise"]
+        XCTAssertTrue(exercise.waitForExistence(timeout: 5))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
+        XCTAssertTrue(exercise.waitForNonExistence(timeout: 5))
+
+        XCTAssertTrue(money.waitForExistence(timeout: 5))
+        money.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+    }
 }

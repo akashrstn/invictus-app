@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Hand-written shared pieces built on the generated tokens.
 
@@ -193,6 +194,52 @@ enum Motion {
     }
     static func screen(_ reduce: Bool) -> Animation {
         reduce ? .easeOut(duration: Tokens.Duration.micro) : .timingCurve(curve, duration: Tokens.Duration.long)
+    }
+    /// Motion that follows a finger (drag release, sheet snap, swipe return). A spring keeps the
+    /// gesture's speed and can be grabbed mid-flight; no bounce. Taps and state changes keep the
+    /// ease-out above. Reduce Motion: a short fade.
+    /// Perceived length of the gesture spring.
+    static let settleDuration: Double = 0.35
+    static func settle(_ reduce: Bool) -> Animation {
+        reduce ? .easeOut(duration: Tokens.Duration.micro) : .snappy(duration: settleDuration)
+    }
+}
+
+/// One haptic per meaning. Short, never on scroll. Off when `Haptics.enabledKey` is false.
+enum Haptic: Equatable {
+    case start, done, drop, undo, error
+}
+
+enum Haptics {
+    static let enabledKey = "haptics.enabled"
+
+    static func isEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: enabledKey) as? Bool ?? true
+    }
+
+    /// The UIKit generator kind for each meaning, so the mapping is testable without a device.
+    enum Kind: Equatable { case impactLight, impactSoft, selection, success, error }
+
+    static func kind(_ haptic: Haptic) -> Kind {
+        switch haptic {
+        case .start: .impactLight
+        case .done: .success
+        case .drop: .selection
+        case .undo: .impactSoft
+        case .error: .error
+        }
+    }
+
+    @MainActor
+    static func play(_ haptic: Haptic, defaults: UserDefaults = .standard) {
+        guard isEnabled(defaults) else { return }
+        switch kind(haptic) {
+        case .impactLight: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .impactSoft: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        case .selection: UISelectionFeedbackGenerator().selectionChanged()
+        case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
     }
 }
 

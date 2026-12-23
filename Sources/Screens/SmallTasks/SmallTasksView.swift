@@ -30,7 +30,7 @@ struct SmallTasksView: View {
     }
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
-    private var today: String { DayKey.key(for: fixedNow ?? Date()) }
+    private var today: String { DayKey.key(for: fixedNow ?? AppClock.now()) }
     private var plannerMode: Bool { syncStates.first?.plannerTasksEnabled == true }
     private var fieldPrompt: String { plannerMode ? "New task" : "New small task" }
 
@@ -227,6 +227,7 @@ struct SmallTasksView: View {
         row(title: task.title, area: selectedList == .todo ? task.area : nil,
             identifier: "task.\(task.id)", done: task.doneAt != nil, canUntick: true,
             flagged: false, deleteTitle: "Delete", onTick: {
+                Haptics.play(task.doneAt == nil ? .done : .undo)
                 withAnimation(animation) {
                     let draft: ActionDraft = task.doneAt == nil ? .tickTask(task.id) : .untickTask(task.id)
                     actions?.perform(draft)
@@ -308,6 +309,7 @@ struct SmallTasksView: View {
     private func tick(_ task: SmallTask) {
         guard task.state == SmallTask.stateOpen else { return }
         let id = task.id
+        Haptics.play(.done)
         withAnimation(animation) {
             tickedHere.insert(id)
             actions?.tick(id)

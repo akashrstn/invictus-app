@@ -147,6 +147,7 @@ final class CaptureCenter {
     }
 
     func undo(_ toast: CaptureToast) {
+        Haptics.play(.undo)
         engine?.perform(.undoCapture(toast.captureId))
         if self.toast?.id == toast.id { self.toast = nil }
     }

@@ -833,4 +833,72 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(response.deadlines)
         XCTAssertEqual(response.marker, 41)
     }
+
+    private func answer(_ json: String) throws -> SyncResponse {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(SyncResponse.self, from: Data(json.utf8))
+    }
+
+    private func rows(marker: Int, blockTitle: String, taskState: String = "open") -> String {
+        """
+        {"marker": \(marker), "full": false, "gone": {}, "settings": {"night_lock": "off"},
+         "changed": {
+           "blocks": [{"id": "b1", "plan_id": "p1", "day": "2027-01-12", "start_at": "2027-01-12T08:00:00Z",
+                       "end_at": "2027-01-12T09:30:00Z", "title": "\(blockTitle)", "kind": "study",
+                       "link_type": "none", "state": "planned", "changed_at": "x"}],
+           "small_tasks": [{"id": "t1", "title": "Post a parcel", "area": "Free time", "created_day": "2027-01-11",
+                            "state": "\(taskState)", "carried_days": 1, "changed_at": "x"}],
+           "settings": [{"key": "wake_time", "value": 7, "changed_at": "x"}]}}
+        """
+    }
+
+    /// An answer that repeats what the phone holds writes no row again, so no list redraws and
+    /// only the sync marker is saved.
+    func testARepeatedAnswerWritesNoRowAgain() throws {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let context = container.mainContext
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: container, api: api)
+        try engine.apply(answer(rows(marker: 1, blockTitle: "Read")))
+
+        var written: [String] = []
+        let watch = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: context, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                written += context.changedModelsArray.map { String(describing: type(of: $0)) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        try engine.apply(answer(rows(marker: 2, blockTitle: "Read")))
+        XCTAssertEqual(written.filter { $0 != "SyncState" }, [])
+        XCTAssertEqual(try SyncState.current(in: context).marker, 2)
+    }
+
+    /// The other side: a changed row, a row gone and a full answer all still arrive.
+    func testChangedAndGoneRowsStillArrive() throws {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let context = container.mainContext
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: container, api: api)
+        try engine.apply(answer(rows(marker: 1, blockTitle: "Read")))
+        try engine.apply(answer(rows(marker: 2, blockTitle: "Write", taskState: "done")))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Block>()).map(\.title), ["Write"])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<SmallTask>()).map(\.state), ["done"])
+
+        // Nothing for any table: everything stays.
+        try engine.apply(answer(#"{"marker": 3, "full": false, "changed": {}, "gone": {}}"#))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Block>()).count, 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Setting>()).count, 2)
+
+        // Only ids that went.
+        try engine.apply(answer(#"{"marker": 4, "full": false, "changed": {}, "gone": {"blocks": ["b1"]}}"#))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Block>()).count, 0)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<SmallTask>()).count, 1)
+
+        // A full answer that names nothing empties the tables.
+        try engine.apply(answer(#"{"marker": 5, "full": true, "changed": {}, "gone": {}}"#))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<SmallTask>()).count, 0)
+    }
 }

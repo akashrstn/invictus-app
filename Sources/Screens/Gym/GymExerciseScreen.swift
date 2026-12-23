@@ -37,6 +37,54 @@ struct GymAccentButtonStyle: ButtonStyle {
     }
 }
 
+/// One of a few choices, in the look of Today's Compact and Detailed switch: a capsule as wide as
+/// the screen, the choice in the day's accent, each side a full touch target.
+struct GymChoiceBar<Option: Hashable>: View {
+    let label: String
+    let options: [Option]
+    let title: (Option) -> String
+    let selected: Option
+    let accent: Color
+    let choose: (Option) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumb
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        HStack(spacing: Tokens.Space.s1) {
+            ForEach(options, id: \.self) { option in
+                let on = option == selected
+                Button {
+                    withAnimation(reduceMotion ? nil : Motion.state(false)) { choose(option) }
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(on ? Tokens.Gym.on : palette.ink)
+                        .padding(.horizontal, Tokens.Space.s2)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                        .background {
+                            if on {
+                                Capsule().fill(accent)
+                                    .matchedGeometryEffect(id: "thumb", in: thumb)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(palette.paper2))
+        .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+}
+
 /// Pick 13C: progress leads as a line chart, then today's suggested step, then the set rows,
 /// then the last sessions. No tab bar here; the + stays.
 struct GymExerciseScreen: View {
@@ -92,12 +140,8 @@ struct GymExerciseScreen: View {
                 }
 
                 if slot.isPickOne {
-                    Picker("Exercise", selection: Binding(
-                        get: { gym.chosen(slot) },
-                        set: { gym.swap(slot: slot, to: $0, split: split.name) })) {
-                        ForEach(slot.options, id: \.self) { Text($0).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    GymChoiceBar(label: "Exercise", options: slot.options, title: { $0 }, selected: gym.chosen(slot),
+                                 accent: accent) { gym.swap(slot: slot, to: $0, split: split.name) }
                     .accessibilityIdentifier("gym.pick")
                 }
 
@@ -307,10 +351,8 @@ struct GymProgressChart: View {
         let palette = Tokens.Palette.dark
         let shown = visible()
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            Picker("Range", selection: $range) {
-                ForEach(GymChartRange.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            GymChoiceBar(label: "Range", options: GymChartRange.allCases, title: { $0.rawValue }, selected: range,
+                         accent: accent) { range = $0 }
             .accessibilityIdentifier("gym.range")
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 HStack(spacing: Tokens.Space.s4) {

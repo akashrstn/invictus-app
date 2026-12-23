@@ -5,6 +5,20 @@ enum GymRoute: Equatable {
     case split
     case exercise(slot: String)
     case log(slot: String, setNo: Int)
+
+    /// The exercise open, also while a set of it is being logged.
+    var slotKey: String? {
+        switch self {
+        case .split: return nil
+        case .exercise(let slot): return slot
+        case .log(let slot, _): return slot
+        }
+    }
+
+    var setNo: Int? {
+        if case .log(_, let setNo) = self { return setNo }
+        return nil
+    }
 }
 
 /// The day's accent (design.md pick 12): one bright colour per split, text on it near-black.
@@ -34,31 +48,52 @@ struct GymView: View {
         ZStack {
             Tokens.Palette.dark.paper.ignoresSafeArea()
             if let split = currentSplit(gym) {
-                switch route {
-                case .split:
-                    GymSplitScreen(split: split, splits: gym.payload.splits, picked: $picked, route: $route)
-                        .transition(.opacity)
-                case .exercise(let key):
-                    if let slot = split.slots.first(where: { $0.key == key }) {
-                        GymExerciseScreen(split: split, slot: slot, route: $route)
-                            .transition(reduceMotion ? .opacity : .move(edge: .trailing))
-                    }
-                case .log(let key, let setNo):
-                    if let slot = split.slots.first(where: { $0.key == key }) {
-                        GymLogSetScreen(split: split, slot: slot, setNo: setNo, route: $route)
-                            .transition(reduceMotion ? .opacity : .move(edge: .trailing))
-                    }
+                let slot = split.slots.first { $0.key == route.slotKey }
+                // The screens lie on each other: opening one slides it over the last, going back
+                // slides it off again, and the one below keeps its place in the list.
+                GymSplitScreen(split: split, splits: gym.payload.splits, picked: $picked, route: animated)
+                    .covered(slot != nil)
+                if let slot {
+                    GymExerciseScreen(split: split, slot: slot, route: animated)
+                        .pushedScreen(paper: Tokens.Palette.dark.paper, isTop: route.setNo == nil) { route = .split }
+                        .covered(route.setNo != nil)
+                        .id(slot.key)
+                        .transition(slide)
+                        .zIndex(1)
+                }
+                if let slot, let setNo = route.setNo {
+                    GymLogSetScreen(split: split, slot: slot, setNo: setNo, route: animated)
+                        .pushedScreen(paper: Tokens.Palette.dark.paper, isTop: true) { route = .exercise(slot: slot.key) }
+                        .transition(slide)
+                        .zIndex(2)
                 }
             } else {
                 GymEmptyScreen()
             }
         }
         .environment(\.colorScheme, .dark)
-        .animation(.easeOut(duration: Tokens.Duration.short), value: route)
+        // The splits changed under an open exercise that is no longer among them.
+        .onChange(of: isRouteLost(gym)) { _, lost in
+            if lost { route = .split }
+        }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
-            tabBar.isHidden = now != .split
+            withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = now != .split }
         }
+    }
+
+    private var slide: AnyTransition { reduceMotion ? .opacity : .move(edge: .trailing) }
+
+    /// The route as the buttons set it. The swipe back sets `route` itself, on its own spring.
+    private var animated: Binding<GymRoute> {
+        Binding(get: { route }, set: { next in
+            withAnimation(Motion.state(reduceMotion)) { route = next }
+        })
+    }
+
+    private func isRouteLost(_ gym: GymStore) -> Bool {
+        guard let key = route.slotKey else { return false }
+        return !(currentSplit(gym)?.slots.contains { $0.key == key } ?? false)
     }
 
     private func currentSplit(_ gym: GymStore) -> GymSplit? {

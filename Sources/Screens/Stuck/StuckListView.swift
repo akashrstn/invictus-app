@@ -103,15 +103,8 @@ struct StuckListView: View {
 
     /// "Fri 4 Dec, 09:15" in London time; the text itself when it cannot be read.
     static func since(_ text: String) -> String {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = parser.date(from: text) ?? ISO8601DateFormatter().date(from: text)
-        guard let date else { return text }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "en_GB")
-        out.timeZone = TimeZone(identifier: "Europe/London")
-        out.dateFormat = "EEE d MMM, HH:mm"
-        return out.string(from: date)
+        guard let date = ISOTime.parse(text) else { return text }
+        return LondonFormat.dayAndTime.string(from: date)
     }
 
     @MainActor

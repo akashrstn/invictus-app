@@ -28,10 +28,14 @@ final class MealsStore {
     /// A fresh object from a sync. A local change the server now shows is dropped; one it does
     /// not show yet stays (its action is still queued).
     func serverUpdate(_ fresh: MealsPayload) {
-        payload = fresh
+        if payload != fresh { payload = fresh }
+        // Nothing local to settle (the usual sync): no map is assigned, so no screen redraws.
+        if localSwaps.isEmpty && localStates.isEmpty { return }
         let all = fresh.days.flatMap(\.meals)
-        localSwaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
-        localStates = localStates.filter { id, state in all.first { $0.id == id }?.state != state }
+        let swaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
+        if swaps != localSwaps { localSwaps = swaps }
+        let states = localStates.filter { id, state in all.first { $0.id == id }?.state != state }
+        if states != localStates { localStates = states }
     }
 
     /// The server refused a swap or a mark: it comes off, so the meal shows what the server has.

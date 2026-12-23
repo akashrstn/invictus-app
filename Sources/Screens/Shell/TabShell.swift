@@ -137,6 +137,7 @@ struct TabShell: View {
             ForEach(AppTab.allCases) { tab in
                 let shown = tab == selection
                 tabScreen(tab)
+                    .environment(\.isFrontScreen, shown && !model.focus.isShowing)
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)

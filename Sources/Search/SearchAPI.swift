@@ -93,15 +93,7 @@ enum SearchText {
     static func shortDay(_ text: String?) -> String {
         guard let text, text.count >= 10 else { return text ?? "" }
         let key = String(text.prefix(10))
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_GB")
-        parser.timeZone = TimeZone(identifier: "Europe/London")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: key) else { return key }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "en_GB")
-        out.timeZone = TimeZone(identifier: "Europe/London")
-        out.dateFormat = "d MMM"
-        return out.string(from: date)
+        guard let date = LondonFormat.dayKey.date(from: key) else { return key }
+        return LondonFormat.shortDay.string(from: date)
     }
 }

@@ -19,6 +19,8 @@ struct SettingsView: View {
     var onActivity: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSnapshot) private var isSnapshot
+    @AppStorage(Haptics.enabledKey) private var hapticsOn = true
     @State private var confirmingUnpair = false
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
@@ -54,6 +56,8 @@ struct SettingsView: View {
                     row("App version", version, id: "settings.version")
                 }
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+
+                hapticsRow
 
                 if let onStuck {
                     Button(action: onStuck) {
@@ -124,10 +128,45 @@ struct SettingsView: View {
     private var lastSyncedText: String {
         guard let lastSynced else { return "Not yet" }
         if now.timeIntervalSince(lastSynced) < 60 { return "Just now" }
+        return SettingsView.relative.localizedString(for: lastSynced, relativeTo: now)
+    }
+
+    private static let relative: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.unitsStyle = .full
-        return formatter.localizedString(for: lastSynced, relativeTo: now)
+        return formatter
+    }()
+
+    /// Haptics on or off for the whole app (Haptics.play reads the same key).
+    private var hapticsRow: some View {
+        HStack(spacing: Tokens.Space.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Haptics")
+                    .scaledFont(Tokens.Text.md)
+                    .foregroundStyle(palette.ink)
+                Text("A small tap when something starts, finishes or is undone")
+                    .scaledFont(Tokens.Text.sm)
+                    .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityHidden(true)
+            Spacer(minLength: Tokens.Space.s3)
+            if isSnapshot {
+                Text(hapticsOn ? "On" : "Off")
+                    .scaledFont(Tokens.Text.md)
+                    .foregroundStyle(palette.muted)
+            } else {
+                Toggle("Haptics", isOn: $hapticsOn)
+                    .labelsHidden()
+                    .tint(BlockArea.education.fill(palette))
+                    .accessibilityIdentifier("settings.haptics")
+            }
+        }
+        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.vertical, Tokens.Space.s2)
+        .frame(minHeight: Tokens.Size.control)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
     }
 
     private var divider: some View {
