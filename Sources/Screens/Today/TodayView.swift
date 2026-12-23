@@ -653,7 +653,7 @@ struct TodayView: View {
     /// A routine that is there again tomorrow by itself.
     private func isDailyRoutine(_ block: Block) -> Bool {
         guard block.linkType == "routine" else { return false }
-        return model.routines.payload.routine(named: block.link, title: block.title)?.isRoutine ?? false
+        return model.routines.payload.routine(named: block.link, title: block.title)?.isDaily ?? false
     }
 
     private func tomorrowAction(_ block: Block) -> (() -> Void)? {

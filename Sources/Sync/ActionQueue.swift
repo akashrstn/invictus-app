@@ -1023,6 +1023,9 @@ final class ActionQueue {
             default: break
             }
         }
+        if type == "untick_block", reason == "overlap" {
+            return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was."
+        }
         if type == "start_block", reason == "two cards already in progress" {
             return "Two other blocks are still started. End one of them, then start this one."
         }
