@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// The Goals tab: the last answer from GET /app/v1/goals and when it came, kept on the
-/// phone so the tab shows it with no signal.
+/// The goals on the You page: the last answer from GET /app/v1/goals and when it came, kept on the
+/// phone so the page shows it with no signal.
 @MainActor
 @Observable
 final class GoalsStore {

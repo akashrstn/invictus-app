@@ -30,7 +30,7 @@ final class SyncEngine {
 
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
-    private let container: ModelContainer
+    let container: ModelContainer
     /// The API, also used directly for reads that are not synced (N7: the audit log; N16: search
     /// and the Stuck list, online only).
     let api: APIClient
@@ -94,6 +94,7 @@ final class SyncEngine {
     @ObservationIgnored private var pendingForce = false
     @ObservationIgnored private var pendingFull = false
     @ObservationIgnored private var checkedPlannerTasks = false
+    @ObservationIgnored private var checkedDayTimes = false
     // Each payload as it was last written to SyncState: an equal one is not encoded again.
     @ObservationIgnored private var nightWritten = Written<NightPayload>()
     @ObservationIgnored private var gymWritten = Written<GymPayload>()
@@ -115,6 +116,13 @@ final class SyncEngine {
                     // An upgraded phone can have a current marker before it has ever fetched tasks.
                     response = probe
                 }
+            }
+            if state.dayTimesLoaded != true, response.full != true, !checkedDayTimes,
+               response.settings?[DayTimes.usualWakeKey] != nil {
+                // This phone synced before it knew day times: a change-only answer leaves out the ones
+                // already set (on the laptop), so it asks for everything once.
+                response = try await api.sync(since: 0)
+                checkedDayTimes = true
             }
             try apply(response)
             checkedPlannerTasks = true
@@ -166,7 +174,7 @@ final class SyncEngine {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
-        try queue.rewindPlannerTaskEdits()
+        try queue.rewindOrderedEdits()
 
         // Blocks
         if SyncEngine.touches(changed?.blocks, gone?.blocks, full: full) {
@@ -186,8 +194,10 @@ final class SyncEngine {
                     cached[row.id] = item
                 }
             }
+            // A block placed on the phone and still queued is not on the server yet: it stays.
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetNewBlock, createdOnly: true)
             let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.blocks ?? []).map { $0.text })
-            for id in remove {
+            for id in remove.subtracting(mine) {
                 if let item = cached[id] { context.delete(item) }
             }
         }
@@ -227,6 +237,35 @@ final class SyncEngine {
 
         if changed?.tasks != nil || gone?.tasks != nil {
             try applyPlannerTasks(changed?.tasks, gone: gone?.tasks ?? [], full: full)
+        }
+
+        // Wake and sleep times by day. An older server sends no key, and the cache stays.
+        if changed?.daySettings != nil || gone?.daySettings != nil {
+            var cached: [String: DaySetting] = [:]
+            for item in try context.fetch(FetchDescriptor<DaySetting>()) { cached[item.day] = item }
+            let rows = changed?.daySettings ?? []
+            for row in rows {
+                let item: DaySetting
+                if let found = cached[row.day] {
+                    item = found
+                } else {
+                    item = DaySetting(day: row.day)
+                    context.insert(item)
+                    cached[row.day] = item
+                }
+                item.wakeTime = row.wakeTime
+                item.sleepTime = row.sleepTime
+                item.changedAt = row.changedAt
+                item.version = row.version
+            }
+            var remove = Set((gone?.daySettings ?? []).map(\.text))
+            if full, changed?.daySettings != nil { remove.formUnion(Set(cached.keys).subtracting(rows.map(\.day))) }
+            // Emptied, not deleted: an empty row means the usual times, and a queued change may be
+            // about to go back on top of it.
+            for day in remove {
+                cached[day]?.wakeTime = nil
+                cached[day]?.sleepTime = nil
+            }
         }
 
         // Inbox picks
@@ -345,6 +384,7 @@ final class SyncEngine {
         }
         let state = try SyncState.current(in: context)
         if changed?.tasks != nil || gone?.tasks != nil { SyncEngine.set(state, \.plannerTasksEnabled, true) }
+        if full, changed?.daySettings != nil { SyncEngine.set(state, \.dayTimesLoaded, true) }
         SyncEngine.set(state, \.marker, response.marker)
         state.lastSyncedAt = moment
         SyncEngine.set(state, \.serverURL, api.baseURL.absoluteString)

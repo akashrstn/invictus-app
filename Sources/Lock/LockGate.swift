@@ -1,16 +1,14 @@
 import SwiftData
 import SwiftUI
 
-/// The night-wide switch: the lock takes effect only when the synced setting `night_lock` is
-/// "on". It ships off (no row means off) and go-live turns it on. This is the one place that
-/// decides it: with the switch off the screen is always normal, whatever the time or inputs.
+/// The lock no longer holds the screen: he plans when he likes and sets his own sleep time (his
+/// decision, 23 Dec 2026), so the synced setting `night_lock` is not read. Only the launch
+/// argument (UI tests, tester builds) turns the locked screens on. The week screen is reached
+/// only through the lock, so the week review now lives on the laptop.
 enum NightLockSwitch {
-    static let settingKey = "night_lock"
-
-    /// `override` is the `-nightLock on|off` launch argument (UI tests); it wins over the setting.
-    static func isOn(setting: String?, override: String? = nil) -> Bool {
-        let value = override ?? setting
-        return value?.trimmingCharacters(in: .whitespaces).lowercased() == "on"
+    /// `override` is the `-nightLock on|off` launch argument (UI tests).
+    static func isOn(override: String?) -> Bool {
+        override?.trimmingCharacters(in: .whitespaces).lowercased() == "on"
     }
 
     /// The screen to show: the decision when the switch is on, normal tabs when it is off.
@@ -47,7 +45,6 @@ enum LockClock {
 struct LockGate<Content: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.modelContext) private var context
-    @Query private var settings: [Setting]
     @Query private var blocks: [Block]
     @Query private var queued: [QueuedAction]
     @Query private var caches: [LockCache]
@@ -105,8 +102,7 @@ struct LockGate<Content: View>: View {
                                               snapshot: snapshot, local: local)
         }
         let decided = LockDecider.decide(now: now, inputs: inputs).screen
-        let setting = settings.first { $0.key == NightLockSwitch.settingKey }?.value
-        let on = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
+        let on = NightLockSwitch.isOn(override: model.options.nightLock)
         return Route(screen: NightLockSwitch.screen(isOn: on, decided: decided), today: today, target: target)
     }
 

@@ -110,9 +110,15 @@ enum ISOTime {
         return plain.date(from: value)
     }
 
-    /// UTC text with a zone, whole seconds: the form actions carry in `at`.
+    /// UTC text with a zone, whole seconds: the form a block's times are sent in.
     static func string(from date: Date) -> String {
         plain.string(from: date)
+    }
+
+    /// The same to the millisecond, for `at`: the server goes by it when two actions on a block meet,
+    /// and an undo in the same second must count as the later one.
+    static func stamp(from date: Date) -> String {
+        fractional.string(from: date)
     }
 }
 

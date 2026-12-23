@@ -29,8 +29,6 @@ struct BlockCardActions {
     var start: (String) -> Void = { _ in }
     var done: (String) -> Void = { _ in }
     var undo: (String) -> Void = { _ in }
-    var notNeeded: (String) -> Void = { _ in }
-    var replan: () -> Void = {}
     var openTimer: (String) -> Void = { _ in }
     /// A block with steps (a routine, a task, a meal's recipe, a study card) opens to them.
     var openRoutine: (String) -> Void = { _ in }
@@ -41,7 +39,7 @@ struct BlockCardActions {
 /// with a chip in the area colour. The chip carries the module code (or what kind of block it
 /// is) and the length sits opposite it; the whole title wraps, never cut. Tapping opens it in
 /// place. The current block shows the time left and Open timer;
-/// any other opened block shows Start; both also offer Done, Not needed and Replan from now.
+/// any other opened block shows Start; both also offer Done.
 struct BlockCard: View {
     enum Role {
         case plain, firstOpen, current
@@ -105,7 +103,9 @@ struct BlockCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) {
+            Button {
+                if !CardTouch.ignoresTaps { onToggle() }
+            } label: {
                 header
                     .padding(.horizontal, Tokens.Space.s4)
                     .padding(.vertical, 14)
@@ -117,6 +117,7 @@ struct BlockCard: View {
             .accessibilityLabel(block.title)
             .accessibilityValue(BlockCard.stateText(block.state))
             .accessibilityHint(timeText.map { "\($0). " } ?? "")
+            .modifier(SwipesAsActions())
 
             if expanded {
                 details
@@ -126,8 +127,8 @@ struct BlockCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
         // A finished block fades its fill, not its text, so the title still reads (7:1 or more).
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill))
-        .opacity(block.isFinished ? 0.75 : 1)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill)
+            .opacity(block.isFinished ? 0.75 : 1))
         .animation(Motion.state(reduceMotion), value: expanded)
     }
 
@@ -218,9 +219,9 @@ struct BlockCard: View {
         }
     }
 
-    /// Current: Open timer and Done, then Not needed and Replan. Another open block: Start and
-    /// Done, then Not needed and Replan. A finished block: the way back. Two per row with labels
-    /// that never shrink; one per row at the largest text sizes. Pills use the card's own ink.
+    /// Start (or Open timer) and Done; a finished block has the way back. Rescheduling and "not
+    /// needed" are swipes on the card (SwipeCard). Two per row with labels that never shrink; one
+    /// per row at the largest text sizes. Pills use the card's own ink.
     @ViewBuilder
     private var buttons: some View {
         let area = block.isFinished ? BlockArea.neutral : block.area
@@ -249,16 +250,6 @@ struct BlockCard: View {
                         .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).done")
                         .accessibilityLabel("\(doneTitle): \(block.title)")
-                }
-                row {
-                    Button("Not needed") { actions.notNeeded(block.id) }
-                        .buttonStyle(OnFillButtonStyle(area: area, primary: false))
-                        .accessibilityIdentifier("block.\(block.id).notneeded")
-                        .accessibilityLabel("Not needed: \(block.title)")
-                    Button("Replan") { actions.replan() }
-                        .buttonStyle(OnFillButtonStyle(area: area, primary: false))
-                        .accessibilityIdentifier("block.\(block.id).replan")
-                        .accessibilityHint("Choose Now, Later or Keep for each missed block")
                 }
             }
         }

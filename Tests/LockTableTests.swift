@@ -107,16 +107,13 @@ final class LockTableTests: XCTestCase {
         }
     }
 
-    func testSwitchReadsTheSetting() {
-        XCTAssertFalse(NightLockSwitch.isOn(setting: nil), "no row is off")
-        XCTAssertFalse(NightLockSwitch.isOn(setting: "off"))
-        XCTAssertFalse(NightLockSwitch.isOn(setting: ""))
-        XCTAssertFalse(NightLockSwitch.isOn(setting: "true"))
-        XCTAssertTrue(NightLockSwitch.isOn(setting: "on"))
-        XCTAssertTrue(NightLockSwitch.isOn(setting: " ON "))
-        XCTAssertTrue(NightLockSwitch.isOn(setting: "off", override: "on"))
-        XCTAssertFalse(NightLockSwitch.isOn(setting: "on", override: "off"))
-        XCTAssertEqual(NightLockSwitch.settingKey, "night_lock")
+    /// The synced setting no longer turns the lock on (his decision, 23 Dec 2026): only the launch argument does.
+    func testOnlyTheLaunchArgumentTurnsTheLockOn() {
+        XCTAssertFalse(NightLockSwitch.isOn(override: nil))
+        XCTAssertFalse(NightLockSwitch.isOn(override: "off"))
+        XCTAssertFalse(NightLockSwitch.isOn(override: "true"))
+        XCTAssertTrue(NightLockSwitch.isOn(override: "on"))
+        XCTAssertTrue(NightLockSwitch.isOn(override: " ON "))
     }
 
     // MARK: - Inputs from the cache

@@ -18,7 +18,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testSchemaListsEveryModel() {
-        XCTAssertEqual(AppSchema.models.count, 9)
+        XCTAssertEqual(AppSchema.models.count, 10)
     }
 
     func testSchemaLoadsFromAnEmptyStoreInMemory() throws {
@@ -46,6 +46,26 @@ final class ModelTests: XCTestCase {
         let reopened = try AppSchema.makeContainer(url: url)
         let deadlines = try all(Deadline.self, in: reopened.mainContext)
         XCTAssertEqual(deadlines.map(\.key), ["module-a-cw1"])
+    }
+
+    /// A store from the version before day times opens, keeps its rows and takes the new model.
+    func testAStoreWithoutDayTimesStillOpens() throws {
+        let url = try temporaryStoreURL()
+        do {
+            let schema = Schema(AppSchema.models.filter { $0 != DaySetting.self })
+            let old = try ModelContainer(for: schema, configurations: [
+                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none),
+            ])
+            old.mainContext.insert(Setting(key: "night_lock", value: "off"))
+            try old.mainContext.save()
+        }
+        // Held in a name: a context whose container is gone crashes.
+        let container = try AppSchema.makeContainer(url: url)
+        let context = container.mainContext
+        XCTAssertEqual(try all(Setting.self, in: context).map(\.key), ["night_lock"])
+        context.insert(DaySetting(day: "2027-01-12", wakeTime: "09:00"))
+        try context.save()
+        XCTAssertEqual(try all(DaySetting.self, in: context).first?.wakeTime, "09:00")
     }
 
     func testBlockInsertUpdateFetch() throws {
@@ -100,6 +120,9 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(ISOTime.parse(""))
         XCTAssertNil(ISOTime.parse("tomorrow"))
         XCTAssertEqual(ISOTime.string(from: expected), "2027-01-12T08:00:00Z")
+        // `at` keeps the milliseconds, so two taps in one second stay in order.
+        XCTAssertEqual(ISOTime.stamp(from: expected.addingTimeInterval(0.25)), "2027-01-12T08:00:00.250Z")
+        XCTAssertEqual(ISOTime.parse("2027-01-12T08:00:00.250Z"), expected.addingTimeInterval(0.25))
     }
 
     /// The digit reader and the formatters give the same moment for every form both can read.

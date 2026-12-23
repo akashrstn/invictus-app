@@ -129,17 +129,20 @@ private struct PillButtonBody: View {
 /// An outlined crimson chip with an alert icon: the warning style. Never a fill.
 struct WarningChip: View {
     let text: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: Tokens.Space.s1) {
+        // The lighter crimson on the dark paper, so the words reach 4.5:1.
+        let red = Tokens.warningText(scheme)
+        return HStack(spacing: Tokens.Space.s1) {
             Image(systemName: "exclamationmark.circle")
             Text(text)
         }
         .scaledFont(Tokens.Text.sm, weight: .semibold)
-        .foregroundStyle(Tokens.warning)
+        .foregroundStyle(red)
         .padding(.horizontal, Tokens.Space.s2)
         .padding(.vertical, Tokens.Space.s1)
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.chip).stroke(Tokens.warning, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.chip).stroke(red, lineWidth: 1.5))
     }
 }
 

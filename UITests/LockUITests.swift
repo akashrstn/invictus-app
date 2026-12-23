@@ -46,6 +46,10 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
         assertTabBarHidden(in: app, "the tab bar is hidden while locked")
+        // The same Plan tomorrow as from Today, without a way to close it.
+        XCTAssertTrue(app.staticTexts["screen.night"].exists)
+        XCTAssertTrue(app.buttons["night.done"].exists)
+        XCTAssertFalse(app.buttons["night.close"].exists)
 
         let notTonight = app.buttons["lock.notTonight"]
         XCTAssertTrue(notTonight.waitForExistence(timeout: 5))
@@ -90,13 +94,13 @@ final class LockUITests: XCTestCase {
     }
 
     /// Largest text, row 5: the "Not tonight" line is part of Today and scrolls away with it, so
-    /// it never stays over search, the first results or the Settings gear.
+    /// it never stays over search, the first results or the You button.
     func testLargestTextSkippedBannerScrollsAwayWithToday() {
         let app = launch(clock: "23:30", inputs: LockUITests.inputsJSON(skipLogged: true), extra: LockUITests.largestText)
 
         let banner = element("lock.skippedBanner", in: app)
         XCTAssertTrue(banner.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["gear"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5))
         app.swipeUp()
         app.swipeUp()
         let gone = NSPredicate(format: "exists == false OR hittable == false")

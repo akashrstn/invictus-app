@@ -63,14 +63,13 @@ final class MealsUITests: XCTestCase {
         app.buttons["whattoeat.close"].tap()
     }
 
+    /// At 15:05 lunch (15:15) is next: its card has "Ate it" and the list shows it done after.
     func testAteItOnAMealBlock() {
-        let app = launch(clock: "15:20")
-        let rows = TodayUITests.blockRows(in: app)
-        let meal = rows.matching(NSPredicate(format: "label == 'Rice and beans'")).firstMatch
+        let app = launch(clock: "15:05")
+        let meal = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Rice and beans'")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 20))
         let id = meal.identifier
-        TodayUITests.scrollTo(meal, in: app)
-        if !app.buttons[id + ".done"].exists { meal.tap() }
         let ate = app.buttons[id + ".done"]
         XCTAssertTrue(ate.waitForExistence(timeout: 5))
         XCTAssertEqual(ate.label, "Ate it: Rice and beans")

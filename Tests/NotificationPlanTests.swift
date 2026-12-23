@@ -185,6 +185,47 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(otherCalls, 0, "a failed sync does not reschedule")
     }
 
+    // MARK: - Bedtime
+
+    /// An hour before a bedtime he set, and none for the usual one. `now` is 08:00.
+    func testBedtimeReminderFollowsTheTimeHeSet() throws {
+        let usual = DayTimes(usualWake: "08:00", usualSleep: "00:00")
+        XCTAssertEqual(NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: usual).count, 2)
+
+        var set = usual
+        set.saved["2027-01-12"] = DayTimes.Saved(sleep: "23:30")
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: set)
+        let bed = try XCTUnwrap(plan.first { $0.id == "bed-2027-01-12" })
+        XCTAssertEqual(bed.when, .at(now.addingTimeInterval(14.5 * 3600)))
+        XCTAssertEqual(bed.title, "Bed in an hour")
+        XCTAssertEqual(bed.body, "Plan tomorrow?")
+        XCTAssertEqual(plan.count, 3)
+
+        // Bed at 23:00 is the evening one's moment, so there is only that one; it opens the same screen.
+        var eleven = usual
+        eleven.saved["2027-01-12"] = DayTimes.Saved(sleep: "23:00")
+        let evening = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: eleven)
+        XCTAssertEqual(evening.map(\.id), [NotificationPlan.morningId, NotificationPlan.eveningId])
+        XCTAssertEqual(evening.last?.opens, NotificationPlan.opensNight)
+
+        // A new time makes a new schedule.
+        var later = set
+        later.saved["2027-01-12"] = DayTimes.Saved(sleep: "00:30")
+        XCTAssertNotEqual(AppModel.scheduleSignature(blocks: [], specialDates: [], now: now, dayTimes: set),
+                          AppModel.scheduleSignature(blocks: [], specialDates: [], now: now, dayTimes: later))
+    }
+
+    func testATapOnTheBedtimeReminderOpensPlanTomorrow() {
+        let item = PlannedNotification(id: "bed-2027-01-12", title: "Bed in an hour", body: "Plan tomorrow?",
+                                       when: .at(now.addingTimeInterval(3600)), category: nil, blockId: nil,
+                                       opens: NotificationPlan.opensNight)
+        let info = NotificationScheduler.request(for: item, now: now).content.userInfo
+        XCTAssertTrue(NotificationResponder.opensNight(actionIdentifier: UNNotificationDefaultActionIdentifier, userInfo: info))
+        XCTAssertFalse(NotificationResponder.opensNight(actionIdentifier: UNNotificationDismissActionIdentifier, userInfo: info))
+        XCTAssertFalse(NotificationResponder.opensNight(actionIdentifier: UNNotificationDefaultActionIdentifier,
+                                                        userInfo: ["block_id": "b4"]))
+    }
+
     // MARK: - Special dates (N4 task 10)
 
     /// `now` is 2027-01-12 08:00 London. A special date on the 14th fires at 00:00 London on the
