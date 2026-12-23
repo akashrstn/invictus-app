@@ -303,11 +303,9 @@ final class NightTests: XCTestCase {
         let day = "2027-01-12"
         let evening = try XCTUnwrap(DayKey.date(day: day, hour: 19, minute: 0))
         let morning = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
-        XCTAssertTrue(TodayView.showsNightEntry(now: evening, lockOn: false, fixture: false))
-        XCTAssertFalse(TodayView.showsNightEntry(now: morning, lockOn: false, fixture: false))
-        XCTAssertTrue(TodayView.showsNightEntry(now: morning, lockOn: false, fixture: true))
-        XCTAssertTrue(TodayView.showsNightEntry(now: evening, lockOn: true, fixture: false))
-        XCTAssertFalse(TodayView.showsNightEntry(now: morning, lockOn: true, fixture: false))
+        XCTAssertTrue(TodayView.showsNightEntry(now: evening, fixture: false))
+        XCTAssertFalse(TodayView.showsNightEntry(now: morning, fixture: false))
+        XCTAssertTrue(TodayView.showsNightEntry(now: morning, fixture: true))
     }
 
     func testSpecialDateBanner() {

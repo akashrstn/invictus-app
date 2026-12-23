@@ -55,8 +55,16 @@ final class TimelineLayoutTests: XCTestCase {
                       block("c", "11:35", "12:00"), block("d", "13:15", "14:45")]
         let now = ISOTime.parse("2027-01-12T09:45:00Z")!
         let ids = AgendaList<EmptyView>.rows(blocks, now: now).map(\.id)
-        // 10 min before b is under 15: no free line, but Now goes there. 15 min before c: a line.
-        XCTAssertEqual(ids, ["a", "now", "b", "gap-c", "c", "gap-d", "d"])
+        // Under 45 minutes free is only space; Now still goes there. 75 minutes before d: a slot.
+        XCTAssertEqual(ids, ["a", "now", "b", "c", "gap-d", "d"])
+        // The block on the Now card is left out, but its time is still not free.
+        let inB = ISOTime.parse("2027-01-12T10:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: inB, hiddenId: "b").map(\.id), ["a", "now", "c", "gap-d", "d"])
+        // Free time after the last block, only when asked for and only when long enough.
+        let eleven = ISOTime.parse("2027-01-12T23:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: now, freeUntil: eleven).last?.id, "gap-last")
+        let quarterPastThree = ISOTime.parse("2027-01-12T15:15:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: now, freeUntil: quarterPastThree).last?.id, "d")
         // After the last block has started: no Now line at all.
         let late = ISOTime.parse("2027-01-12T14:00:00Z")!
         XCTAssertFalse(AgendaList<EmptyView>.rows(blocks, now: late).map(\.id).contains("now"))
@@ -240,13 +248,21 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertTrue(TodayView.blocksAhead([missed, done, ahead], now: late).isEmpty)
     }
 
-    func testDayDoneLineNeverPointsAtAPastSixPm() {
-        func at(_ hour: Int) -> Date {
-            DayKey.calendar.date(bySettingHour: hour, minute: 28, second: 0, of: Date())!
-        }
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(14), tomorrowPlanned: false),
-                       "Nothing left to start. Tomorrow's plan opens from 18:00.")
+    func testDayDoneLineSaysWhetherTomorrowIsPlanned() {
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
+    }
+
+    func testSwipesCountByDistanceOrAFlickTheSameWay() {
+        XCTAssertEqual(SwipeRule.outcome(distance: 90, speed: 0, right: true, left: true), .right)
+        XCTAssertEqual(SwipeRule.outcome(distance: -90, speed: 0, right: true, left: true), .left)
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: 0, right: true, left: true), .none)
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: 900, right: true, left: true), .right)
+        // Pulled one way and thrown back: he changed his mind.
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: -900, right: true, left: true), .none)
+        // Nothing on that side.
+        XCTAssertEqual(SwipeRule.outcome(distance: 200, speed: 0, right: false, left: true), .none)
+        XCTAssertLessThan(SwipeRule.shown(100, right: false, left: true), 20)
+        XCTAssertEqual(SwipeRule.shown(-50, right: true, left: true), -50)
     }
 }

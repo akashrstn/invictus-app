@@ -37,6 +37,9 @@ final class AppModel {
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
+    /// "Lunch moved to 14:00" with Undo, at the foot of the screen.
+    let undo = UndoCenter()
+
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
     var lockHoldsScreen = false

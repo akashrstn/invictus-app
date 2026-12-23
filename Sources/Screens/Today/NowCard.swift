@@ -19,6 +19,10 @@ struct NowSummary: Equatable {
     /// Replan asks about.
     var missed: [String]
 
+    /// A started block still counts as on now for this long past its end; after that he has most
+    /// likely forgotten to end it.
+    static let longestOverrun: TimeInterval = 3 * 3600
+
     /// A block is on now.
     var isCurrentLead: Bool {
         if case .current = lead { return true }
@@ -31,9 +35,17 @@ struct NowSummary: Equatable {
             return (block, start, end)
         }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 < $1.1 }
         if day.isEmpty { return NowSummary(lead: .noPlan, missed: []) }
-        let current = day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
+        // A block he started stays the one on now while it runs over; nothing asks for anything
+        // until he ends it (his rule, 23 Dec 2026).
+        let started = day.last { b, start, end in
+            b.state == Block.stateStarted && start <= now && now < end.addingTimeInterval(longestOverrun)
+        }
+        let current = started ?? day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
         let missed = day.filter { b, start, _ in
-            b.state == Block.statePlanned && b.kind != "fixed" && start < now && b.id != current?.0.id
+            guard b.state == Block.statePlanned, b.kind != "fixed", start < now, b.id != current?.0.id else { return false }
+            // Blocks waiting behind the one that runs over are not missed yet.
+            if let started { return start < started.1 }
+            return true
         }.map { $0.0.id }
         if let current { return NowSummary(lead: .current(id: current.0.id), missed: missed) }
         if let next = day.first(where: { !$0.0.isFinished && $0.1 > now }) {
@@ -53,7 +65,7 @@ struct NowSummary: Equatable {
 
 /// The Now card: the one loud thing on Today. The block on now (or next) in its area colour,
 /// with the time left, its first step and the one action that starts it. A fixed block (a
-/// shift, a lecture) has no timer: it shows when it ends instead.
+/// shift, a lecture) has no timer: it shows when it ends, and Done.
 struct NowCard: View {
     let block: Block
     let isCurrent: Bool
@@ -111,10 +123,18 @@ struct NowCard: View {
                     .accessibilityIdentifier("now.steps")
                     .accessibilityLabel("Steps: \(block.title)")
             }
-            if !isFixed {
-                buttons
-                    .padding(.top, Tokens.Space.s1)
+            if let progress {
+                Capsule().fill(ink.opacity(0.25))
+                    .frame(height: 6)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { space in
+                            Capsule().fill(ink).frame(width: max(6, space.size.width * progress))
+                        }
+                    }
+                    .accessibilityHidden(true)
             }
+            buttons
+                .padding(.top, Tokens.Space.s1)
         }
         .foregroundStyle(ink)
         .padding(Tokens.Space.s4)
@@ -130,11 +150,21 @@ struct NowCard: View {
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
             if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
+            if now >= end {
+                let over = Int(now.timeIntervalSince(end) / 60)
+                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(over) min over")
+            }
             return ("Now, until \(TimelineLayout.clock(end))", "\(TimelineLayout.minutesLeft(item, now: now)) min left")
         }
         let minutes = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
         let wait = minutes < 60 ? "in \(minutes) min" : "in \(ReplanPlanner.lengthText(minutes: minutes))"
         return ("Next, at \(TimelineLayout.clock(start))", wait)
+    }
+
+    /// How far through its time the block on now is.
+    private var progress: CGFloat? {
+        guard isCurrent, let start = block.start, let end = block.end, end > start else { return nil }
+        return min(max(CGFloat(now.timeIntervalSince(start) / end.timeIntervalSince(start)), 0), 1)
     }
 
     private var primaryTitle: String {
@@ -146,10 +176,12 @@ struct NowCard: View {
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         return layout {
-            Button(primaryTitle, action: onPrimary)
-                .buttonStyle(OnFillButtonStyle(area: block.area, primary: !quiet))
-                .accessibilityIdentifier(block.state == Block.stateStarted ? "block.\(block.id).timer" : "block.\(block.id).start")
-                .accessibilityHint("Opens the focus timer for \(block.title)")
+            if !isFixed {
+                Button(primaryTitle, action: onPrimary)
+                    .buttonStyle(OnFillButtonStyle(area: block.area, primary: !quiet))
+                    .accessibilityIdentifier(block.state == Block.stateStarted ? "block.\(block.id).timer" : "block.\(block.id).start")
+                    .accessibilityHint("Opens the focus timer for \(block.title)")
+            }
             // N12: a meal block's Done reads "Ate it".
             let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
             Button(doneTitle, action: onDone)
@@ -290,6 +322,7 @@ struct StatusLine: View {
 /// screen starts with what is next.
 struct EarlierRow: View {
     let titles: [String]
+    var skipped = 0
     let open: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -297,7 +330,8 @@ struct EarlierRow: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let text = titles.count == 1 ? "Earlier: \(titles[0]), done" : "Earlier: \(titles.count) done"
+        let count = EarlierRow.count(done: titles.count, skipped: skipped)
+        let text = titles.count == 1 && skipped == 0 ? "Earlier: \(titles[0]), done" : "Earlier: \(count)"
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: "checkmark")
@@ -310,7 +344,7 @@ struct EarlierRow: View {
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: Tokens.Space.s2)
-                Text(open ? "Hide" : (titles.count == 1 ? "1 done" : "\(titles.count) done"))
+                Text(open ? "Hide" : count)
                     .scaledFont(15, weight: .semibold, relativeTo: .subheadline, digits: true)
                     .foregroundStyle(palette.muted)
                 Image(systemName: "chevron.down")
@@ -328,5 +362,13 @@ struct EarlierRow: View {
         .accessibilityLabel(open ? "Hide earlier blocks" : text)
         .accessibilityHint(open ? "" : "Shows finished blocks")
         .accessibilityIdentifier("today.earlier")
+    }
+
+    /// "3 done", "3 done, 1 not needed", "1 not needed".
+    static func count(done: Int, skipped: Int) -> String {
+        var parts: [String] = []
+        if done > 0 { parts.append("\(done) done") }
+        if skipped > 0 { parts.append("\(skipped) not needed") }
+        return parts.joined(separator: ", ")
     }
 }
