@@ -60,7 +60,7 @@ final class GymUITests: XCTestCase {
         let title = app.staticTexts["screen.gym.log"]
         let moved = expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)
         wait(for: [moved], timeout: 5)
-        press(app.buttons["gym.back"], in: app)
+        press(app.buttons["gym.log.back"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
@@ -97,7 +97,7 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         press(app.buttons["gym.saveSet"], in: app)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)], timeout: 5)
-        press(app.buttons["gym.back"], in: app)
+        press(app.buttons["gym.log.back"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         press(app.buttons["gym.back"], in: app)
 
