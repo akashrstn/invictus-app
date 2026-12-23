@@ -538,9 +538,10 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(elsewhere, "'Gym: upper body' didn't fit there any more, so it stays as it was.")
 
         let ahead = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: 2)))
-        XCTAssertTrue(ahead?.hasSuffix("day is too far ahead") ?? false, ahead ?? "applied")
+        let stays = "The new day couldn't be opened, so this one stays."
+        XCTAssertEqual(ahead, stays)
         let back = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: -1)))
-        XCTAssertTrue(back?.hasSuffix("day is past") ?? false, back ?? "applied")
+        XCTAssertEqual(back, stays)
         let unknown = try await notice(.setSetting(key: "inbox_sent", value: "1"))
         XCTAssertTrue(unknown?.hasSuffix("setting not allowed") ?? false, unknown ?? "applied")
         let next = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: 1)))
