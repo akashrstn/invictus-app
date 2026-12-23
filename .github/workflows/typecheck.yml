@@ -1,0 +1,50 @@
+name: typecheck
+
+# Compiler errors in a few minutes. The full build takes over an hour, and nothing here can be
+# compiled off a Mac. No Xcode project, no packages, no simulator: only the type checker on the
+# app with its unit tests, then the UI tests.
+on:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typecheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Type check
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XC"
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          PLATFORM=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)
+          mkdir -p /tmp/tc
+          # Sentry is a package; the one file that uses it gets an empty stand-in
+          # (its tests are left to the full build).
+          printf '%s\n' 'import Foundation' 'enum CrashReporting { static func start(options launch: LaunchOptions) {} }' > /tmp/tc/CrashReporting.swift
+          find Sources Shared -name '*.swift' ! -name CrashReporting.swift > /tmp/tc/app.txt
+          FLAGS=(-sdk "$SDK" -target x86_64-apple-ios26.0-simulator -swift-version 5 -enable-testing -D DEBUG)
+          TESTING=(-F "$PLATFORM/Developer/Library/Frameworks" -I "$PLATFORM/Developer/usr/lib")
+          st=0
+          xcrun swiftc "${FLAGS[@]}" -parse-as-library -module-name Invictus -emit-module -emit-module-path /tmp/tc/Invictus.swiftmodule \
+            /tmp/tc/CrashReporting.swift @/tmp/tc/app.txt > /tmp/tc/app.log 2>&1 || st=1
+          xcrun swiftc "${FLAGS[@]}" -parse-as-library -module-name Invictus -typecheck \
+            /tmp/tc/CrashReporting.swift @/tmp/tc/app.txt >> /tmp/tc/app.log 2>&1 || st=1
+          grep -E 'error:' -A3 /tmp/tc/app.log | sort -u | head -n 200
+          if [ -f /tmp/tc/Invictus.swiftmodule ]; then
+            find Tests -name '*.swift' ! -name CrashScrubberTests.swift > /tmp/tc/tests.txt
+            find UITests -name '*.swift' > /tmp/tc/uitests.txt
+            xcrun swiftc "${FLAGS[@]}" "${TESTING[@]}" -I /tmp/tc -module-name InvictusTests -typecheck @/tmp/tc/tests.txt > /tmp/tc/tests.log 2>&1 || st=1
+            xcrun swiftc "${FLAGS[@]}" "${TESTING[@]}" -module-name InvictusUITests -typecheck @/tmp/tc/uitests.txt > /tmp/tc/uitests.log 2>&1 || st=1
+            grep -hE 'error:' -A3 /tmp/tc/tests.log /tmp/tc/uitests.log | sort -u | head -n 200
+          fi
+          [ "$st" = 0 ] && echo "type check: clean"
+          exit $st
