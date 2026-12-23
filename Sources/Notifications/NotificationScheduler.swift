@@ -96,7 +96,8 @@ final class NotificationScheduler {
 }
 
 /// Set as the notification center's delegate at launch. A tap on "Start timer" hands the block id
-/// to `onStartTimer`; a tap on the bedtime one calls `onOpenNight`; notifications that arrive while the app is open still show as a banner.
+/// to `onStartTimer`; a tap on the evening or bedtime one calls `onOpenNight`; notifications that arrive
+/// while the app is open still show as a banner.
 final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationResponder()
 

@@ -60,12 +60,22 @@ struct DayTimes: Equatable {
         return DayKey.date(day: onNextDate ? DayKey.key(day, addingDays: 1) : day, hour: at / 60, minute: at % 60)
     }
 
-    /// Why a pair cannot be saved, or nil. A day begins at 04:00, so waking before that would fall at
-    /// the end of it; and the server reads equal times as a day with no time in it.
+    /// Why a pair cannot be saved, or nil. A day runs from 04:00 to 04:00: waking before that would fall
+    /// at the end of it, and the server refuses a bedtime that is not after waking and by 04:00.
     static func problem(wake: String?, sleep: String?) -> String? {
         if let at = minutes(wake), at < 4 * 60 { return "A day starts at 04:00, so pick 04:00 or later." }
         if let wake, wake == sleep { return "Wake up and sleep can't be the same time." }
+        if let up = minutes(wake), let bed = minutes(sleep), bed > 4 * 60, bed < up {
+            return "A day ends at 04:00, so pick a sleep time up to then."
+        }
         return nil
+    }
+
+    /// Whether a new wake time for `day` would put yesterday back on Today, though this day has already
+    /// begun (OpenDay). The server keeps the day open then, and so must the phone.
+    static func wouldClose(_ day: String, before: String?, after: String?, setting: String?, now: Date) -> Bool {
+        day == DayKey.key(for: now) && OpenDay.shown(setting: setting, wake: before, now: now) == day
+            && OpenDay.shown(setting: setting, wake: after, now: now) != day
     }
 
     // MARK: - Hours of sleep
@@ -173,9 +183,12 @@ enum OverflowChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What is chosen before he touches it. A routine is on tomorrow already, so it only comes off
-    /// today (the server names its blocks "routine:<day>:<name>").
-    static func suggested(_ id: String) -> OverflowChoice { id.hasPrefix("routine:") ? .off : .tomorrow }
+    /// A routine comes round by itself, so sending it to tomorrow would put it there twice (the server
+    /// names its blocks "routine:<day>:<name>").
+    static func options(_ id: String) -> [OverflowChoice] { id.hasPrefix("routine:") ? [.off, .keep] : allCases }
+
+    /// What is chosen before he touches it.
+    static func suggested(_ id: String) -> OverflowChoice { options(id)[0] }
 
     /// The one button's label: "Move 2, take 1 off".
     static func confirmTitle(_ choices: [OverflowChoice]) -> String {

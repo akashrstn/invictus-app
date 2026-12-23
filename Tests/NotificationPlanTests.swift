@@ -201,6 +201,13 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(bed.body, "Plan tomorrow?")
         XCTAssertEqual(plan.count, 3)
 
+        // Bed at 23:00 is the evening one's moment, so there is only that one; it opens the same screen.
+        var eleven = usual
+        eleven.saved["2027-01-12"] = DayTimes.Saved(sleep: "23:00")
+        let evening = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: eleven)
+        XCTAssertEqual(evening.map(\.id), [NotificationPlan.morningId, NotificationPlan.eveningId])
+        XCTAssertEqual(evening.last?.opens, NotificationPlan.opensNight)
+
         // A new time makes a new schedule.
         var later = set
         later.saved["2027-01-12"] = DayTimes.Saved(sleep: "00:30")

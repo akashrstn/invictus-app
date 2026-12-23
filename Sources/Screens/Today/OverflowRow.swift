@@ -193,7 +193,7 @@ struct OverflowSheet: View {
                     .foregroundStyle(palette.muted)
             }
             .accessibilityElement(children: .combine)
-            ChipRow(values: OverflowChoice.allCases, title: { $0.title },
+            ChipRow(values: OverflowChoice.options(entry.id), title: { $0.title },
                     id: { "overflow.\(entry.id).\($0.rawValue)" },
                     chosen: Binding(get: { choice(entry.id) }, set: { choices[entry.id] = $0 }))
         }

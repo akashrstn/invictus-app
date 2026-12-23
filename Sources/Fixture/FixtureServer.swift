@@ -1058,7 +1058,7 @@ final class FixtureServer: @unchecked Sendable {
     /// Keeps the times and, on a new wake time, moves the planned blocks by the same amount (the
     /// server's rule K4b): never before now, and past anything in the way.
     private func setDayTimesLocked(_ data: [String: Any]) -> String? {
-        guard supportsDayTimes else { return "unknown action" }
+        guard supportsDayTimes else { return "unknown action type" }
         guard let day = data["day"] as? String, !day.isEmpty else { return "bad day" }
         if day < DayKey.key(for: clock()) { return "day is past" }
         let fields = ["wake_time", "sleep_time"].filter { data[$0] != nil }
@@ -1069,6 +1069,10 @@ final class FixtureServer: @unchecked Sendable {
         var times = row(in: "day_settings", id: day) ?? ["day": day]
         let before = times["wake_time"] as? String ?? FixtureServer.usualWake
         for field in fields { times[field] = data[field] as? String }
+        // As the server does: minutes since 04:00, and the day has to end by the next one.
+        let up = ((DayTimes.minutes(times["wake_time"] as? String ?? FixtureServer.usualWake) ?? 0) + 1200) % 1440
+        let bed = ((DayTimes.minutes(times["sleep_time"] as? String ?? FixtureServer.usualSleep) ?? 0) + 1200) % 1440
+        if bed != 0 && bed <= up { return "sleep must be after wake and by 04:00" }
         times["version"] = (times["version"] as? Int ?? 0) + 1
         put(times, in: "day_settings")
         let after = times["wake_time"] as? String ?? FixtureServer.usualWake

@@ -114,7 +114,29 @@ final class DayTimesTests: XCTestCase {
         XCTAssertNotEqual(book.keepKey("late", day: day), times().keepKey("late", day: day), "a new bedtime asks again")
     }
 
+    func testADayEndsAtFour() {
+        XCTAssertNil(DayTimes.problem(wake: "08:00", sleep: "04:00"))
+        XCTAssertNil(DayTimes.problem(wake: "08:00", sleep: "23:30"))
+        XCTAssertNotNil(DayTimes.problem(wake: "08:00", sleep: "04:05"))
+        XCTAssertNotNil(DayTimes.problem(wake: "08:00", sleep: "07:55"))
+    }
+
+    /// Up at 08:20 with the day open: a wake time of 10:00 must not bring yesterday back.
+    func testALaterWakeTimeKeepsABegunDayOpen() {
+        func closes(_ after: String?, before: String? = nil, setting: String? = nil, day: String? = nil) -> Bool {
+            DayTimes.wouldClose(day ?? self.day, before: before, after: after, setting: setting, now: at(self.day, 8, 20))
+        }
+        XCTAssertTrue(closes("10:00"))
+        XCTAssertFalse(closes("08:00"))
+        XCTAssertFalse(closes(nil, before: "08:00"))
+        XCTAssertFalse(closes("10:00", setting: day), "he opened it himself")
+        XCTAssertFalse(closes("10:00", before: "09:00"), "it has not begun yet")
+        XCTAssertFalse(closes("10:00", day: "2027-01-13"))
+    }
+
     func testOverflowChoicesInWords() {
+        XCTAssertEqual(OverflowChoice.options("routine:2027-01-12:Teeth"), [.off, .keep])
+        XCTAssertEqual(OverflowChoice.options("5d1f7c3e"), [.tomorrow, .off, .keep])
         XCTAssertEqual(OverflowChoice.suggested("routine:2027-01-12:Teeth"), .off)
         XCTAssertEqual(OverflowChoice.suggested("5d1f7c3e"), .tomorrow)
         XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .tomorrow, .off]), "Move 2, take 1 off")

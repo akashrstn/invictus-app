@@ -704,6 +704,8 @@ final class ActionQueue {
                 return "Wake up and sleep times need the server update, so they stay as they were."
             case "day is past":
                 return "That day is over, so its times stay as they were."
+            case "sleep must be after wake and by 04:00":
+                return "Sleep has to come after waking and by 04:00, so the times stay as they were."
             default:
                 return "The new time didn't save, so it stays as it was. Try it again."
             }

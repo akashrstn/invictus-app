@@ -47,6 +47,12 @@ final class AppModel {
     /// The bedtime notification was tapped: Today opens Plan tomorrow and puts this back to false.
     var planTomorrowRequested = false
 
+    /// Not while the lock holds the screen: it shows Plan tomorrow itself, and a request left waiting
+    /// would open it again afterwards.
+    func requestPlanTomorrow() {
+        if !lockHoldsScreen { planTomorrowRequested = true }
+    }
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?
@@ -201,6 +207,14 @@ final class AppModel {
             before.updateValue(was, forKey: field)
         }
         if fresh.isEmpty { return }
+        if let wake = fresh[.wake] {
+            // Up already and only now setting a later time: the day stays open, on the phone at once.
+            let setting = (try? container.mainContext.fetch(FetchDescriptor<Setting>()))?
+                .first { $0.key == OpenDay.settingKey }?.value
+            if DayTimes.wouldClose(day, before: row?.wakeTime, after: wake, setting: setting, now: AppClock.now()) {
+                _ = engine.enqueueOnly(.setSetting(key: OpenDay.settingKey, value: day))
+            }
+        }
         engine.perform(.setDayTimes(fresh, day: day))
         // Offline too: the bedtime notification must not wait for a sync.
         refreshSchedule()

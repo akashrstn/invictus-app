@@ -611,7 +611,12 @@ final class SyncTests: XCTestCase {
         await rig.engine.syncNow()
         XCTAssertNil(try dayRow(past, in: rig)?.sleepTime)
         XCTAssertEqual(rig.engine.notice, "That day is over, so its times stay as they were.")
-        XCTAssertEqual(ActionQueue.noticeLine(type: "set_day_times", title: nil, reason: "unknown action"),
+        try rig.queue.enqueue(.setDayTimes([.sleep: "05:00"], day: rig.server.todayKey))
+        await rig.engine.syncNow()
+        XCTAssertNil(try dayRow(rig.server.todayKey, in: rig)?.sleepTime)
+        XCTAssertNil(rig.server.dayTimes(rig.server.todayKey))
+        XCTAssertTrue(rig.engine.notice?.contains("by 04:00") ?? false)
+        XCTAssertEqual(ActionQueue.noticeLine(type: "set_day_times", title: nil, reason: "unknown action type"),
                        "Wake up and sleep times need the server update, so they stay as they were.")
     }
 
