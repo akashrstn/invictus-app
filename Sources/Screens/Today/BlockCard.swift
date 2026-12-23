@@ -103,7 +103,9 @@ struct BlockCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) {
+            Button {
+                if !CardTouch.ignoresTaps { onToggle() }
+            } label: {
                 header
                     .padding(.horizontal, Tokens.Space.s4)
                     .padding(.vertical, 14)
@@ -115,6 +117,7 @@ struct BlockCard: View {
             .accessibilityLabel(block.title)
             .accessibilityValue(BlockCard.stateText(block.state))
             .accessibilityHint(timeText.map { "\($0). " } ?? "")
+            .modifier(SwipesAsActions())
 
             if expanded {
                 details

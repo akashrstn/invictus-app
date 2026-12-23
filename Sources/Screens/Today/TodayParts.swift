@@ -14,6 +14,25 @@ struct AgendaMoves {
     var remove: (Block) -> Void
     /// A free slot was tapped: its start and end.
     var fill: (Date, Date) -> Void
+    /// He let a block go where there is no room for it anywhere.
+    var noRoom: (Block) -> Void = { _ in }
+}
+
+/// How far the held card is from its place. Read only by the modifier that moves it, so a frame of a
+/// drag redraws that and not the whole list.
+@MainActor
+@Observable
+final class DragOffset {
+    var distance: CGFloat = 0
+}
+
+private struct HeldOffset: ViewModifier {
+    let finger: DragOffset
+    let held: Bool
+
+    func body(content: Content) -> some View {
+        content.offset(y: held ? finger.distance : 0)
+    }
 }
 
 /// The day as an agenda: each block's start and end in a column on the left, its card on the
@@ -40,23 +59,28 @@ struct AgendaList<Card: View>: View {
     @Environment(\.isSnapshot) private var isSnapshot
     @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 52
 
-    /// A block being dragged: how far, and where it would land.
+    /// A block being dragged, and where it would land.
     private struct Drag: Equatable {
         let id: String
         let top: CGFloat
         let knots: [DayMoves.Knot]
-        var distance: CGFloat = 0
         var landing: Date?
     }
 
-    /// Row frames, kept outside the view's state: a scroll or a resize must not redraw the list.
+    /// Kept outside the view's state: a scroll, a resize or a frame of a drag must not redraw the list.
     private final class Frames {
         var byId: [String: CGRect] = [:]
+        /// The blocks as last shown: one that a sync took away must not be read after that.
+        var blockIds: Set<String> = []
+        /// The 5 minute mark the finger is at, so the landing is worked out once a mark.
+        var mark: Date?
     }
 
-    private static var space: String { "agenda" }
+    // Read off the main actor, where a row's frame is measured.
+    nonisolated private static var space: String { "agenda" }
 
     @State private var drag: Drag?
+    @State private var finger = DragOffset()
     @State private var frames = Frames()
 
     init(blocks: [Block], now: Date, hiddenId: String? = nil, freeFrom: Date? = nil,
@@ -87,12 +111,12 @@ struct AgendaList<Card: View>: View {
 
     /// The rows in order: a Now line before the first block that starts after now, a slot where
     /// 45 minutes or more are still free (time already gone is never offered), each block but
-    /// the hidden one.
+    /// the hidden one. A day still ahead (its free time starts after now) has no Now line.
     static func rows(_ blocks: [Block], now: Date, hiddenId: String? = nil, freeFrom: Date? = nil,
                      freeUntil: Date? = nil) -> [Row] {
         var out: [Row] = []
         var busyUntil: Date? = freeFrom
-        var placedNow = false
+        var placedNow = freeFrom.map { $0 > now } ?? false
         for block in blocks {
             if let start = block.start {
                 if !placedNow, start > now {
@@ -100,12 +124,13 @@ struct AgendaList<Card: View>: View {
                     placedNow = true
                 }
                 let from = DayMoves.roundedUp(max(busyUntil ?? now, now))
-                if start.timeIntervalSince(from) >= TimeInterval(DayMoves.slotMinutes * 60) {
+                // What he took off the day leaves its time free.
+                if block.state != Block.stateNotNeeded, start.timeIntervalSince(from) >= TimeInterval(DayMoves.slotMinutes * 60) {
                     out.append(.gap(id: block.id, start: from, end: start))
                 }
             }
             if block.id != hiddenId { out.append(.block(block)) }
-            if let end = block.end { busyUntil = max(busyUntil ?? end, end) }
+            if block.state != Block.stateNotNeeded, let end = block.end { busyUntil = max(busyUntil ?? end, end) }
         }
         if let freeUntil, let busyUntil {
             let from = DayMoves.roundedUp(max(busyUntil, now))
@@ -132,11 +157,29 @@ struct AgendaList<Card: View>: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AgendaList.space)) } action: { frame in
                         frames.byId[row.id] = frame
                     }
-                    .offset(y: drag?.id == row.id ? drag?.distance ?? 0 : 0)
+                    .modifier(HeldOffset(finger: finger, held: drag?.id == row.id))
                     .zIndex(drag?.id == row.id ? 1 : 0)
             }
         }
         .coordinateSpace(.named(AgendaList.space))
+        .onChange(of: blocks.map(\.id), initial: true) { _, ids in frames.blockIds = Set(ids) }
+        .onChange(of: heldIsGone) { _, gone in
+            if gone { letGo() }
+        }
+    }
+
+    /// The held block left the list or may no longer move (a sync, a tick on the laptop): no end of
+    /// the drag may ever come.
+    private var heldIsGone: Bool {
+        guard let drag else { return false }
+        guard let block = blocks.first(where: { $0.id == drag.id }), block.id != hiddenId, let moves else { return true }
+        return !moves.canMove(block)
+    }
+
+    private func letGo() {
+        drag = nil
+        finger.distance = 0
+        CardTouch.ended()
     }
 
     @ViewBuilder
@@ -176,18 +219,15 @@ struct AgendaList<Card: View>: View {
         if let moves, !isSnapshot {
             let canMove = moves.canMove(block), canRemove = moves.canRemove(block)
             let held = drag?.id == block.id
+            let id = block.id
             SwipeCard(onRight: canMove ? { moves.reschedule(block) } : nil,
-                      onLeft: canRemove ? { moves.remove(block) } : nil) {
+                      onLeft: canRemove ? { if frames.blockIds.contains(id) { moves.remove(block) } } : nil) {
                 card(block)
             }
             .scaleEffect(held && !reduceMotion ? 1.02 : 1)
             .shadow(color: Color.black.opacity(held ? 0.18 : 0), radius: 14, x: 0, y: 8)
             .modifier(HoldToMove(enabled: canMove, onBegin: { begin(block) },
                                  onMove: { moved(block, by: $0) }, onEnd: { ended(block, dropped: $0) }))
-            .accessibilityActions {
-                if canMove { Button("Reschedule") { moves.reschedule(block) } }
-                if canRemove { Button("Not needed") { moves.remove(block) } }
-            }
         } else {
             card(block)
         }
@@ -220,12 +260,15 @@ struct AgendaList<Card: View>: View {
                 knots.append(DayMoves.Knot(y: frame.minY, time: start))
                 knots.append(DayMoves.Knot(y: frame.maxY, time: end))
             case .block(let other):
+                if other.state == Block.stateNotNeeded { continue }
                 if let start = other.start { knots.append(DayMoves.Knot(y: frame.minY, time: start)) }
                 if let end = other.end { knots.append(DayMoves.Knot(y: frame.maxY, time: end)) }
             }
         }
         let top = frames.byId[block.id]?.minY ?? 0
         if let start = block.start { knots.append(DayMoves.Knot(y: top, time: start)) }
+        finger.distance = 0
+        frames.mark = nil
         withAnimation(Motion.press(reduceMotion)) {
             drag = Drag(id: block.id, top: top, knots: knots, landing: block.start)
         }
@@ -233,24 +276,35 @@ struct AgendaList<Card: View>: View {
     }
 
     private func moved(_ block: Block, by distance: CGFloat) {
-        guard var current = drag, current.id == block.id else { return }
-        current.distance = distance
+        guard let held = drag, held.id == block.id else { return }
+        finger.distance = distance
+        let landing: Date?
         // Within a few points of where it was held it stays where it is.
         if abs(distance) < 8 {
-            current.landing = block.start
-        } else if let raw = DayMoves.time(at: current.top + distance, knots: current.knots) {
-            current.landing = moves?.landing(block, raw)
+            frames.mark = nil
+            landing = block.start
+        } else {
+            guard let raw = DayMoves.time(at: held.top + distance, knots: held.knots) else { return }
+            let mark = DayMoves.nearestStep(raw)
+            if mark == frames.mark { return }
+            frames.mark = mark
+            landing = moves?.landing(block, raw)
         }
-        if current.landing != drag?.landing { Haptics.play(.drop) }
-        drag = current
+        // Only a new landing redraws the list; the card itself follows `finger`.
+        if landing != held.landing {
+            drag?.landing = landing
+            Haptics.play(.drop)
+        }
     }
 
     private func ended(_ block: Block, dropped: Bool) {
-        let landing = drag?.id == block.id ? drag?.landing : nil
+        guard let held = drag, held.id == block.id else { return }
         withAnimation(Motion.settle(reduceMotion)) {
             drag = nil
-            if dropped, let landing, landing != block.start { moves?.move(block, landing) }
+            finger.distance = 0
+            if dropped, let landing = held.landing, landing != block.start { moves?.move(block, landing) }
         }
+        if dropped, held.landing == nil { moves?.noRoom(block) }
     }
 
     // MARK: - Times

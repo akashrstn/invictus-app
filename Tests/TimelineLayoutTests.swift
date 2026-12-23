@@ -83,6 +83,26 @@ final class TimelineLayoutTests: XCTestCase {
         // After the last block has started: no Now line at all.
         let late = ISOTime.parse("2027-01-12T14:00:00Z")!
         XCTAssertFalse(AgendaList<EmptyView>.rows(blocks, now: late).map(\.id).contains("now"))
+        // A day still ahead: its free time starts at its first block, and Now is not on it.
+        let nightBefore = ISOTime.parse("2027-01-11T22:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: nightBefore, freeFrom: blocks[0].start).map(\.id),
+                       ["a", "b", "c", "gap-d", "d"])
+    }
+
+    @MainActor
+    func testATimeTakenOffTheDayIsFree() {
+        func block(_ id: String, _ start: String, _ end: String, state: String = Block.statePlanned) -> Block {
+            Block(id: id, day: "2027-01-12", startAt: "2027-01-12T\(start):00Z", endAt: "2027-01-12T\(end):00Z",
+                  title: id, kind: "study", state: state)
+        }
+        let now = ISOTime.parse("2027-01-12T09:00:00Z")!
+        let off = [block("a", "09:00", "10:00"), block("b", "10:00", "11:00", state: Block.stateNotNeeded),
+                   block("c", "11:00", "12:00")]
+        // One slot over the whole hour, before the next real block and not before the one taken off.
+        XCTAssertEqual(AgendaList<EmptyView>.rows(off, now: now).map(\.id), ["a", "b", "gap-c", "c"])
+        // A finished block did take its time.
+        let done = [off[0], block("b", "10:00", "11:00", state: Block.stateDone), off[2]]
+        XCTAssertEqual(AgendaList<EmptyView>.rows(done, now: now).map(\.id), ["a", "b", "c"])
     }
 
     // MARK: - Slots

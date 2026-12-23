@@ -5,6 +5,48 @@ import UIKit
 // scroll view either stops the page scrolling or never gets the touch: these two decide at the
 // first movement and leave everything else to the scroll view.
 
+/// The end of a swipe or a hold is also a finger lifting off the card, which its button takes for a
+/// tap. While one runs, and for a moment after it, a card ignores taps.
+@MainActor
+enum CardTouch {
+    private static var busyUntil: TimeInterval = 0
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Not for ever: a touch that never reports its end must not leave the cards dead.
+    static func moving(for seconds: TimeInterval = 10) { busyUntil = uptime + seconds }
+    static func ended() { busyUntil = uptime + 0.3 }
+    static var ignoresTaps: Bool { uptime < busyUntil }
+}
+
+/// What a card's two swipes do, handed down to the part of the card VoiceOver lands on.
+struct CardSwipes {
+    var reschedule: (() -> Void)?
+    var remove: (() -> Void)?
+}
+
+private struct CardSwipesKey: EnvironmentKey {
+    static var defaultValue: CardSwipes { CardSwipes() }
+}
+
+extension EnvironmentValues {
+    var cardSwipes: CardSwipes {
+        get { self[CardSwipesKey.self] }
+        set { self[CardSwipesKey.self] = newValue }
+    }
+}
+
+/// The swipes as VoiceOver actions. For the element itself: on the card around it they are not found.
+struct SwipesAsActions: ViewModifier {
+    @Environment(\.cardSwipes) private var swipes
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if let reschedule = swipes.reschedule { Button("Reschedule", action: reschedule) }
+            if let remove = swipes.remove { Button("Not needed", action: remove) }
+        }
+    }
+}
+
 /// A sideways pan. A touch that starts moving up or down is left to the page.
 struct SidewaysPan: UIGestureRecognizerRepresentable {
     var onChange: (CGFloat) -> Void
@@ -39,23 +81,101 @@ struct SidewaysPan: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         let moved = recognizer.translation(in: recognizer.view).x
         switch recognizer.state {
-        case .began, .changed: onChange(moved)
-        case .ended: onEnd(moved, recognizer.velocity(in: recognizer.view).x)
-        case .cancelled, .failed: onEnd(0, 0)
+        case .began, .changed:
+            CardTouch.moving()
+            onChange(moved)
+        case .ended:
+            CardTouch.ended()
+            onEnd(moved, recognizer.velocity(in: recognizer.view).x)
+        case .cancelled, .failed:
+            CardTouch.ended()
+            onEnd(0, 0)
         default: break
         }
     }
 }
 
-/// Press and hold, then drag up or down. Reports how far the finger is from where it was held.
+/// Press and hold, then drag up or down. Reports how far the finger is from where it was held, on
+/// the page: near the top or bottom edge the page scrolls under it, and that counts too.
 struct HoldAndDrag: UIGestureRecognizerRepresentable {
     var onBegin: () -> Void
     var onMove: (CGFloat) -> Void
     /// True when he let go; false when it was interrupted.
     var onEnd: (Bool) -> Void
 
+    @MainActor
     final class Coordinator {
-        var from: CGFloat = 0
+        private var onMove: (CGFloat) -> Void = { _ in }
+        private var from: CGFloat = 0
+        private var finger: CGFloat = 0
+        /// The page being scrolled. Nil when it was not found: then it stays still, as a drag needs no more.
+        private weak var page: UIScrollView?
+        private var pageFrom: CGFloat = 0
+        private var frames: Task<Void, Never>?
+
+        func begin(at y: CGFloat, page: UIScrollView?, onMove: @escaping (CGFloat) -> Void) {
+            from = y
+            finger = y
+            self.page = page
+            pageFrom = page?.contentOffset.y ?? 0
+            self.onMove = onMove
+            frames?.cancel()
+            frames = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    guard self != nil else { return }
+                    self?.frame()
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+            }
+        }
+
+        func move(to y: CGFloat, onMove: @escaping (CGFloat) -> Void) {
+            finger = y
+            self.onMove = onMove
+            report()
+        }
+
+        func end() {
+            frames?.cancel()
+            frames = nil
+            CardTouch.ended()
+        }
+
+        private func report() {
+            onMove(finger - from + (page?.contentOffset.y ?? 0) - pageFrom)
+        }
+
+        private func frame() {
+            CardTouch.moving(for: 0.3)
+            guard let page, let window = page.window else { return }
+            let shown = page.convert(page.bounds, to: window)
+            let inset = page.adjustedContentInset
+            // The floating tab bar covers the foot of the page.
+            let step = EdgeScroll.step(y: finger, top: shown.minY + inset.top,
+                                       bottom: shown.maxY - Tokens.Size.tabbar - Tokens.Space.s4)
+            // Only the way he is dragging: a card held near an edge does not set off by itself.
+            guard step * (finger - from) > 0, abs(finger - from) > 8 else { return }
+            let first = -inset.top
+            let last = max(first, page.contentSize.height + inset.bottom - page.bounds.height)
+            let next = min(max(page.contentOffset.y + step, first), last)
+            guard next != page.contentOffset.y else { return }
+            page.contentOffset.y = next
+            report()
+        }
+
+        /// The scroll view the touch is in: above the recognizer's own view, or above what is under the
+        /// finger when SwiftUI keeps the recognizer further out.
+        static func page(under recognizer: UIGestureRecognizer) -> UIScrollView? {
+            let touched = recognizer.view?.window?.hitTest(recognizer.location(in: nil), with: nil)
+            for start in [recognizer.view, touched] {
+                var view = start
+                while let current = view {
+                    if let scroll = current as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
+                    view = current.superview
+                }
+            }
+            return nil
+        }
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -70,13 +190,15 @@ struct HoldAndDrag: UIGestureRecognizerRepresentable {
         let y = recognizer.location(in: nil).y
         switch recognizer.state {
         case .began:
-            context.coordinator.from = y
+            context.coordinator.begin(at: y, page: Coordinator.page(under: recognizer), onMove: onMove)
             onBegin()
         case .changed:
-            onMove(y - context.coordinator.from)
+            context.coordinator.move(to: y, onMove: onMove)
         case .ended:
+            context.coordinator.end()
             onEnd(true)
         case .cancelled, .failed:
+            context.coordinator.end()
             onEnd(false)
         default:
             break
@@ -138,6 +260,7 @@ struct SwipeCard<Content: View>: View {
             content
         } else {
             content
+                .environment(\.cardSwipes, CardSwipes(reschedule: onRight, remove: onLeft))
                 .offset(x: offset)
                 .background { behind }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -184,9 +307,14 @@ struct SwipeCard<Content: View>: View {
         case .left:
             withAnimation(Motion.settle(reduceMotion)) { offset = -width - 40 } completion: {
                 onLeft?()
-                // If the row stays (the change was refused), the card is back in place.
-                offset = 0
-                armed = false
+                // Out of sight until the row has faded. If the row stays, the card comes back.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    withAnimation(Motion.state(reduceMotion)) {
+                        offset = 0
+                        armed = false
+                    }
+                }
             }
         case .right, .none:
             withAnimation(Motion.settle(reduceMotion)) {

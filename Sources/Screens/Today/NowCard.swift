@@ -111,6 +111,7 @@ struct NowCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("now.title")
+                .modifier(SwipesAsActions())
             if let step = block.firstStep, !step.isEmpty {
                 Text("First step: " + step)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
