@@ -109,6 +109,8 @@ final class PerfUITests: XCTestCase {
             open.tap()
             _ = screen.waitForExistence(timeout: 10)
             close.tap()
+            // Until it has faded out it still takes the next tap.
+            _ = screen.wait(for: \.exists, toEqual: false, timeout: 10)
             _ = open.wait(for: \.isHittable, toEqual: true, timeout: 10)
         }
     }

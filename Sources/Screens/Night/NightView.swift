@@ -62,7 +62,7 @@ struct NightView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 header
                 DayTimesCard(day: target)
-                OverflowRow(day: target, now: AppClock.now())
+                OverflowRow(day: target, now: AppClock.now(), nextDay: dayAfter)
                 NightStatus()
                 if let special = night.specialDate(on: target)?.title, !special.isEmpty {
                     BannerCard(text: special)
@@ -100,7 +100,7 @@ struct NightView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $timing) { row in
-            NightTimeSheet(row: row,
+            NightTimeSheet(row: row, day: target,
                            openings: { NightPlan.openings(minutes: $0, window: window, busy: busy()) },
                            landing: { landing(near: $0, length: TimeInterval($1 * 60)) },
                            onPlace: { start, minutes in
@@ -512,19 +512,21 @@ struct ToastLine: View {
             Text(text)
                 .scaledFont(Tokens.Text.md, weight: .semibold)
                 .foregroundStyle(palette.buttonInk)
+                .lineLimit(2)
                 .accessibilityIdentifier(id)
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: action)
                     .scaledFont(Tokens.Text.md, weight: .bold)
                     .foregroundStyle(palette.buttonInk)
-                    .frame(minHeight: Tokens.Size.target)
+                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
                     .accessibilityIdentifier(id + ".action")
             }
         }
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
-        .background(Capsule().fill(palette.button))
+        .padding(.vertical, Tokens.Space.s1)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.button))
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
     }
 }

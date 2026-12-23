@@ -97,6 +97,13 @@ struct DayTimes: Equatable {
         return "\(length) of sleep \(when)"
     }
 
+    /// The same for the night that ends `day`.
+    func sleepLine(after day: String, now: Date) -> String? {
+        sleepMinutes(after: day).map {
+            "\(DayTimes.lengthText($0)) of sleep \(day == DayKey.key(for: now) ? "tonight" : "that night")"
+        }
+    }
+
     /// Only the "8 h" of it.
     func sleepLength(for day: String, now: Date) -> String? {
         guard wakeDate(day) != nil else { return nil }
@@ -175,9 +182,10 @@ enum OverflowChoice: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    /// `nextDay` is "tomorrow", or the weekday when the day is itself still ahead.
+    func title(nextDay: String = "tomorrow") -> String {
         switch self {
-        case .tomorrow: return "Tomorrow"
+        case .tomorrow: return nextDay.prefix(1).uppercased() + nextDay.dropFirst()
         case .off: return "Not needed"
         case .keep: return "Keep"
         }
@@ -191,20 +199,20 @@ enum OverflowChoice: String, CaseIterable, Identifiable {
     static func suggested(_ id: String) -> OverflowChoice { options(id)[0] }
 
     /// The one button's label: "Move 2, take 1 off".
-    static func confirmTitle(_ choices: [OverflowChoice]) -> String {
+    static func confirmTitle(_ choices: [OverflowChoice], nextDay: String = "tomorrow") -> String {
         let moved = choices.filter { $0 == .tomorrow }.count, off = choices.filter { $0 == .off }.count
         func blocks(_ count: Int) -> String { count == 1 ? "1 block" : "\(count) blocks" }
         if moved > 0, off > 0 { return "Move \(moved), take \(off) off" }
-        if moved > 0 { return "Move \(blocks(moved)) to tomorrow" }
+        if moved > 0 { return "Move \(blocks(moved)) to \(nextDay)" }
         if off > 0 { return "Take \(blocks(off)) off" }
         return choices.count == 1 ? "Keep it" : "Keep them all"
     }
 
     /// Afterwards: "2 blocks moved to tomorrow". Nil when all stay.
-    static func doneLine(_ choices: [OverflowChoice]) -> String? {
+    static func doneLine(_ choices: [OverflowChoice], nextDay: String = "tomorrow") -> String? {
         let moved = choices.filter { $0 == .tomorrow }.count, off = choices.filter { $0 == .off }.count
-        if moved > 0, off > 0 { return "\(moved) moved to tomorrow, \(off) taken off" }
-        if moved > 0 { return moved == 1 ? "1 block moved to tomorrow" : "\(moved) blocks moved to tomorrow" }
+        if moved > 0, off > 0 { return "\(moved) moved to \(nextDay), \(off) taken off" }
+        if moved > 0 { return moved == 1 ? "1 block moved to \(nextDay)" : "\(moved) blocks moved to \(nextDay)" }
         if off > 0 { return off == 1 ? "1 block taken off the day" : "\(off) blocks taken off the day" }
         return nil
     }

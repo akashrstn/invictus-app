@@ -368,7 +368,7 @@ struct DetailSwitch: View {
     private func side(_ title: String, symbol: String, on: Bool, palette: Tokens.Palette,
                       action: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { action() }
+            action()
         } label: {
             HStack(spacing: Tokens.Space.s2) {
                 Image(systemName: symbol)
@@ -473,14 +473,20 @@ struct DaySummaryRow: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s2) {
-            chip(symbol: "list.bullet", text: left == 1 ? "1 block left" : "\(left) blocks left", palette: palette)
-            if let freeFrom {
-                chip(symbol: "moon.stars", text: "Free from \(TimelineLayout.clock(freeFrom))", palette: palette)
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Tokens.Space.s2) { chips(palette) }
+            VStack(alignment: .leading, spacing: Tokens.Space.s2) { chips(palette) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("today.summary")
+    }
+
+    @ViewBuilder
+    private func chips(_ palette: Tokens.Palette) -> some View {
+        chip(symbol: "list.bullet", text: left == 1 ? "1 block left" : "\(left) blocks left", palette: palette)
+        if let freeFrom {
+            chip(symbol: "moon.stars", text: "Free from \(TimelineLayout.clock(freeFrom))", palette: palette)
+        }
     }
 
     private func chip(symbol: String, text: String, palette: Tokens.Palette) -> some View {

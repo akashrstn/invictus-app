@@ -18,9 +18,13 @@ struct OverflowRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(day: String, now: Date) {
+    private let nextDay: String
+
+    /// `nextDay` is what the day after `day` is called.
+    init(day: String, now: Date, nextDay: String = "tomorrow") {
         self.day = day
         self.now = now
+        self.nextDay = nextDay
     }
 
     /// The blocks as they were when the sheet opened, so it does not change under his finger.
@@ -36,7 +40,7 @@ struct OverflowRow: View {
         if !entries.isEmpty {
             row(entries, book: book)
                 .sheet(item: $asking) { asking in
-                    OverflowSheet(entries: asking.entries, bedtime: asking.bedtime,
+                    OverflowSheet(entries: asking.entries, bedtime: asking.bedtime, nextDay: nextDay,
                                   onConfirm: { choices in
                                       self.asking = nil
                                       confirm(choices, book: book)
@@ -88,7 +92,7 @@ struct OverflowRow: View {
                 .buttonStyle(PillButtonStyle(primary: false))
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 116)
                 .accessibilityIdentifier("overflow.open")
-                .accessibilityHint("Tomorrow, not needed or keep, for each block")
+                .accessibilityHint("Move, not needed or keep, for each block")
         }
         .padding(Tokens.Space.s4)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
@@ -112,7 +116,7 @@ struct OverflowRow: View {
             for id in off { actions.notNeeded(id) }
         }
         Haptics.play(.drop)
-        guard let line = OverflowChoice.doneLine(choices.map(\.choice)) else { return }
+        guard let line = OverflowChoice.doneLine(choices.map(\.choice), nextDay: nextDay) else { return }
         // A block sent to tomorrow has a new copy there, so only blocks taken off can come back.
         let undo: (() -> Void)? = moved.isEmpty ? { off.forEach { actions.notDone($0) } } : nil
         model.undo.show(line, undo: undo)
@@ -130,16 +134,19 @@ struct OverflowSheet: View {
 
     let entries: [Entry]
     let bedtime: String
+    let nextDay: String
     let onConfirm: ([(id: String, choice: OverflowChoice)]) -> Void
     let onCancel: () -> Void
 
     @State private var choices: [String: OverflowChoice] = [:]
     @Environment(\.colorScheme) private var scheme
 
-    init(entries: [Entry], bedtime: String, onConfirm: @escaping ([(id: String, choice: OverflowChoice)]) -> Void,
+    init(entries: [Entry], bedtime: String, nextDay: String = "tomorrow",
+         onConfirm: @escaping ([(id: String, choice: OverflowChoice)]) -> Void,
          onCancel: @escaping () -> Void) {
         self.entries = entries
         self.bedtime = bedtime
+        self.nextDay = nextDay
         self.onConfirm = onConfirm
         self.onCancel = onCancel
     }
@@ -167,7 +174,7 @@ struct OverflowSheet: View {
                 .padding(.top, Tokens.Space.s4)
             }
             VStack(spacing: Tokens.Space.s2) {
-                Button(OverflowChoice.confirmTitle(entries.map { choice($0.id) })) {
+                Button(OverflowChoice.confirmTitle(entries.map { choice($0.id) }, nextDay: nextDay)) {
                     onConfirm(entries.map { (id: $0.id, choice: choice($0.id)) })
                 }
                 .buttonStyle(PillButtonStyle())
@@ -193,7 +200,7 @@ struct OverflowSheet: View {
                     .foregroundStyle(palette.muted)
             }
             .accessibilityElement(children: .combine)
-            ChipRow(values: OverflowChoice.options(entry.id), title: { $0.title },
+            ChipRow(values: OverflowChoice.options(entry.id), title: { $0.title(nextDay: nextDay) },
                     id: { "overflow.\(entry.id).\($0.rawValue)" },
                     chosen: Binding(get: { choice(entry.id) }, set: { choices[entry.id] = $0 }))
         }
