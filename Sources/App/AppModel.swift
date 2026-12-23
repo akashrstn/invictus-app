@@ -233,6 +233,7 @@ final class AppModel {
         made.queue.onApplied = { [weak self] action, result in
             self?.capture.actionApplied(type: action.type, result: result)
         }
+        made.queue.onRefused = { [weak self] in self?.undo.clear() }
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)

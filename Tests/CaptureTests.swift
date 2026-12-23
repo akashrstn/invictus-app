@@ -231,7 +231,7 @@ final class CaptureTests: XCTestCase {
         await engine.syncNow(force: true)
         XCTAssertNil(try block(again.blockId, in: engine))
         XCTAssertNotNil(try task(again.taskId, in: engine))
-        XCTAssertEqual(engine.notice, "'Call mum' was already on that day, so it's only on your to-do list.")
+        XCTAssertEqual(engine.notice, "'Call mum' has had a time before, so it wasn't added again. It's still on your to-do list.")
     }
 
     func testANewBlockKeepsOffATickedOneButAMoveDoesNot() throws {

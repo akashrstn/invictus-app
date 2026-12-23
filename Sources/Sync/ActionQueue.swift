@@ -177,6 +177,11 @@ final class ActionQueue {
     /// Called for each action the server applied (not a duplicate), with its answer: the undo
     /// toast hangs off an add_capture's route (N6).
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
+    /// Called when the server refused something and the notice says so: an Undo still on offer is
+    /// for a change that never counted.
+    @ObservationIgnored var onRefused: (@MainActor () -> Void)?
+    /// Blocks ticked or taken off on this phone, until Today has looked (takeEndedHere).
+    @ObservationIgnored private var endedHere = Set<String>()
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
 
@@ -218,15 +223,22 @@ final class ActionQueue {
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
         let action = QueuedAction(id: UUID().uuidString.lowercased(), type: draft.type,
-                                  atISO: ISOTime.string(from: moment), dataJSON: json,
+                                  atISO: ISOTime.stamp(from: moment), dataJSON: json,
                                   createdAt: moment, order: nextOrder)
         nextOrder += 1
         describeTarget(of: action, data: draft.data)
         context.insert(action)
         try applyOptimistic(action)
+        if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
         try context.save()
         pendingCount += 1
         return action
+    }
+
+    /// Whether the block was ended by a tap on this phone, rather than by a sync that brought a tick
+    /// from the laptop. True once for each time.
+    func takeEndedHere(_ blockId: String) -> Bool {
+        endedHere.remove(blockId) != nil
     }
 
     /// Works out which cached row the action changes and what it sets there.
@@ -605,7 +617,12 @@ final class ActionQueue {
                 let outcome = resultById[action.id]?.result ?? "error"
                 switch outcome {
                 case "applied", "duplicate":
-                    if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
+                    if outcome == "applied", let result = resultById[action.id] {
+                        onApplied?(action, result)
+                    } else {
+                        // The first answer was lost, and it may have been a refusal.
+                        try askForEverything()
+                    }
                     context.delete(action)
                 case "dropped":
                     if action.targetKind == QueuedAction.targetPlannerTask {
@@ -613,6 +630,7 @@ final class ActionQueue {
                     } else {
                         try revertOptimistic(action)
                     }
+                    try askForEverything()
                     droppedLines.append(ActionQueue.noticeLine(for: action, reason: resultById[action.id]?.reason))
                     context.delete(action)
                 default:
@@ -635,6 +653,14 @@ final class ActionQueue {
         for edit in later { try applyOptimistic(edit) }
     }
 
+    /// After a refusal the next sync that gets through is a full one. The change is undone here, but
+    /// with a second change on the same row (move A, then move B) what is put back can be a guess,
+    /// and the server sends no row it did not change. Kept in the store, so a failed sync or a
+    /// relaunch does not lose it.
+    private func askForEverything() throws {
+        try SyncState.current(in: context).marker = 0
+    }
+
     private func postpone(_ action: QueuedAction) {
         action.attempts += 1
         action.nextTryAt = now().addingTimeInterval(ActionQueue.backoff(attempts: action.attempts))
@@ -644,6 +670,7 @@ final class ActionQueue {
         guard let first = lines.first else { return }
         notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
         noticeAt = now()
+        onRefused?()
     }
 
     /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"
@@ -661,9 +688,11 @@ final class ActionQueue {
         if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block"
             switch reason {
-            case "overlap", "no room": return "\(name) didn't fit there any more, so it stays as it was."
+            case "overlap", "no room", "not on that day": return "\(name) didn't fit there any more, so it stays as it was."
             case "slot in the past": return "That time has passed, so \(name) stays as it was."
-            case "job already placed": return "\(name) was already on that day, so it's only on your to-do list."
+            case "day is past": return "That day is over, so \(name) stays as it was."
+            // Also said when its block was taken off, or was on an earlier day.
+            case "job already placed": return "\(name) has had a time before, so it wasn't added again. It's still on your to-do list."
             case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
             default: break
             }

@@ -560,14 +560,7 @@ final class FixtureServer: @unchecked Sendable {
         case "tick_note_task": dropped = searchFixture.tickNoteTask(data)
         case "read_progress", "set_book_pct": dropped = nil
         case "set_setting":
-            if let key = data["key"] as? String {
-                var setting: [String: Any] = ["key": key]
-                if let value = data["value"] { setting["value"] = value }
-                put(setting, in: "settings")
-                dropped = nil
-            } else {
-                dropped = "no setting key"
-            }
+            dropped = setSettingLocked(data)
         case "start_timer":
             if let timerId = data["id"] as? String {
                 var timer: [String: Any] = [
@@ -993,6 +986,24 @@ final class FixtureServer: @unchecked Sendable {
         return nil
     }
 
+    /// Only the keys the real server takes from the app, and the day he opens by its own rule.
+    private func setSettingLocked(_ data: [String: Any]) -> String? {
+        let keys = ["offset", "pending_ticks", "auto_sort", "write_cap", "meal_window", "night_lock", OpenDay.settingKey]
+        guard let key = data["key"] as? String,
+              keys.contains(key) || AutonomyType.all.contains(where: { $0.settingKey == key }) else { return "setting not allowed" }
+        guard let value = data["value"] as? String else { return "bad value" }
+        if key == "night_lock", !["on", "off"].contains(value) { return "bad value" }
+        if key == OpenDay.settingKey {
+            let now = clock()
+            // A day key and nothing else comes back from the day's own noon.
+            guard let noon = DayKey.date(day: value, hour: 12, minute: 0), DayKey.key(for: noon) == value else { return "bad day" }
+            if value < OpenDay.shown(setting: settingValueLocked(key), now: now) { return "day is past" }
+            if value > DayKey.key(DayKey.key(for: now), addingDays: 1) { return "day is too far ahead" }
+        }
+        put(["key": key, "value": value], in: "settings")
+        return nil
+    }
+
     // The planner's day actions, with the real server's main checks (its own tests cover the rest).
 
     /// A block may move onto a ticked one, but a new block may not (`overDone` false), as on the server.
@@ -1007,10 +1018,20 @@ final class FixtureServer: @unchecked Sendable {
         }
     }
 
+    /// Whether a block lies inside a day, 04:00 to 04:00.
+    private func isOnDay(_ day: String, from: Date, to: Date) -> Bool {
+        guard let start = DayKey.date(day: day, hour: 4, minute: 0) else { return false }
+        return from >= start && to <= QuickWhen.end(of: day, after: start)
+    }
+
     private func addBlockLocked(id: String, day: String, start: String, minutes: Int, title: String, kind: String,
                                 extra: [String: Any] = [:]) -> String? {
         guard let from = ISOTime.parse(start) else { return "bad start_at" }
-        let end = ISOTime.string(from: from.addingTimeInterval(TimeInterval(minutes) * 60))
+        if day < DayKey.key(for: clock()) { return "day is past" }
+        if row(in: "blocks", id: id) != nil { return "id taken" }
+        let ends = from.addingTimeInterval(TimeInterval(minutes) * 60)
+        guard isOnDay(day, from: from, to: ends) else { return "not on that day" }
+        let end = ISOTime.string(from: ends)
         if overlapsLocked(day: day, start: start, end: end, overDone: false) { return "overlap" }
         var block: [String: Any] = ["id": id, "plan_id": "planner", "day": day, "start_at": start, "end_at": end,
                                     "title": title, "kind": kind, "link_type": "none", "state": "planned"]
@@ -1024,9 +1045,13 @@ final class FixtureServer: @unchecked Sendable {
         guard (block["kind"] as? String) != "fixed" else { return "fixed block" }
         guard (block["state"] as? String) == "planned" else { return "not planned" }
         guard let start = data["start_at"] as? String, let end = data["end_at"] as? String,
-              let from = ISOTime.parse(start) else { return "bad slot" }
+              let from = ISOTime.parse(start), let to = ISOTime.parse(end) else { return "bad slot" }
+        let day = block["day"] as? String ?? ""
+        if day < DayKey.key(for: clock()) { return "day is past" }
+        if to <= from || to.timeIntervalSince(from) > 12 * 3600 { return "bad length" }
+        guard isOnDay(day, from: from, to: to) else { return "not on that day" }
         if from < clock() { return "slot in the past" }
-        if overlapsLocked(day: block["day"] as? String ?? "", start: start, end: end, except: id) { return "overlap" }
+        if overlapsLocked(day: day, start: start, end: end, except: id) { return "overlap" }
         block["start_at"] = start
         block["end_at"] = end
         put(block, in: "blocks")
