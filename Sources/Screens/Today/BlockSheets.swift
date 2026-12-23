@@ -76,25 +76,30 @@ struct RescheduleSheet: View {
     /// Where a picked time really lands.
     let landing: (Date) -> Date?
     let onMove: (Date) -> Void
-    let onTomorrow: () -> Void
+    /// Nil: not offered (a daily routine is there tomorrow anyway).
+    let onTomorrow: (() -> Void)?
+    /// The block's own day. The picker only gives a clock time.
+    private let day: String
 
     @State private var picked: Date
     @Environment(\.colorScheme) private var scheme
 
     init(title: String, minutes: Int, start: Date, nextFree: Date?, landing: @escaping (Date) -> Date?,
-         onMove: @escaping (Date) -> Void, onTomorrow: @escaping () -> Void) {
+         onMove: @escaping (Date) -> Void, onTomorrow: (() -> Void)?) {
         self.title = title
         self.minutes = minutes
         self.nextFree = nextFree
         self.landing = landing
         self.onMove = onMove
         self.onTomorrow = onTomorrow
+        self.day = DayKey.key(for: start)
         _picked = State(initialValue: nextFree ?? start)
     }
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let lands = landing(picked)
+        let wanted = QuickWhen.clockTime(of: picked, on: day)
+        let lands = landing(wanted)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             SheetHead(title: "Reschedule", detail: "\(title), \(TimelineLayout.durationText(minutes: minutes))",
                       id: "screen.reschedule")
@@ -103,7 +108,9 @@ struct RescheduleSheet: View {
                       symbol: "arrow.forward.to.line", id: "reschedule.next", enabled: nextFree != nil) {
                 if let nextFree { onMove(nextFree) }
             }
-            ChoiceRow(title: "Tomorrow", value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
+            if let onTomorrow {
+                ChoiceRow(title: "Tomorrow", value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
+            }
             HStack {
                 Text("Pick a time")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
@@ -122,10 +129,11 @@ struct RescheduleSheet: View {
             .buttonStyle(PillButtonStyle())
             .disabled(lands == nil)
             .accessibilityIdentifier("reschedule.move")
-            if let lands, abs(lands.timeIntervalSince(picked)) >= DayMoves.step {
-                Text("Something is already there, so this is the nearest free time.")
+            if let lands, let note = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) {
+                Text(note)
                     .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -140,7 +148,8 @@ struct RanOverSheet: View {
     let title: String
     let everything: DayPush
     let overlaps: DayPush
-    let onPush: (DayPush) -> Void
+    /// Which push; Today works it out again at the tap, as minutes may have gone by.
+    let onPush: (DayPush.Reach) -> Void
     let onChoose: () -> Void
     let onLeave: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -152,13 +161,13 @@ struct RanOverSheet: View {
                 .padding(.bottom, Tokens.Space.s1)
             ChoiceRow(title: "Push everything back", value: "\(everything.minutes) min", symbol: "arrow.down.to.line",
                       id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
-                onPush(everything)
+                onPush(.everything)
             }
             if overlaps.moves != everything.moves {
                 ChoiceRow(title: "Only move what's in the way",
                           value: overlaps.moves.count == 1 ? "1 block" : "\(overlaps.moves.count) blocks",
                           symbol: "arrow.turn.down.right", id: "ranOver.overlaps",
-                          enabled: !overlaps.moves.isEmpty && overlaps.unplaced.isEmpty) { onPush(overlaps) }
+                          enabled: !overlaps.moves.isEmpty && overlaps.unplaced.isEmpty) { onPush(.overlapsOnly) }
             }
             ChoiceRow(title: "Let me choose", value: "", symbol: "slider.horizontal.3", id: "ranOver.choose", action: onChoose)
             if let last = everything.unplaced.first {

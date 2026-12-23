@@ -182,14 +182,21 @@ struct FillSlotSheet: View {
     private var room: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Blocks still to do on this day or later: what they are for has its time. One missed on an
+    /// earlier day can go on again.
+    private var stillPlaced: [Block] {
+        let day = DayKey.key(for: start)
+        return blocks.filter { !$0.isFinished && $0.day >= day }
+    }
+
     private var openTasks: [PlannerTask] {
-        let placed = Set(blocks.filter { !$0.isFinished }.compactMap(\.link))
+        let placed = Set(stillPlaced.compactMap(\.link))
         return tasks.filter { $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil && $0.deletedAt == nil && !placed.contains($0.title) }
             .sorted { ($0.dueDay ?? "9999", $0.sortRank ?? "") < ($1.dueDay ?? "9999", $1.sortRank ?? "") }
     }
 
     private var chunks: [NightChunk] {
-        let placed = Set(blocks.filter { !$0.isFinished }.compactMap(\.chunkId))
+        let placed = Set(stillPlaced.compactMap(\.chunkId))
         return (model.engine?.night.chunks ?? []).filter { !placed.contains($0.id) }
     }
 
