@@ -20,7 +20,8 @@ final class QuickWhenTests: XCTestCase {
         let busy = [day: [(start: at(10), end: at(12))], "2027-01-13": [(start: at(9, days: 1), end: at(9, 20, days: 1))]]
         XCTAssertNil(start(.none, now: at(9, 40)))
         XCTAssertEqual(start(.next, now: at(9, 40), busy: busy), at(12))
-        XCTAssertEqual(start(.next, now: at(9, 40), minutes: 20, busy: busy), at(9, 40))
+        XCTAssertEqual(start(.next, now: at(9, 38), minutes: 20, busy: busy), at(9, 40))
+        XCTAssertEqual(start(.next, now: at(9, 35), minutes: 20, busy: busy), at(9, 40), "9:35 is gone when it is sent")
         XCTAssertEqual(start(.later, now: at(9, 40), busy: busy), at(18))
         XCTAssertEqual(start(.later, now: at(20, 2), busy: busy), at(20, 5))
         XCTAssertEqual(start(.tomorrow, now: at(9, 40), busy: busy), at(9, 20, days: 1))
@@ -46,7 +47,22 @@ final class QuickWhenTests: XCTestCase {
     func testAnOpenDayBehindTheClock() {
         let open = "2027-01-11", now = at(6)
         XCTAssertNil(start(.next, now: now, today: open))
-        XCTAssertEqual(start(.tomorrow, now: now, today: open), at(6), "tomorrow has begun, so from now")
+        XCTAssertEqual(start(.tomorrow, now: now, today: open), at(6, 5), "tomorrow has begun, so from now")
+    }
+
+    func testADayNeverReachesBackIntoTheNightBefore() {
+        XCTAssertEqual(QuickWhen.earliest(on: "2027-01-13", now: at(22)), at(4, days: 1))
+        XCTAssertEqual(QuickWhen.earliest(on: day, now: at(22)), at(22, 1))
+        XCTAssertEqual(QuickWhen.earliest(on: day, now: at(1)), at(1, 1), "01:00 still belongs to the day")
+    }
+
+    func testAPickedClockTimeGoesOnTheBlocksDay() {
+        XCTAssertEqual(QuickWhen.clockTime(of: at(14, 20, days: -3), on: day), at(14, 20))
+        // 00:30 of this day is the calendar date after it, whichever date the picker kept.
+        XCTAssertEqual(QuickWhen.clockTime(of: at(0, 30, days: -1), on: day), at(0, 30))
+        XCTAssertEqual(at(0, 30).timeIntervalSince(at(23, 30)), 3600)
+        XCTAssertEqual(QuickWhen.clockTime(of: at(3, 59, days: 2), on: day), at(3, 59))
+        XCTAssertEqual(QuickWhen.clockTime(of: at(4, days: 1), on: day), at(4))
     }
 
     func testNoRoomBeforeTheDayEnds() {

@@ -100,6 +100,9 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(ISOTime.parse(""))
         XCTAssertNil(ISOTime.parse("tomorrow"))
         XCTAssertEqual(ISOTime.string(from: expected), "2027-01-12T08:00:00Z")
+        // `at` keeps the milliseconds, so two taps in one second stay in order.
+        XCTAssertEqual(ISOTime.stamp(from: expected.addingTimeInterval(0.25)), "2027-01-12T08:00:00.250Z")
+        XCTAssertEqual(ISOTime.parse("2027-01-12T08:00:00.250Z"), expected.addingTimeInterval(0.25))
     }
 
     func testBlockArea() {

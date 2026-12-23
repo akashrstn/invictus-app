@@ -175,6 +175,15 @@ struct TimelineLayout {
         return candidates.first
     }
 
+    /// The ids of the block on now and the one opened with Start. `onNow` is the block the Now card
+    /// shows as on: while it runs over, the one waiting behind it is next, not on.
+    static func marks(_ items: [Item], onNow: String?, now: Date) -> (current: String?, firstOpen: String?) {
+        guard let onNow else {
+            return (currentIndex(items, now: now).map { items[$0].id }, firstOpenIndex(items, now: now).map { items[$0].id })
+        }
+        return (onNow, items.first { $0.id != onNow && !$0.finished && now < $0.end }?.id)
+    }
+
     /// Whole minutes left in a block, a part minute counting as one.
     static func minutesLeft(_ item: Item, now: Date) -> Int {
         let seconds = item.end.timeIntervalSince(now)

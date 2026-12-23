@@ -103,7 +103,8 @@ struct WhenDraft: Equatable {
             whenByHand = true
             return
         }
-        if next == .pick, picked < now { picked = DayMoves.roundedUp(now) }
+        let soon = now.addingTimeInterval(60)
+        if next == .pick, picked < soon { picked = DayMoves.roundedUp(soon) }
         when = next
         whenByHand = true
     }

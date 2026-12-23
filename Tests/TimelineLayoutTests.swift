@@ -39,6 +39,21 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertNil(TimelineLayout.splitModuleCode("mech0026 lower case").code)
     }
 
+    func testABlockWaitingBehindOneThatRunsOverIsNotOnNow() {
+        let ten = ISOTime.parse("2027-01-12T10:00:00Z")!
+        func item(_ id: String, _ from: Int, _ to: Int) -> TimelineLayout.Item {
+            TimelineLayout.Item(id: id, start: ten.addingTimeInterval(Double(from) * 60), end: ten.addingTimeInterval(Double(to) * 60))
+        }
+        let items = [item("a", 0, 60), item("b", 60, 120), item("c", 120, 180)]
+        let now = ten.addingTimeInterval(70 * 60)
+        let over = TimelineLayout.marks(items, onNow: "a", now: now)
+        XCTAssertEqual(over.current, "a")
+        XCTAssertEqual(over.firstOpen, "b")
+        let usual = TimelineLayout.marks(items, onNow: nil, now: now)
+        XCTAssertEqual(usual.current, "b")
+        XCTAssertEqual(usual.firstOpen, "c")
+    }
+
     func testDurationText() {
         XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
         XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")

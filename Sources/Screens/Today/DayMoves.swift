@@ -83,6 +83,21 @@ enum DayMoves {
     }
 }
 
+/// Scrolling the page while a block is held near its top or bottom edge.
+enum EdgeScroll {
+    static let zone: CGFloat = 90
+    static let fastest: CGFloat = 9
+
+    /// Points to scroll in one frame for a finger at `y`, between the edges of what shows of the page:
+    /// up is negative, 0 away from the edges, faster the closer it is.
+    static func step(y: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
+        guard bottom - top > zone * 2 else { return 0 }
+        if y < top + zone { return -fastest * min((top + zone - y) / zone, 1) }
+        if y > bottom - zone { return fastest * min((y - bottom + zone) / zone, 1) }
+        return 0
+    }
+}
+
 /// What Today offers when a block he had started ended late and ran into what comes next. Nothing
 /// happens while it runs over; the question comes when he ends it (his rule, 23 Dec 2026).
 struct DayPush: Equatable {
@@ -121,14 +136,16 @@ struct DayPush: Equatable {
         items.contains { $0.movable && $0.start >= endedStart && $0.start < now }
     }
 
-    /// `items` are the day's unfinished blocks. Blocks missed before the ended one began stay put.
+    /// `items` are the day's unfinished blocks. Whatever began before the ended one stays put, and
+    /// its time is taken (a long shift he is still on).
     static func make(_ items: [Item], endedStart: Date, now: Date, latest: Date, reach: Reach) -> DayPush {
         let from = DayMoves.roundedUp(now)
         let rest = items.filter { $0.start >= endedStart }.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
         let movable = rest.filter(\.movable)
         guard let first = movable.first, first.start < from else { return DayPush(minutes: 0, moves: [], unplaced: []) }
         let late = from.timeIntervalSince(first.start)
-        var busy: [DayMoves.Span] = rest.filter { !$0.movable }.map { ($0.start, $0.end) }
+        let moving = Set(movable.map(\.id))
+        var busy: [DayMoves.Span] = items.filter { !moving.contains($0.id) }.map { ($0.start, $0.end) }
         var cursor = from
         var moves: [Move] = []
         var unplaced: [String] = []

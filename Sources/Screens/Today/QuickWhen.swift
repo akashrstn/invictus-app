@@ -30,7 +30,8 @@ enum QuickWhen: String, CaseIterable, Identifiable {
                busy: (String) -> [DayMoves.Span]) -> Date? {
         let length = TimeInterval(minutes * 60)
         func free(from: Date, day: String) -> Date? {
-            DayMoves.nextFree(length: length, from: from, busy: busy(day), latest: QuickWhen.end(of: day, after: from))
+            DayMoves.nextFree(length: length, from: max(from, QuickWhen.earliest(on: day, now: now)), busy: busy(day),
+                              latest: QuickWhen.end(of: day, after: from))
         }
         switch self {
         case .none:
@@ -39,14 +40,15 @@ enum QuickWhen: String, CaseIterable, Identifiable {
             return free(from: QuickWhen.opening(of: today, now: now, morning: morning), day: today)
         case .later:
             guard let evening = DayKey.date(day: today, hour: QuickWhen.eveningHour, minute: 0) else { return nil }
-            return free(from: max(evening, now), day: today)
+            return free(from: evening, day: today)
         case .tomorrow:
             let day = DayKey.key(today, addingDays: 1)
             return free(from: QuickWhen.opening(of: day, now: now, morning: morning), day: day)
         case .pick:
             let day = DayKey.key(for: picked)
             return DayMoves.landing(near: picked, length: length, busy: busy(day),
-                                    earliest: now, latest: QuickWhen.end(of: day, after: now))
+                                    earliest: QuickWhen.earliest(on: day, now: now),
+                                    latest: QuickWhen.end(of: day, after: now))
         }
     }
 
@@ -56,6 +58,21 @@ enum QuickWhen: String, CaseIterable, Identifiable {
         guard DayKey.key(for: now) < day else { return now }
         let at = clock(morning(day)) ?? usualMorning
         return max(DayKey.date(day: day, hour: at.hour, minute: at.minute) ?? now, now)
+    }
+
+    /// The first moment a block can have on a day: never before the day's own 04:00 (a day opened the
+    /// evening before does not reach back into tonight), and a minute from now, so it is not in the
+    /// past by the time the server reads it.
+    static func earliest(on day: String, now: Date) -> Date {
+        let soon = now.addingTimeInterval(60)
+        return max(soon, DayKey.date(day: day, hour: 4, minute: 0) ?? soon)
+    }
+
+    /// The clock time of `picked`, on a day: a time picker keeps the date it was given, which is the
+    /// wrong one either side of midnight.
+    static func clockTime(of picked: Date, on day: String) -> Date {
+        let parts = DayKey.calendar.dateComponents([.hour, .minute], from: picked)
+        return DayKey.date(day: day, hour: parts.hour ?? 0, minute: parts.minute ?? 0) ?? picked
     }
 
     /// The app's day ends at 04:00.
@@ -100,7 +117,7 @@ enum QuickWhen: String, CaseIterable, Identifiable {
     /// Why a picked time landed somewhere else; nil when it did not.
     func moved(from picked: Date, to start: Date, now: Date) -> String? {
         guard self == .pick, abs(start.timeIntervalSince(picked)) >= DayMoves.step else { return nil }
-        return picked < now ? "That time has passed, so this is the nearest free time."
+        return picked < now.addingTimeInterval(60) ? "That time has passed, so this is the nearest free time."
             : "Something is already there, so this is the nearest free time."
     }
 

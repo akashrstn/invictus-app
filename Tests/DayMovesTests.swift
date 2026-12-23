@@ -86,6 +86,24 @@ final class DayMovesTests: XCTestCase {
         XCTAssertEqual(push.moves.map(\.start), [at(14), at(15)])
     }
 
+    /// The block that ended sat inside a long shift: the shift began first, but its time is taken.
+    func testAPushGoesRoundAFixedBlockThatBeganEarlier() {
+        let items = [item("shift", (9, 0), (17, 0), movable: false), item("early", (8, 0), (8, 30)), item("b", (12, 0), (12, 30))]
+        for reach in [DayPush.Reach.everything, .overlapsOnly] {
+            let push = DayPush.make(items, endedStart: at(11), now: at(12, 20), latest: at(23), reach: reach)
+            XCTAssertEqual(push.moves.map(\.id), ["b"])
+            XCTAssertEqual(push.moves.map(\.start), [at(17)])
+        }
+    }
+
+    func testThePageScrollsOnlyNearItsEdges() {
+        XCTAssertEqual(EdgeScroll.step(y: 400, top: 60, bottom: 700), 0)
+        XCTAssertEqual(EdgeScroll.step(y: 60, top: 60, bottom: 700), -EdgeScroll.fastest)
+        XCTAssertEqual(EdgeScroll.step(y: 105, top: 60, bottom: 700), -EdgeScroll.fastest / 2)
+        XCTAssertEqual(EdgeScroll.step(y: 760, top: 60, bottom: 700), EdgeScroll.fastest, "past the edge it goes no faster")
+        XCTAssertEqual(EdgeScroll.step(y: 100, top: 60, bottom: 200), 0, "no room to tell the edges apart")
+    }
+
     func testOnlyWhatIsInTheWayMoves() {
         let push = DayPush.make(rest, endedStart: at(11), now: at(12, 48), latest: at(23), reach: .overlapsOnly)
         XCTAssertEqual(push.moves, [DayPush.Move(id: "lunch", title: "lunch", start: at(12, 50), end: at(13, 20))])
