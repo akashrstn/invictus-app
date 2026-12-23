@@ -105,6 +105,12 @@ struct SmallTasksView: View {
     private var addSection: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             titleField
+            if title.utf16.count >= SmallTaskRules.titleLimit {
+                Text("A title holds 200 characters at most.")
+                    .scaledFont(Tokens.Text.sm)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("smalltasks.limit")
+            }
             if !plannerMode || selectedList == .todo {
                 VStack(spacing: Tokens.Space.s2) {
                     HStack(spacing: Tokens.Space.s2) {
@@ -137,6 +143,10 @@ struct SmallTasksView: View {
                     .submitLabel(.done)
                     .focused($titleFocused)
                     .onSubmit { titleFocused = false }
+                    .onChange(of: title) { _, typed in
+                        let kept = SmallTaskRules.limited(typed)
+                        if kept != typed { title = kept }
+                    }
                     .accessibilityIdentifier("smalltasks.title")
             }
         }

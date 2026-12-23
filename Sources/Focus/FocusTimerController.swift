@@ -46,7 +46,13 @@ final class FocusTimerController {
     var isPresented = false
 
     /// The queue the timer's actions go through; set by AppModel while an engine runs.
-    @ObservationIgnored var actions: BlockActions?
+    @ObservationIgnored var actions: BlockActions? {
+        didSet { stopForgotten() }
+    }
+
+    /// A saved timer too old to show again. It is stopped on the server as soon as the queue is
+    /// there, and stays saved until then.
+    @ObservationIgnored private var forgotten: FocusTimerState?
 
     private let defaults: UserDefaults?
     private let systemFeatures: Bool
@@ -62,9 +68,12 @@ final class FocusTimerController {
 
         var restored: FocusTimerState? = nil
         if let data = defaults?.data(forKey: FocusTimerController.defaultsKey),
-           let saved = try? JSONDecoder().decode(FocusTimerState.self, from: data),
-           now().timeIntervalSince(saved.endsAt) < FocusTimerController.forgetAfter {
-            restored = saved
+           let saved = try? JSONDecoder().decode(FocusTimerState.self, from: data) {
+            if now().timeIntervalSince(saved.endsAt) < FocusTimerController.forgetAfter {
+                restored = saved
+            } else {
+                forgotten = saved
+            }
         } else {
             defaults?.removeObject(forKey: FocusTimerController.defaultsKey)
         }
@@ -128,10 +137,15 @@ final class FocusTimerController {
     /// +25 min.
     func extend(by minutes: Int = FocusTimerState.extendStep) {
         guard var state = timer else { return }
-        state.extend(by: minutes)
+        let added = state.extend(by: minutes, at: now())
         timer = state
         save()
-        actions?.perform(draft: .extendTimer(id: state.id, minutes: minutes))
+        // The server takes 1 to 120 minutes at a time.
+        var left = added
+        while left > 0 {
+            actions?.perform(draft: .extendTimer(id: state.id, minutes: min(left, 120)))
+            left -= 120
+        }
         updateActivity(state)
         scheduleEnd(state)
     }
@@ -171,6 +185,13 @@ final class FocusTimerController {
     }
 
     // MARK: - Pieces
+
+    private func stopForgotten() {
+        guard let old = forgotten, let actions else { return }
+        guard actions.perform(draft: .stopTimer(id: old.id, outcome: "stopped")) else { return }
+        forgotten = nil
+        if timer == nil { defaults?.removeObject(forKey: FocusTimerController.defaultsKey) }
+    }
 
     private func finish(outcome: String, then: (String?) -> Void) {
         guard let state = timer else { return }

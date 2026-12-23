@@ -123,7 +123,7 @@ struct NoteScreen: View {
                 }
             }
         }
-        .task(id: route) { await load() }
+        .task(id: route) { _ = await load() }
         .accessibilityIdentifier("screen.reader")
     }
 
@@ -194,8 +194,8 @@ struct NoteScreen: View {
         guard let engine = model.engine, engine.enqueueOnly(.setBookPct(list, pct: pct)) else { return }
         Task {
             await engine.syncNow()
-            await load()
-            sliderPct = nil
+            // Not loaded (no signal): his value stays, the change is still queued.
+            if await load() { sliderPct = nil }
         }
     }
 
@@ -244,16 +244,16 @@ struct NoteScreen: View {
         }
         Task {
             await engine.syncNow()
-            await load()
-            ticks[key] = nil
+            if await load() { ticks[key] = nil }
         }
     }
 
-    private func load() async {
+    /// True when the note came fresh from the server.
+    private func load() async -> Bool {
         if doc?.path == nil { openedAt = Date() }
         guard let api = model.engine?.api else {
             problem = "Pair the app to read notes"
-            return
+            return false
         }
         do {
             switch route {
@@ -261,6 +261,7 @@ struct NoteScreen: View {
             case .link(let target, let from): doc = try await api.note(link: target, from: from)
             }
             problem = nil
+            return true
         } catch APIError.offline {
             problem = "Reading a note needs a connection"
         } catch APIError.server(let status, _) where status == 404 {
@@ -270,6 +271,7 @@ struct NoteScreen: View {
         } catch {
             problem = "The note did not open just now"
         }
+        return false
     }
 }
 

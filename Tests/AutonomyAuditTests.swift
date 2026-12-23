@@ -11,9 +11,10 @@ final class AutonomyAuditTests: XCTestCase {
         return d
     }
 
+    /// Meal photos have no row: the level changes nothing for them on the server.
     func testEveryCaptureTypeHasARowAndTheServersDefault() {
         let types = AutonomyType.all.map(\.type)
-        XCTAssertEqual(Set(types), ["link", "screenshot", "photo", "video", "text", "thought", "quote", "task", "meal_photo"])
+        XCTAssertEqual(Set(types), ["link", "screenshot", "photo", "video", "text", "thought", "quote", "task"])
         let defaults = Dictionary(uniqueKeysWithValues: AutonomyType.all.map { ($0.type, $0.defaultLevel) })
         XCTAssertEqual(defaults["link"], "ask")
         XCTAssertEqual(defaults["video"], "ask")

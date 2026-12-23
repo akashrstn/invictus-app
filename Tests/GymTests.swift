@@ -195,11 +195,13 @@ final class GymTests: XCTestCase {
         let slot = try split(payload, "Pull").slots[0]
 
         let before = gym.target(for: slot, exercise: "Cable row")
-        XCTAssertEqual(before.reps, 8)
+        // 8 reps go with the suggested 52.5 kg; at today's 50 kg the split's 10 count.
+        XCTAssertEqual(before.reps, 10)
         XCTAssertEqual(before.weight, 50)
 
         gym.acceptTarget(exercise: "Cable row", weight: 52.5, reps: 8)
         XCTAssertEqual(gym.target(for: slot, exercise: "Cable row").weight, 52.5)
+        XCTAssertEqual(gym.target(for: slot, exercise: "Cable row").reps, 8)
         XCTAssertEqual(gym.exercise("Cable row").suggestion?.asksForDecision, false)
         XCTAssertEqual(sent.map(\.type), ["set_next_target"])
         XCTAssertEqual(sent.first?.data["weight"] as? Double, 52.5)
@@ -392,5 +394,53 @@ final class GymTests: XCTestCase {
         XCTAssertNil(gym.local)
         XCTAssertEqual(gym.session?.sets.count, 3)
         XCTAssertFalse(gym.isRunning)
+    }
+
+    // MARK: - Bug hunt, 23 Dec
+
+    /// R1: a session he never finished must not take next week's sets.
+    func testASessionLeftRunningEndsBeforeTheNextOne() throws {
+        let clock = GymTestClock()
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.serverUpdate(try fixturePayload())
+        var sent: [ActionDraft] = []
+        gym.perform = { sent.append($0) }
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        let old = try XCTUnwrap(gym.session?.id)
+
+        clock.now = clock.now.addingTimeInterval(7 * 24 * 3600)
+        XCTAssertNil(gym.session)
+        XCTAssertFalse(gym.isRunning)
+        XCTAssertTrue(gym.loggedSets("Cable row", split: "Pull").isEmpty)
+
+        gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 50, split: "Pull")
+        XCTAssertNotEqual(gym.session?.id, old)
+        XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set", "end_gym_session", "start_gym_session", "log_set"])
+        XCTAssertEqual(sent[2].data["session_id"] as? String, old)
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.reps), [10])
+    }
+
+    /// R2: a set corrected after Finish stays in the finished session.
+    func testACorrectionAfterFinishStaysInThatSession() throws {
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(try fixturePayload())
+        var sent: [ActionDraft] = []
+        gym.perform = { sent.append($0) }
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        let id = try XCTUnwrap(gym.session?.id)
+        gym.end()
+        gym.log(exercise: "Cable row", setNo: 1, reps: 9, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.session?.id, id)
+        XCTAssertFalse(gym.isRunning)
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.reps), [9])
+        XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set", "end_gym_session", "log_set"])
+
+        // Also once another split runs: Pull's set goes to Pull, and Push keeps running.
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        gym.log(exercise: "Cable row", setNo: 1, reps: 7, weight: 50, split: "Pull")
+        XCTAssertEqual(sent.last?.data["session_id"] as? String, id)
+        XCTAssertEqual(gym.session?.split, "Push")
+        XCTAssertTrue(gym.isRunning)
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.reps), [7])
     }
 }

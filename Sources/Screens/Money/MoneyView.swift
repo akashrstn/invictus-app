@@ -33,7 +33,7 @@ struct MoneyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.paper.ignoresSafeArea())
         // Each sync (and the first one at launch) asks for fresh totals, at most once a minute.
-        .task(id: model.lastSyncedAt) { await model.money.refresh() }
+        .task(id: model.lastSyncedAt) { await model.money.refreshWhenDue() }
     }
 }
 
@@ -159,6 +159,12 @@ struct MoneyTimelinePage: View {
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("money.saved")
                 }
+                if let old = MoneyFormat.lastRead(payload.spaces?.at, fetchedAt: store.fetchedAt, now: AppClock.now()) {
+                    Text("Spaces \(old)")
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .accessibilityIdentifier("money.spaces.read")
+                }
                 ForEach(Array(items.enumerated()), id: \.offset) { index, space in
                     HStack(spacing: Tokens.Space.s2) {
                         Text(space.name)
@@ -185,7 +191,12 @@ struct MoneyTimelinePage: View {
 
     private func updatedLine(_ payload: MoneyPayload) -> String {
         var parts = MoneyTimelinePage.detail(payload)
-        if let at = store.fetchedAt { parts.append(MoneyFormat.updated(at, now: AppClock.now())) }
+        if let old = MoneyFormat.lastRead(payload.balance?.at, fetchedAt: store.fetchedAt, now: AppClock.now()) {
+            // The server's own reading is older than this fetch: its time is the true one.
+            parts.append("Balance \(old)")
+        } else if let at = store.fetchedAt {
+            parts.append(MoneyFormat.updated(at, now: AppClock.now()))
+        }
         return parts.joined(separator: " · ")
     }
 

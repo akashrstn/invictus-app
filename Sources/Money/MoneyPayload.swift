@@ -284,6 +284,14 @@ enum MoneyFormat {
         return "Updated \(updatedDay.string(from: at)) at \(time)"
     }
 
+    /// "last read yesterday at 21:40" when the server read the bank more than half an hour before
+    /// the phone asked; nil while the reading is fresh or its time is not known.
+    static func lastRead(_ text: String?, fetchedAt: Date?, now: Date) -> String? {
+        guard let text, let read = ISOTime.parse(text), let fetchedAt,
+              fetchedAt.timeIntervalSince(read) > 30 * 60 else { return nil }
+        return "last read" + updated(read, now: now).dropFirst("Updated".count)
+    }
+
     /// "unknown" -> "Unknown", "eating out" -> "Eating out".
     static func category(_ name: String) -> String {
         name.prefix(1).uppercased() + String(name.dropFirst())

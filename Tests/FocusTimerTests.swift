@@ -48,6 +48,19 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(timer.minutesLeft(at: later), 55)
     }
 
+    /// R4: once the time is up, +25 counts from now, however long ago that was.
+    func testPlus25AfterTheEndGives25MinutesFromNow() {
+        var timer = FocusTimerState(id: "t", blockId: nil, title: "Read", firstStep: nil, area: "education",
+                                    areaHex: "E3175B", startedAt: Date(timeIntervalSince1970: 0),
+                                    plannedMinutes: 25, extendedMinutes: 0)
+        let late = timer.endsAt.addingTimeInterval(40 * 60)
+        XCTAssertEqual(timer.extend(by: 25, at: late), 65)
+        XCTAssertEqual(timer.minutesLeft(at: late), 25)
+        // Still running: only the 25 are added.
+        XCTAssertEqual(timer.extend(by: 25, at: late), 25)
+        XCTAssertEqual(timer.minutesLeft(at: late), 50)
+    }
+
     func testOverAtTheEnd() {
         var timer = state(planned: 25)
         let end = start.addingTimeInterval(25 * 60)
@@ -255,6 +268,22 @@ final class FocusTimerTests: XCTestCase {
         let muchLater = start.addingTimeInterval(24 * 3600)
         let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { muchLater })
         XCTAssertNil(relaunched.timer)
+    }
+
+    /// R5: a timer forgotten after 6 hours is stopped on the server, once.
+    func testAForgottenTimerIsStoppedOnTheServer() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let id = try XCTUnwrap(bench.controller.timer?.id)
+        let muchLater = start.addingTimeInterval(24 * 3600)
+        let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { muchLater })
+        relaunched.actions = BlockActions(queue: bench.queue)
+        XCTAssertEqual(try types(bench.queue), ["start_timer", "stop_timer"])
+        XCTAssertEqual(try bench.queue.pending()[1].dataObject["timer_id"] as? String, id)
+
+        let again = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { muchLater })
+        again.actions = BlockActions(queue: bench.queue)
+        XCTAssertEqual(try types(bench.queue).count, 2)
     }
 
     func testClockLeftCountsSeconds() {

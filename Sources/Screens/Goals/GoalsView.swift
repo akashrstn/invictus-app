@@ -15,7 +15,7 @@ struct GoalsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(palette.paper.ignoresSafeArea())
             // Each sync (and the first at launch) asks for fresh minutes, at most once a minute.
-            .task(id: model.lastSyncedAt) { await model.goals.refresh() }
+            .task(id: model.lastSyncedAt) { await model.goals.refreshWhenDue() }
     }
 }
 

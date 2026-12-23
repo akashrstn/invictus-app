@@ -48,12 +48,26 @@ final class MoneyStore {
         inFlight = true
         defer { inFlight = false }
         do {
-            let fresh = try await fetch()
+            // Its own task: the screen's task starts again after every sync, and cancelling the
+            // request with it would count as a failed fetch.
+            let fresh = try await Task { try await fetch() }.value
             set(Cached(payload: fresh, fetchedAt: now()))
             lastFailed = false
         } catch {
             lastFailed = true
         }
+    }
+
+    /// Refreshes now, or once the last answer is old enough, so the change behind the latest sync
+    /// is never left out. Cancelled when the next sync asks again.
+    func refreshWhenDue() async {
+        while inFlight, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        if let at = cached?.fetchedAt, !lastFailed {
+            let left = MoneyStore.minimumGap - now().timeIntervalSince(at)
+            if left > 0 { try? await Task.sleep(for: .seconds(min(left, MoneyStore.minimumGap))) }
+        }
+        if Task.isCancelled { return }
+        await refresh(force: true)
     }
 
     /// Puts figures in place directly (snapshots and tests).

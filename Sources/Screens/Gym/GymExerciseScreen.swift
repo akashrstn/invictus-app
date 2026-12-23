@@ -150,7 +150,12 @@ struct GymExerciseScreen: View {
                 if let suggestion = ex.suggestion, !answered {
                     GymSuggestionCard(ex: ex, slot: slot, suggestion: suggestion, accent: accent) { weight in
                         answered = true
-                        if let weight { gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps) }
+                        if let weight {
+                            gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps)
+                        } else {
+                            // Staying is an answer too: kept as the target, so it is not asked again.
+                            gym.acceptTarget(exercise: name, weight: ex.weight, reps: ex.workingReps(in: slot))
+                        }
                     }
                 }
 
@@ -308,7 +313,7 @@ struct GymSetRows: View {
             guard let weight = GymFormat.weight(done.weight, unit: exercise.unit) else { return "\(done.reps) reps" }
             return "\(done.reps) reps at \(weight)"
         }
-        let reps = exercise.suggestion?.reps ?? slot.repsHigh
+        let reps = exercise.workingReps(in: slot)
         let target = reps.map { "\($0) reps" } ?? "Reps"
         guard let weight = GymFormat.weight(exercise.weight, unit: exercise.unit) else { return target }
         return "\(target) at \(weight)"

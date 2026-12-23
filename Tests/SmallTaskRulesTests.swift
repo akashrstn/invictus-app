@@ -171,4 +171,12 @@ final class SmallTaskActionsTests: XCTestCase {
         XCTAssertEqual(add.type, "add_small_task")
         XCTAssertEqual(add.data["area"] as? String, "Faith")
     }
+
+    /// R9: the server refuses a title over 200 characters, so the field stops there.
+    func testATitleStopsAtWhatTheServerTakes() {
+        XCTAssertEqual(SmallTaskRules.limited("Post a parcel"), "Post a parcel")
+        XCTAssertEqual(SmallTaskRules.limited(String(repeating: "a", count: 240)).count, 200)
+        let withEmoji = String(repeating: "a", count: 199) + "👍👍"
+        XCTAssertEqual(SmallTaskRules.limited(withEmoji), String(repeating: "a", count: 199))
+    }
 }

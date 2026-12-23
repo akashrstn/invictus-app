@@ -65,4 +65,19 @@ final class GoalsTests: XCTestCase {
         XCTAssertEqual(store.payload, payload)
         XCTAssertEqual(GoalsStore(cacheURL: url).payload, payload)
     }
+
+    /// R8: a refresh asked for just after an answer still happens, after the short wait.
+    func testARefreshInsideTheGapIsNotLost() async throws {
+        let payload = try fixturePayload()
+        var clock = Date()
+        let store = GoalsStore(cacheURL: nil, now: { clock })
+        var calls = 0
+        store.fetch = { calls += 1; return payload }
+        await store.refresh()
+        clock = clock.addingTimeInterval(GoalsStore.minimumGap - 0.2)
+        await store.refresh()
+        XCTAssertEqual(calls, 1)
+        await store.refreshWhenDue()
+        XCTAssertEqual(calls, 2)
+    }
 }
