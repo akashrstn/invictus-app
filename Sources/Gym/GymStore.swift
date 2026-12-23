@@ -48,6 +48,8 @@ final class GymStore {
     /// Today's sessions that another one replaced (he logged a second split), oldest first. Their
     /// sets still show on their own split until the day ends.
     private(set) var earlier: [LocalGymSession] = []
+    private var openDaySetting: String?
+    private var wakeTimes: [String: String] = [:]
 
     /// Queues an action (the sync engine's `perform`). Nil until paired.
     @ObservationIgnored var perform: ((ActionDraft) -> Void)?
@@ -75,6 +77,7 @@ final class GymStore {
         }
         self.local = current
         self.earlier = past
+        readOpenDay()
     }
 
     // MARK: - From the server
@@ -82,26 +85,27 @@ final class GymStore {
     /// A fresh payload from a sync. A local session the server has seen ended is cleared.
     func serverUpdate(_ fresh: GymPayload) {
         if payload != fresh { payload = fresh }
-        let today = DayKey.key(for: now())
+        readOpenDay()
+        let today = self.today
         if earlier.contains(where: { $0.day != today }) {
             earlier.removeAll { $0.day != today }
             save()
         }
+        endLeftRunning()
         if let mine = local, mine.endedAt != nil {
             let serverEnded = fresh.session?.id == mine.id && fresh.session?.endedAt != nil
-            if serverEnded || mine.day != today { setLocal(nil) }
+            if serverEnded && !hasQueuedChange(to: mine.id) { setLocal(nil) }
         }
     }
 
     // MARK: - Reading
 
-    /// The session to show: this phone's, else the one the server knows about.
+    /// The session to show: this phone's, else the one the server knows about. One he finished on
+    /// an earlier day, or walked away from, is over: its sets must not mix with today's.
     var session: LocalGymSession? {
-        if let local { return local }
+        if let local, isCurrent(local) { return local }
         guard let server = payload.session else { return nil }
-        let today = DayKey.key(for: now())
-        guard server.endedAt == nil || server.day == today else { return nil }
-        return LocalGymSession(
+        let theirs = LocalGymSession(
             id: server.id, split: server.split, day: server.day,
             startedAt: ISOTime.parse(server.startedAt) ?? now(),
             endedAt: server.endedAt.flatMap { ISOTime.parse($0) },
@@ -110,6 +114,7 @@ final class GymStore {
                             at: $0.at.flatMap { ISOTime.parse($0) } ?? now())
             },
             choices: server.choices)
+        return isCurrent(theirs) ? theirs : nil
     }
 
     /// A session is running on this phone (counts for the 22:00 lock, D57).
@@ -128,7 +133,7 @@ final class GymStore {
     /// The sessions whose sets show: today's earlier ones, then the one showing, oldest first.
     private var shownSessions: [LocalGymSession] {
         let current = session
-        let today = DayKey.key(for: now())
+        let today = self.today
         return earlier.filter { $0.day == today && $0.id != current?.id } + (current.map { [$0] } ?? [])
     }
 
@@ -186,8 +191,7 @@ final class GymStore {
     /// The target for a set: the accepted or suggested weight and reps.
     func target(for slot: GymSlot, exercise name: String) -> GymSet {
         let ex = exercise(name)
-        let reps = ex.suggestion?.reps ?? slot.repsHigh ?? 8
-        return GymSet(reps: reps, weight: ex.weight)
+        return GymSet(reps: ex.workingReps(in: slot) ?? 8, weight: ex.weight)
     }
 
     // MARK: - Doing
@@ -195,6 +199,8 @@ final class GymStore {
     /// Starts a session on `split`, ending any other running one. Returns its id.
     @discardableResult
     func start(split: String) -> String {
+        readOpenDay()
+        endLeftRunning()
         if let running = session, running.isRunning {
             if running.split == split { return running.id }
             end()
@@ -206,36 +212,31 @@ final class GymStore {
         }
         let id = newId()
         let moment = now()
-        setLocal(LocalGymSession(id: id, split: split, day: DayKey.key(for: moment), startedAt: moment,
+        setLocal(LocalGymSession(id: id, split: split, day: today, startedAt: moment,
                                  endedAt: nil, sets: [], choices: [:]))
         perform?(.startGymSession(id: id, split: split))
         return id
     }
 
-    /// Logs (or corrects) set `setNo` of an exercise. Starts a session on `split` if none runs.
+    /// Logs (or corrects) set `setNo` of an exercise: in today's session on `split`, also after
+    /// Finish, else in a new one.
     func log(exercise: String, setNo: Int, reps: Int, weight: Double?, split: String, target: GymSet? = nil) {
-        var current = ensureSession(split: split)
+        var current = sessionToWrite(split: split)
         let moment = now()
         let row = LocalGymSet(id: newId(), exercise: exercise, setNo: setNo, reps: reps, weight: weight, at: moment)
         current.sets.removeAll { $0.exercise == exercise && $0.setNo == setNo }
         current.sets.append(row)
-        setLocal(current)
+        keep(current)
         perform?(.logSet(id: row.id, sessionId: current.id, exercise: exercise, setNo: setNo, reps: reps,
                          weight: weight, targetReps: target?.reps, targetWeight: target?.weight))
     }
 
     /// Clears the tick on a set, in whichever of today's sessions on `split` holds it.
     func clear(exercise: String, setNo: Int, split: String) {
-        let showing = session?.id
         for var owner in shownSessions where owner.split == split {
             guard owner.sets.contains(where: { $0.exercise == exercise && $0.setNo == setNo }) else { continue }
             owner.sets.removeAll { $0.exercise == exercise && $0.setNo == setNo }
-            if owner.id == showing {
-                setLocal(owner)
-            } else if let index = earlier.firstIndex(where: { $0.id == owner.id }) {
-                earlier[index] = owner
-                save()
-            }
+            keep(owner)
             perform?(.logSet(id: newId(), sessionId: owner.id, exercise: exercise, setNo: setNo, reps: nil,
                              weight: nil, targetReps: nil, targetWeight: nil))
         }
@@ -244,9 +245,9 @@ final class GymStore {
     /// Picks the exercise for a pick-one slot.
     func swap(slot: GymSlot, to exercise: String, split: String) {
         guard slot.options.contains(exercise) else { return }
-        var current = ensureSession(split: split)
+        var current = sessionToWrite(split: split)
         current.choices[slot.key] = exercise
-        setLocal(current)
+        keep(current)
         perform?(.swapExercise(sessionId: current.id, slot: slot.key, exercise: exercise))
     }
 
@@ -273,13 +274,70 @@ final class GymStore {
 
     // MARK: - Storage
 
-    private func ensureSession(split: String) -> LocalGymSession {
-        if let current = session, current.isRunning, current.split == split {
-            if local == nil { setLocal(current) }
-            return current
-        }
+    /// Today's session on `split`: the one running, else the last one finished (a set corrected
+    /// after Finish belongs to it, not to a second session), else a new one.
+    private func sessionToWrite(split: String) -> LocalGymSession {
+        let mine = shownSessions.filter { $0.split == split }
+        if let found = mine.last(where: { $0.isRunning }) ?? mine.last { return found }
         start(split: split)
         return local!
+    }
+
+    /// Saves a changed session where it is held: the one showing, or one of today's earlier ones.
+    private func keep(_ changed: LocalGymSession) {
+        if let index = earlier.firstIndex(where: { $0.id == changed.id }), changed.id != session?.id {
+            earlier[index] = changed
+            save()
+        } else {
+            setLocal(changed)
+        }
+    }
+
+    /// Lets go of a session from an earlier day, so today's sets start a new one. One he never
+    /// finished is ended on the server too.
+    private func endLeftRunning() {
+        guard let left = local, !isCurrent(left) else { return }
+        setLocal(nil)
+        if left.isRunning { perform?(.endGymSession(sessionId: left.id)) }
+    }
+
+    // MARK: - Which day it is
+
+    /// The day he has open, which the server files a session under: not the clock's day once he
+    /// pressed Start new day, or while yesterday stays open until his wake time.
+    private var today: String {
+        let moment = now()
+        return OpenDay.shown(setting: openDaySetting, wake: wakeTimes[DayKey.key(for: moment)], now: moment)
+    }
+
+    /// The server's rule (src/gym/close.js). A finished session belongs to its day. A running one
+    /// goes on past the day's end, until nothing was logged in it for 3 hours.
+    private func isCurrent(_ one: LocalGymSession) -> Bool {
+        let today = self.today
+        if one.day == today { return true }
+        guard one.isRunning else { return false }
+        let moment = now()
+        if one.day >= min(today, DayKey.key(for: moment)) { return true }
+        let lastWork = one.sets.map(\.at).max() ?? one.startedAt
+        return moment.timeIntervalSince(max(lastWork, one.startedAt)) <= 3 * 3600
+    }
+
+    /// Read when it can have changed (a sync, a new session), not on every look at a session.
+    private func readOpenDay() {
+        guard let context else { return }
+        let setting = (try? context.fetch(FetchDescriptor<Setting>()))?.first { $0.key == OpenDay.settingKey }?.value
+        if openDaySetting != setting { openDaySetting = setting }
+        var wakes: [String: String] = [:]
+        for row in (try? context.fetch(FetchDescriptor<DaySetting>())) ?? [] { wakes[row.day] = row.wakeTime }
+        if wakeTimes != wakes { wakeTimes = wakes }
+    }
+
+    /// A set or swap of this session still waits to be sent, so the server's copy is behind.
+    private func hasQueuedChange(to sessionId: String) -> Bool {
+        guard let context, let queued = try? context.fetch(FetchDescriptor<QueuedAction>()) else { return false }
+        return queued.contains {
+            ["log_set", "swap_exercise"].contains($0.type) && $0.dataObject["session_id"] as? String == sessionId
+        }
     }
 
     private func setLocal(_ value: LocalGymSession?) {

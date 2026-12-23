@@ -62,6 +62,17 @@ enum SmallTaskRules {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The longest title the server takes, in the units it counts (UTF-16).
+    static let titleLimit = 200
+
+    /// The title cut to what the server takes, never through the middle of a character.
+    static func limited(_ title: String) -> String {
+        if title.utf16.count <= titleLimit { return title }
+        var kept = String(title.prefix(titleLimit))
+        while kept.utf16.count > titleLimit { kept.removeLast() }
+        return kept
+    }
+
     /// Add needs a title and one of the four areas.
     static func canAdd(title: String, area: String?) -> Bool {
         guard let area, areas.contains(area) else { return false }

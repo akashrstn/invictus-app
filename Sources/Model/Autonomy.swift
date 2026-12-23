@@ -47,7 +47,6 @@ struct AutonomyType: Identifiable, Equatable {
         AutonomyType(type: "thought", title: "Thoughts", covers: "A note in Fleeting.", defaultLevel: "tell"),
         AutonomyType(type: "quote", title: "Quotes", covers: "A note in Sources.", defaultLevel: "tell"),
         AutonomyType(type: "task", title: "Tasks", covers: "A Small task, when you gave an area.", defaultLevel: "tell"),
-        AutonomyType(type: "meal_photo", title: "Meal photos", covers: "Kept for meals; nothing is written.", defaultLevel: "tell"),
     ]
 
     /// The stored level, or nil when none (or an unknown value) is stored.

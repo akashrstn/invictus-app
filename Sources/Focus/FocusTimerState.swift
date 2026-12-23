@@ -60,8 +60,16 @@ struct FocusTimerState: Codable, Equatable {
         date >= endsAt
     }
 
-    mutating func extend(by minutes: Int) {
-        extendedMinutes += max(0, minutes)
+    /// Adds minutes and returns how many were added. Once the time is up they count from now, so
+    /// +25 always gives 25 minutes: the overrun is added too.
+    @discardableResult
+    mutating func extend(by minutes: Int, at date: Date? = nil) -> Int {
+        var added = max(0, minutes)
+        if let date, isOver(at: date) {
+            added += Int((date.timeIntervalSince(endsAt) / 60).rounded(.up))
+        }
+        extendedMinutes += added
+        return added
     }
 
     /// The minutes a timer for a block runs: what is left of the block while it is on, else its

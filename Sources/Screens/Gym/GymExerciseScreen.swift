@@ -11,8 +11,8 @@ struct GymBackButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.s1) {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                Text(title).font(.system(size: Tokens.Text.md, weight: .semibold)).lineLimit(1)
+                Image(systemName: "chevron.left").scaledFont(17, weight: .semibold)
+                Text(title).scaledFont(Tokens.Text.md, weight: .semibold).lineLimit(1)
             }
             .foregroundStyle(Tokens.Palette.dark.ink)
             .frame(minHeight: Tokens.Size.target)
@@ -29,7 +29,7 @@ struct GymAccentButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: Tokens.Text.md, weight: .semibold))
+            .scaledFont(Tokens.Text.md, weight: .semibold)
             .foregroundStyle(Tokens.Gym.on)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
             .padding(.horizontal, Tokens.Space.s4)
@@ -60,7 +60,7 @@ struct GymChoiceBar<Option: Hashable>: View {
                     withAnimation(reduceMotion ? nil : Motion.state(false)) { choose(option) }
                 } label: {
                     Text(title(option))
-                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                         .multilineTextAlignment(.center)
@@ -112,30 +112,30 @@ struct GymExerciseScreen: View {
                     GymBackButton(title: split.name) { route = .split }
                     Spacer()
                     Text("\(position) of \(split.slots.count)")
-                        .font(.system(size: Tokens.Text.sm))
+                        .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                 }
                 VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                     Text(name)
-                        .font(.display(Tokens.Text.xl))
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.gym.exercise")
                     if !ex.detail.isEmpty {
-                        Text(ex.detail).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                        Text(ex.detail).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
                     }
                     if !ex.how.isEmpty {
-                        Text(ex.how).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                        Text(ex.how).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
                     }
                     if let warmup = GymFormat.warmup(ex.warmup, unit: ex.unit) {
                         Text(warmup)
-                            .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                            .scaledFont(Tokens.Text.sm, weight: .semibold)
                             .foregroundStyle(palette.ink)
                             .accessibilityIdentifier("gym.warmup")
                     }
                     if ex.missing || !slot.given || ex.weight == nil && ex.equipment.lowercased() != "bodyweight" {
                         Text(GymExerciseScreen.gapLine(ex: ex, slot: slot))
-                            .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                            .scaledFont(Tokens.Text.sm, weight: .semibold)
                             .foregroundStyle(palette.muted)
                             .accessibilityIdentifier("gym.gap")
                     }
@@ -152,7 +152,12 @@ struct GymExerciseScreen: View {
                 if let suggestion = ex.suggestion, !answered {
                     GymSuggestionCard(ex: ex, slot: slot, suggestion: suggestion, accent: accent) { weight in
                         answered = true
-                        if let weight { gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps) }
+                        if let weight {
+                            gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps)
+                        } else {
+                            // Staying is an answer too: kept as the target, so it is not asked again.
+                            gym.acceptTarget(exercise: name, weight: ex.weight, reps: ex.workingReps(in: slot))
+                        }
                     }
                 }
 
@@ -162,16 +167,15 @@ struct GymExerciseScreen: View {
 
                 if !ex.history.isEmpty {
                     Text("Last sessions")
-                        .font(.display(Tokens.Text.sm, weight: .bold))
+                        .scaledDisplay(Tokens.Text.sm, weight: .bold, digits: false)
                         .foregroundStyle(accent)
                         .padding(.top, Tokens.Space.s3)
                     ForEach(ex.history, id: \.sessionId) { past in
                         HStack {
-                            Text(past.day).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                            Text(past.day).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
                             Spacer()
                             Text(GymExerciseScreen.setsLine(past.sets, unit: ex.unit))
-                                .font(.system(size: Tokens.Text.sm, weight: .semibold))
-                                .monospacedDigit()
+                                .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
                                 .foregroundStyle(palette.ink)
                         }
                         .frame(minHeight: 32)
@@ -219,12 +223,12 @@ struct GymSuggestionCard: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
             if let headline = GymSuggestionCard.headline(slot: slot, suggestion: suggestion, unit: ex.unit) {
                 Text(headline)
-                    .font(.display(Tokens.Text.lg))
+                    .scaledDisplay(Tokens.Text.lg, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityIdentifier("gym.suggestion")
             }
             if !suggestion.reason.isEmpty {
-                Text(suggestion.reason).font(.system(size: Tokens.Text.sm)).foregroundStyle(palette.muted)
+                Text(suggestion.reason).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
             }
             if suggestion.asksForDecision, let weight = suggestion.weight {
                 HStack(spacing: Tokens.Space.s2) {
@@ -265,6 +269,7 @@ struct GymSetRows: View {
     let logged: [LocalGymSet]
     let accent: Color
     let open: (Int) -> Void
+    @ScaledMetric(relativeTo: .title) private var setWidth: CGFloat = 52
 
     var body: some View {
         let palette = Tokens.Palette.dark
@@ -277,16 +282,15 @@ struct GymSetRows: View {
                 } label: {
                     HStack(spacing: Tokens.Space.s3) {
                         Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
-                            .font(.system(size: 22))
+                            .scaledFont(22)
                             .foregroundStyle(done == nil ? palette.muted : accent)
                             .accessibilityHidden(true)
                         Text("Set \(setNo)")
-                            .font(.system(size: Tokens.Text.md))
+                            .scaledFont(Tokens.Text.md)
                             .foregroundStyle(palette.muted)
-                            .frame(width: 52, alignment: .leading)
+                            .frame(width: setWidth, alignment: .leading)
                         Text(line(done: done))
-                            .font(.display(Tokens.Text.md, weight: .bold))
-                            .monospacedDigit()
+                            .scaledDisplay(Tokens.Text.md, weight: .bold)
                             .foregroundStyle(done == nil ? palette.muted : palette.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -310,7 +314,7 @@ struct GymSetRows: View {
             guard let weight = GymFormat.weight(done.weight, unit: exercise.unit) else { return "\(done.reps) reps" }
             return "\(done.reps) reps at \(weight)"
         }
-        let reps = exercise.suggestion?.reps ?? slot.repsHigh
+        let reps = exercise.workingReps(in: slot)
         let target = reps.map { "\($0) reps" } ?? "Reps"
         guard let weight = GymFormat.weight(exercise.weight, unit: exercise.unit) else { return target }
         return "\(target) at \(weight)"
@@ -363,7 +367,7 @@ struct GymProgressChart: View {
                 }
                 if shown.filter({ $0.top != nil }).count < 2 {
                     Text(shown.isEmpty ? "No sessions yet. The chart starts after the first." : "One session so far. The line starts after the next.")
-                        .font(.system(size: Tokens.Text.sm))
+                        .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 } else {
@@ -382,7 +386,7 @@ struct GymProgressChart: View {
                                     PointMark(x: .value("Day", point.date), y: .value("kg", top))
                                         .foregroundStyle(accent)
                                         .annotation(position: .top) {
-                                            Text("PR").font(.system(size: Tokens.Text.xs, weight: .bold)).foregroundStyle(accent)
+                                            Text("PR").scaledFont(Tokens.Text.xs, weight: .bold).foregroundStyle(accent)
                                         }
                                 }
                             }
@@ -402,8 +406,8 @@ struct GymProgressChart: View {
     private func legend(color: Color, title: String, value: Double?) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 16, height: 3)
-            Text(title).font(.system(size: Tokens.Text.sm, weight: .semibold))
-            if let value { Text(GymFormat.weight(value) ?? "").font(.display(Tokens.Text.sm, weight: .bold)).monospacedDigit() }
+            Text(title).scaledFont(Tokens.Text.sm, weight: .semibold)
+            if let value { Text(GymFormat.weight(value) ?? "").scaledDisplay(Tokens.Text.sm, weight: .bold) }
         }
         .foregroundStyle(Tokens.Palette.dark.ink)
     }

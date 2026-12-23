@@ -184,4 +184,15 @@ final class MoneyTests: XCTestCase {
             XCTAssertEqual(error as? APIError, .unauthorised)
         }
     }
+
+    /// R3: a balance the server read long before the phone asked shows its own time.
+    func testAnOldBankReadingShowsItsOwnTime() {
+        let fetched = date("2026-12-06T18:00:00Z")
+        XCTAssertNil(MoneyFormat.lastRead("2026-12-06T17:45:00.000Z", fetchedAt: fetched, now: fetched))
+        XCTAssertNil(MoneyFormat.lastRead(nil, fetchedAt: fetched, now: fetched))
+        XCTAssertEqual(MoneyFormat.lastRead("2026-12-06T08:14:00.000Z", fetchedAt: fetched, now: fetched),
+                       "last read today at 08:14")
+        XCTAssertEqual(MoneyFormat.lastRead("2026-12-05T21:40:00Z", fetchedAt: fetched, now: fetched),
+                       "last read yesterday at 21:40")
+    }
 }

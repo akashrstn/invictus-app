@@ -27,12 +27,12 @@ struct GymLogSetScreen: View {
                 GymBackButton(title: name, identifier: "gym.log.back") { route = .exercise(slot: slot.key) }
                 Spacer()
                 Text("\(position) of \(split.slots.count)")
-                    .font(.system(size: Tokens.Text.sm))
+                    .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
             }
             HStack(spacing: Tokens.Space.s3) {
                 Text("Set \(setNo) of \(planned)")
-                    .font(.display(Tokens.Text.xxl))
+                    .scaledDisplay(Tokens.Text.xxl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen.gym.log")
@@ -51,10 +51,12 @@ struct GymLogSetScreen: View {
                 VStack(spacing: 0) {
                     ForEach(others) { set in
                         HStack {
-                            Text("Set \(set.setNo)").foregroundStyle(palette.muted).frame(width: 52, alignment: .leading)
+                            Text("Set \(set.setNo)")
+                                .scaledFont(Tokens.Text.md)
+                                .foregroundStyle(palette.muted)
+                                .frame(minWidth: 52, alignment: .leading)
                             Text(GymLogSetScreen.line(set, unit: ex.unit))
-                                .font(.display(Tokens.Text.md, weight: .bold))
-                                .monospacedDigit()
+                                .scaledDisplay(Tokens.Text.md, weight: .bold)
                                 .foregroundStyle(palette.ink)
                             Spacer()
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(accent).accessibilityHidden(true)
@@ -110,6 +112,8 @@ struct GymLogSetScreen: View {
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.top, Tokens.Space.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // One page that must fit without scrolling, so its text stops growing here.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onAppear { fill(gym: gym, name: name) }
         .onChange(of: setNo) { _, _ in fill(gym: gym, name: name) }
     }
@@ -150,21 +154,22 @@ struct GymStepperColumn: View {
     var body: some View {
         let palette = Tokens.Palette.dark
         VStack(spacing: Tokens.Space.s2) {
-            Text(title).font(.system(size: Tokens.Text.md, weight: .semibold)).foregroundStyle(palette.ink)
+            Text(title).scaledFont(Tokens.Text.md, weight: .semibold).foregroundStyle(palette.ink)
             stepButton("plus", action: plus).accessibilityIdentifier("gym.\(id).plus")
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(value)
-                    .font(.display(Tokens.Text.hero))
-                    .monospacedDigit()
+                    .scaledDisplay(Tokens.Text.hero)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .accessibilityIdentifier("gym.\(id).value")
-                if let unit { Text(unit).font(.display(Tokens.Text.xl)) }
+                if let unit { Text(unit).scaledDisplay(Tokens.Text.xl, digits: false) }
             }
             .foregroundStyle(palette.ink)
             .padding(.top, Tokens.Space.s2)
             Text(last ?? " ")
-                .font(.system(size: Tokens.Text.sm))
+                .scaledFont(Tokens.Text.sm)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(palette.muted)
             stepButton("minus", action: minus).accessibilityIdentifier("gym.\(id).minus")
         }
@@ -174,7 +179,7 @@ struct GymStepperColumn: View {
     private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: Tokens.Text.xxl, weight: .bold))
+                .scaledFont(Tokens.Text.xxl, weight: .bold)
                 .foregroundStyle(Tokens.Palette.dark.ink)
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(Tokens.Palette.dark.ink.opacity(Tokens.Alpha.wash)))

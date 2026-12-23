@@ -20,8 +20,9 @@ final class GoalsStore {
     @ObservationIgnored private let cacheURL: URL?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var inFlight = false
-    /// A refresh within this many seconds of the last good one is skipped (each sync asks).
-    static let minimumGap: TimeInterval = 60
+    /// A refresh within this many seconds of the last good one waits (each sync asks). Short, so a
+    /// block ticked on Today has moved its goal by the time he looks.
+    static let minimumGap: TimeInterval = 10
 
     var payload: GoalsPayload? { cached?.payload }
     var fetchedAt: Date? { cached?.fetchedAt }
@@ -41,19 +42,33 @@ final class GoalsStore {
         return folder.appendingPathComponent("goals.json")
     }
 
-    /// Asks the server for fresh minutes unless the last good answer is under a minute old.
+    /// Asks the server for fresh minutes unless the last good answer is a few seconds old.
     func refresh(force: Bool = false) async {
         guard let fetch, !inFlight else { return }
         if !force, let at = cached?.fetchedAt, now().timeIntervalSince(at) < GoalsStore.minimumGap, !lastFailed { return }
         inFlight = true
         defer { inFlight = false }
         do {
-            let fresh = try await fetch()
+            // Its own task: the screen's task starts again after every sync, and cancelling the
+            // request with it would count as a failed fetch.
+            let fresh = try await Task { try await fetch() }.value
             set(Cached(payload: fresh, fetchedAt: now()))
             lastFailed = false
         } catch {
             lastFailed = true
         }
+    }
+
+    /// Refreshes now, or once the last answer is old enough, so the change behind the latest sync
+    /// is never left out. Cancelled when the next sync asks again.
+    func refreshWhenDue() async {
+        while inFlight, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        if let at = cached?.fetchedAt, !lastFailed {
+            let left = GoalsStore.minimumGap - now().timeIntervalSince(at)
+            if left > 0 { try? await Task.sleep(for: .seconds(min(left, GoalsStore.minimumGap))) }
+        }
+        if Task.isCancelled { return }
+        await refresh(force: true)
     }
 
     /// Puts figures in place directly (snapshots and tests).
