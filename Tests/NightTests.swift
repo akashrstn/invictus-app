@@ -228,11 +228,11 @@ final class NightTests: XCTestCase {
         await engine.syncNow(force: true)
         let day = engine.night.day
         let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
-        let placed = try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
         await engine.syncNow(force: true)
         XCTAssertFalse(try isListed("planner-book", in: container), "it has a time")
 
-        try engine.queue.enqueue(.undoPlacing(actionId: placed.id, blockId: "b-1"))
+        XCTAssertTrue(engine.queue.unplace("b-1"))
         XCTAssertFalse(try titles(on: day, in: container).contains("Return the library book"), "it goes at once")
         await engine.syncNow(force: true)
         XCTAssertNil(engine.notice)
@@ -244,6 +244,43 @@ final class NightTests: XCTestCase {
         XCTAssertTrue(try titles(on: day, in: container).contains("Return the library book"))
     }
 
+    /// Swiped off after two moves: the moves are undone too, or the server would refuse.
+    func testAMovedToDoGoesBackOnTheList() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        for hours in [2.0, 0] {
+            let start = nine.addingTimeInterval(hours * 3600)
+            try engine.queue.enqueue(.moveBlock("b-1", start: start, end: start.addingTimeInterval(1800)))
+        }
+        await engine.syncNow(force: true)
+        XCTAssertTrue(engine.queue.unplace("b-1"))
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertFalse(try titles(on: day, in: container).contains("Return the library book"))
+        XCTAssertTrue(try isListed("planner-book", in: container))
+        XCTAssertFalse(engine.queue.unplace("b-1"), "once")
+    }
+
+    /// Once it is started or ticked it is no longer only a plan, and a routine never was a to-do.
+    func testOnlyAnUntouchedToDoGoesBack() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let engine = try makeEngine(on: server)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        try engine.queue.enqueue(.tickBlock("b-1"))
+        let waiting = engine.queue.pendingCount
+        XCTAssertFalse(engine.queue.unplace("b-1"))
+        XCTAssertFalse(engine.queue.unplace("tomorrow-morning"))
+        XCTAssertEqual(engine.queue.pendingCount, waiting, "nothing is queued")
+    }
+
     /// Placed and taken back with no signal: both wait, and the server ends where the phone is.
     func testPlacingAndUndoingOffline() async throws {
         let server = FixtureServer(tomorrow: true)
@@ -253,11 +290,11 @@ final class NightTests: XCTestCase {
         let day = engine.night.day
         let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
         server.goOffline()
-        let placed = try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
         await engine.syncNow(force: true)
         XCTAssertTrue(engine.isOffline)
         XCTAssertTrue(try titles(on: day, in: container).contains("Return the library book"))
-        try engine.queue.enqueue(.undoPlacing(actionId: placed.id, blockId: "b-1"))
+        XCTAssertTrue(engine.queue.unplace("b-1"))
         XCTAssertEqual(engine.queue.pendingCount, 2)
 
         server.goOnline()

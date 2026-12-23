@@ -1,27 +1,29 @@
 import XCTest
 
-/// The Goals tab on the fixture server's invented minutes: Today and Week rows with their wording,
-/// the tick on a hit target, and the tab bar still usable with four tabs and the +.
+/// The You page on the fixture server's invented minutes: the goals (today's and the week's rows with
+/// their wording, the tick on a hit target), then Settings; and the tab bar with three tabs and the +.
 final class GoalsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
-    func testGoalsTodayAndWeek() {
+    func testYouShowsGoalsAndOpensSettings() {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState"]
         app.launch()
 
-        let tab = app.buttons["tab.goals"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        // The screen is still settling when the tab first exists: wait for each to be hittable.
-        for target in [tab, app.buttons["tab.money"], app.buttons["plus"]] {
+        let you = app.buttons["you"]
+        XCTAssertTrue(you.waitForExistence(timeout: 20))
+        // The screen is still settling when the button first exists: wait for each to be hittable.
+        for target in [app.buttons["tab.gym"], app.buttons["tab.money"], app.buttons["plus"], you] {
             let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
             XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: 10), .completed,
-                           "four tabs and the + fit one row: \(target.identifier)")
+                           "three tabs and the + fit one row, You is at the top: \(target.identifier)")
         }
-        tab.tap()
+        XCTAssertFalse(app.buttons["tab.goals"].exists, "Goals is not a tab")
+        you.tap()
 
+        // Nothing asked for the minutes before the page opened: these rows are its own fetch.
         let any = app.descendants(matching: .any)
         let study = any["goals.row.today.0"]
         XCTAssertTrue(study.waitForExistence(timeout: 15))
@@ -32,7 +34,13 @@ final class GoalsUITests: XCTestCase {
         XCTAssertTrue(mech.exists)
         XCTAssertTrue(mech.label.contains("MECH0026"), mech.label)
         XCTAssertTrue(mech.label.contains("target hit"), mech.label)
-        XCTAssertTrue(app.staticTexts["goals.week.title"].exists)
-        XCTAssertTrue(tab.isHittable)
+        XCTAssertEqual(app.staticTexts["goals.week.title"].label, "Goals this week")
+
+        app.buttons["you.done"].tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["screen.you"])
+        waitForExpectations(timeout: 10)
+
+        TodayUITests.openSettings(in: app)
+        XCTAssertTrue(app.staticTexts["settings.version"].exists)
     }
 }

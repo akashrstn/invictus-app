@@ -11,10 +11,7 @@ final class AutonomyActivityUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState"]
         app.launch()
-        let gear = app.buttons["gear"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 20))
-        gear.tap()
-        XCTAssertTrue(app.staticTexts["screen.settings"].waitForExistence(timeout: 5))
+        TodayUITests.openSettings(in: app)
         return app
     }
 

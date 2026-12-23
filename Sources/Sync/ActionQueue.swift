@@ -41,10 +41,9 @@ struct ActionDraft {
              "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
         ]])
     }
-    /// Takes back a to-do just placed: the server puts back every row that action wrote, so the
-    /// to-do is on the list again ("not needed" would leave it tied to its old time). The server
-    /// names a change by its audit id, which starts with the action's id. `block_id` is for the phone.
-    static func undoPlacing(actionId: String, blockId: String) -> ActionDraft {
+    /// Puts back every row an earlier action wrote. The server names a change by its audit id, which
+    /// starts with the action's id. `block_id` is for the phone, which takes that block off the day.
+    static func undoAction(_ actionId: String, blockId: String) -> ActionDraft {
         ActionDraft(type: "undo", data: ["audit_id": actionId + "#undo", "block_id": blockId])
     }
 
@@ -185,6 +184,9 @@ final class ActionQueue {
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
+    /// To-dos put on a day since the app opened, by block id: the ids of the place_task and of
+    /// every move after it, so `unplace` can take them back in order.
+    @ObservationIgnored private var placings: [String: [String]] = [:]
 
     init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         self.context = context
@@ -232,7 +234,31 @@ final class ActionQueue {
         try applyOptimistic(action)
         try context.save()
         pendingCount += 1
+        trackPlacing(action)
         return action
+    }
+
+    /// The server undoes a change only while the row is as that change left it, so anything but a
+    /// move (a start, a tick, a replan) ends the trail.
+    private func trackPlacing(_ action: QueuedAction) {
+        if action.targetKind == QueuedAction.targetReplan { placings = [:] }
+        guard let block = action.targetId else { return }
+        switch action.type {
+        case "place_task": placings[block] = [action.id]
+        case "move_block": placings[block]?.append(action.id)
+        default: if action.targetKind == QueuedAction.targetBlock { placings[block] = nil }
+        }
+    }
+
+    /// Takes a to-do off the day it was put on and leaves it on the list, by undoing what was done
+    /// to it, last first ("not needed" would leave it tied to its old time, on no list). False, and
+    /// nothing queued, when it was not placed since the app opened or has been started or ticked.
+    func unplace(_ blockId: String) -> Bool {
+        guard let trail = placings.removeValue(forKey: blockId) else { return false }
+        for id in trail.reversed() {
+            guard (try? enqueue(.undoAction(id, blockId: blockId))) != nil else { return false }
+        }
+        return true
     }
 
     /// Works out which cached row the action changes and what it sets there.
@@ -614,6 +640,8 @@ final class ActionQueue {
                     if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
                     context.delete(action)
                 case "dropped":
+                    // The server never did it, so there is nothing of it to undo.
+                    if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
                     if action.targetKind == QueuedAction.targetPlannerTask {
                         try revertDroppedPlannerAction(action)
                     } else {
@@ -669,6 +697,7 @@ final class ActionQueue {
             switch reason {
             case "overlap", "no room": return "\(name) didn't fit there any more, so it stays as it was."
             case "slot in the past": return "That time has passed, so \(name) stays as it was."
+            case "job already placed": return "\(name) was already on that day, so it's only on your to-do list."
             case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
             default: break
             }

@@ -56,8 +56,8 @@ final class FixtureServer: @unchecked Sendable {
     private var week = FixtureWeek()
     /// Days he has planned: anything put on one (or sent) counts, as on the real server.
     private var plannedDays = Set<String>()
-    /// What each place_task made, by action id, so an undo can take it back.
-    private var placedTasks: [String: (block: String, task: [String: Any])] = [:]
+    /// The rows a place_task or move_block changed, as they were, by action id: what an undo puts back.
+    private var undoRows: [String: [(table: String, id: String, before: [String: Any]?)]] = [:]
     private var inboxSends = 0
     /// N6: captures by id ({type, title, route, state}), the review inbox, and the captures sorted
     /// on their own (newest first), as the night's `inbox` and `sorted`.
@@ -518,7 +518,7 @@ final class FixtureServer: @unchecked Sendable {
         case "replan_blocks":
             dropped = replanBlocksLocked(data)
         case "move_block":
-            dropped = moveBlockLocked(data)
+            dropped = moveBlockLocked(data, actionId: id)
         case "missed_tomorrow":
             dropped = missedTomorrowLocked(data)
         case "place_task":
@@ -987,11 +987,12 @@ final class FixtureServer: @unchecked Sendable {
 
     // The planner's day actions, with the real server's main checks (its own tests cover the rest).
 
-    private func overlapsLocked(day: String, start: String, end: String, except: String? = nil) -> Bool {
+    /// A block may move onto a ticked one, but a new block may not (`overDone` false), as on the server.
+    private func overlapsLocked(day: String, start: String, end: String, except: String? = nil, overDone: Bool = true) -> Bool {
         guard let from = ISOTime.parse(start), let to = ISOTime.parse(end) else { return true }
         return (tables["blocks"] ?? []).contains { block in
             guard (block["day"] as? String) == day, (block["id"] as? String) != except,
-                  !["done", "not_needed"].contains(block["state"] as? String ?? ""),
+                  (block["state"] as? String) != "not_needed", !(overDone && (block["state"] as? String) == "done"),
                   let a = ISOTime.parse(block["start_at"] as? String ?? ""),
                   let b = ISOTime.parse(block["end_at"] as? String ?? "") else { return false }
             return a < to && b > from
@@ -1002,7 +1003,7 @@ final class FixtureServer: @unchecked Sendable {
                                 extra: [String: Any] = [:]) -> String? {
         guard let from = ISOTime.parse(start) else { return "bad start_at" }
         let end = ISOTime.string(from: from.addingTimeInterval(TimeInterval(minutes) * 60))
-        if overlapsLocked(day: day, start: start, end: end) { return "overlap" }
+        if overlapsLocked(day: day, start: start, end: end, overDone: false) { return "overlap" }
         var block: [String: Any] = ["id": id, "plan_id": "planner", "day": day, "start_at": start, "end_at": end,
                                     "title": title, "kind": kind, "link_type": "none", "state": "planned"]
         block.merge(extra) { _, new in new }
@@ -1010,7 +1011,7 @@ final class FixtureServer: @unchecked Sendable {
         return nil
     }
 
-    private func moveBlockLocked(_ data: [String: Any]) -> String? {
+    private func moveBlockLocked(_ data: [String: Any], actionId: String) -> String? {
         guard let id = data["block_id"] as? String, var block = row(in: "blocks", id: id) else { return "no such block" }
         guard (block["kind"] as? String) != "fixed" else { return "fixed block" }
         guard (block["state"] as? String) == "planned" else { return "not planned" }
@@ -1018,6 +1019,7 @@ final class FixtureServer: @unchecked Sendable {
               let from = ISOTime.parse(start) else { return "bad slot" }
         if from < clock() { return "slot in the past" }
         if overlapsLocked(day: block["day"] as? String ?? "", start: start, end: end, except: id) { return "overlap" }
+        undoRows[actionId] = [(table: "blocks", id: id, before: block)]
         block["start_at"] = start
         block["end_at"] = end
         put(block, in: "blocks")
@@ -1101,12 +1103,20 @@ final class FixtureServer: @unchecked Sendable {
         }
     }
 
-    /// Takes back a place_task, named "<action id>#undo": the block goes, the to-do is as it was.
+    /// Takes back a place_task or a move_block, named "<action id>#undo": its rows are as they were.
     private func undoLocked(_ data: [String: Any]) -> String? {
         guard let audit = data["audit_id"] as? String, audit.hasSuffix("#undo"),
-              let placed = placedTasks.removeValue(forKey: String(audit.dropLast("#undo".count))) else { return "nothing to undo" }
-        remove(id: placed.block, from: "blocks")
-        put(placed.task, in: "tasks")
+              let rows = undoRows.removeValue(forKey: String(audit.dropLast("#undo".count))) else { return "no such change" }
+        for change in rows {
+            guard var before = change.before else {
+                remove(id: change.id, from: change.table)
+                continue
+            }
+            if change.table == "tasks" {
+                before["version"] = (row(in: "tasks", id: change.id)?["version"] as? Int ?? 1) + 1
+            }
+            put(before, in: change.table)
+        }
         return nil
     }
 
@@ -1116,16 +1126,23 @@ final class FixtureServer: @unchecked Sendable {
               let start = data["start_at"] as? String, let minutes = data["minutes"] as? Int else { return "bad minutes" }
         // It has a time already.
         guard task["anchor"] == nil else { return "job already placed" }
-        prepareDayLocked(day)
         let title = task["title"] as? String ?? ""
+        let onDay = (tables["blocks"] ?? []).contains {
+            ($0["day"] as? String) == day && ($0["link_type"] as? String) == "routine" && ($0["link"] as? String) == title
+        }
+        if onDay { return "job already placed" }
+        prepareDayLocked(day)
         let dropped = addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
                                      extra: ["link_type": "routine", "link": title])
         if dropped != nil { return dropped }
-        placedTasks[actionId] = (block: id, task: task)
+        // It is a job for that day now, so the to-do list leaves it to the timeline.
         var placed = task
         placed["due_day"] = day
         placed["anchor"] = ISOTime.parse(start).map { TimelineLayout.clock($0) }
+        placed["length_min"] = minutes
+        placed["version"] = (task["version"] as? Int ?? 1) + 1
         put(placed, in: "tasks")
+        undoRows[actionId] = [(table: "blocks", id: id, before: nil), (table: "tasks", id: taskId, before: task)]
         return nil
     }
 

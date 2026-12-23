@@ -12,19 +12,23 @@ final class UndoCenter {
         let canUndo: Bool
     }
 
-    static let lasts: Duration = .seconds(6)
+    @ObservationIgnored private let lasts: Duration
 
     private(set) var toast: Toast?
     @ObservationIgnored private var undoAction: (() -> Void)?
     @ObservationIgnored private var count = 0
+
+    init(lasts: Duration = .seconds(6)) {
+        self.lasts = lasts
+    }
 
     func show(_ line: String, undo: (() -> Void)? = nil) {
         count += 1
         let id = count
         undoAction = undo
         toast = Toast(id: id, line: line, canUndo: undo != nil)
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: UndoCenter.lasts)
+        Task { @MainActor [weak self, lasts] in
+            try? await Task.sleep(for: lasts)
             if self?.toast?.id == id { self?.clear() }
         }
     }

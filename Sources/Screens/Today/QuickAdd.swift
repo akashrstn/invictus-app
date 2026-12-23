@@ -1,85 +1,91 @@
 import SwiftData
 import SwiftUI
 
-/// When a quick add goes on the day.
-enum QuickWhen: String, CaseIterable, Identifiable {
-    case none, next, later, tomorrow, pick
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .none: return "No time"
-        case .next: return "Next free time"
-        case .later: return "This evening"
-        case .tomorrow: return "Tomorrow"
-        case .pick: return "Pick a time"
-        }
+extension QuickWhen {
+    /// The start this comes to with the blocks on the phone. `today` is the day he has open.
+    func start(minutes: Int, picked: Date, blocks: [Block], today: String, now: Date,
+               morning: Morning = QuickWhen.noMorning) -> Date? {
+        start(minutes: minutes, picked: picked, today: today, now: now, morning: morning,
+              busy: { QuickWhen.taken(blocks, day: $0) })
     }
 
-    /// The start this comes to for something `minutes` long, given the blocks on the phone; nil when
-    /// there is no room. "This evening" is from 18:00, "Tomorrow" from 09:00.
-    func start(minutes: Int, picked: Date, blocks: [Block], today: String, now: Date) -> Date? {
-        let length = TimeInterval(minutes * 60)
-        switch self {
-        case .none:
-            return nil
-        case .next:
-            return QuickWhen.free(length, from: now, day: today, blocks: blocks)
-        case .later:
-            guard let evening = DayKey.date(day: today, hour: 18, minute: 0) else { return nil }
-            return QuickWhen.free(length, from: max(evening, now), day: today, blocks: blocks)
-        case .tomorrow:
-            let day = DayKey.key(today, addingDays: 1)
-            guard let morning = DayKey.date(day: day, hour: 9, minute: 0) else { return nil }
-            return QuickWhen.free(length, from: max(morning, now), day: day, blocks: blocks)
-        case .pick:
-            let day = DayKey.key(for: picked)
-            return DayMoves.landing(near: picked, length: length, busy: QuickWhen.busy(blocks, day: day),
-                                    earliest: now, latest: QuickWhen.end(of: day, after: now))
-        }
-    }
-
-    private static func free(_ length: TimeInterval, from: Date, day: String, blocks: [Block]) -> Date? {
-        DayMoves.nextFree(length: length, from: from, busy: busy(blocks, day: day), latest: end(of: day, after: from))
-    }
-
-    /// The app's day ends at 04:00.
-    static func end(of day: String, after: Date) -> Date {
-        DayKey.date(day: DayKey.key(day, addingDays: 1), hour: 4, minute: 0) ?? after
-    }
-
-    /// Time a day's open blocks take; finished ones leave theirs free.
+    /// Time a day's open blocks take; finished ones leave theirs free. For moving a block.
     static func busy(_ blocks: [Block], day: String, except id: String? = nil) -> [DayMoves.Span] {
-        blocks.filter { $0.day == day && !$0.isFinished && $0.id != id }.compactMap { block in
+        spans(blocks.filter { $0.day == day && !$0.isFinished && $0.id != id })
+    }
+
+    /// Time a new block cannot have. The server lets a block move onto a ticked one, but refuses
+    /// a new one there (place in src/planner/day-actions.js), so ticked blocks keep their time.
+    static func taken(_ blocks: [Block], day: String) -> [DayMoves.Span] {
+        spans(blocks.filter { $0.day == day && $0.state != Block.stateNotNeeded })
+    }
+
+    /// The server ties a placed to-do to its block by day and title, so it takes a title once a
+    /// day, and one taken off the day still counts.
+    static func isOn(_ blocks: [Block], title: String, day: String) -> Bool {
+        blocks.contains { $0.day == day && $0.linkType == "routine" && $0.link == title }
+    }
+
+    private static func spans(_ blocks: [Block]) -> [DayMoves.Span] {
+        blocks.compactMap { block in
             guard let start = block.start, let end = block.end else { return nil }
             return (start, end)
         }
     }
 }
 
-extension AppModel {
+/// A to-do just put on a day, so it can be taken back.
+struct QuickAdded: Equatable {
+    let taskId: String
+    let blockId: String
+}
+
+extension SyncEngine {
     /// A new to-do straight onto a day at a time: it is on the to-do list and on the timeline.
-    func addToDay(title: String, area: String? = nil, start: Date, minutes: Int) {
-        guard let engine else { return }
-        let taskId = UUID().uuidString.lowercased()
-        guard engine.enqueueOnly(.addTask(id: taskId, list: .todo, title: SmallTaskRules.cleanTitle(title), area: area)) else { return }
-        place(taskId: taskId, start: start, minutes: minutes)
+    /// Nil when it could not be saved.
+    func addToDay(title: String, area: String?, start: Date, minutes: Int) -> QuickAdded? {
+        let added = QuickAdded(taskId: UUID().uuidString.lowercased(), blockId: UUID().uuidString.lowercased())
+        guard enqueueOnly(.addTask(id: added.taskId, list: .todo, title: SmallTaskRules.cleanTitle(title), area: area)) else { return nil }
+        perform(.placeTask(added.taskId, blockId: added.blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
+        return added
     }
 
-    /// A to-do already on the list, onto a day at a time.
-    func place(taskId: String, start: Date, minutes: Int) {
-        engine?.perform(.placeTask(taskId, blockId: UUID().uuidString.lowercased(), day: DayKey.key(for: start),
-                                   start: start, minutes: minutes))
-    }
-
-    /// A board's next chunk, onto a day at a time.
-    func place(chunk: NightChunk, start: Date, minutes: Int) {
-        engine?.perform(.placeChunk(chunk, blockId: UUID().uuidString.lowercased(), day: DayKey.key(for: start),
-                                    start: start, minutes: minutes))
+    /// Undo for `addToDay`: off the day, and off the to-do list.
+    func takeBack(_ added: QuickAdded) {
+        // The block has gone already when the server refused its place; then only the to-do is left.
+        let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
+        if blocks.contains(where: { $0.id == added.blockId }) {
+            _ = enqueueOnly(.notNeededBlock(added.blockId))
+        }
+        perform(.deleteTask(added.taskId))
     }
 }
 
-/// A row of chips, one chosen.
+extension AppModel {
+    /// A new to-do straight onto a day at a time; nil when it could not be saved.
+    @discardableResult
+    func addToDay(title: String, area: String? = nil, start: Date, minutes: Int) -> QuickAdded? {
+        engine?.addToDay(title: title, area: area, start: start, minutes: minutes)
+    }
+
+    /// A to-do already on the list, onto a day at a time. Answers with its block's id.
+    @discardableResult
+    func place(taskId: String, start: Date, minutes: Int) -> String {
+        let blockId = UUID().uuidString.lowercased()
+        engine?.perform(.placeTask(taskId, blockId: blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
+        return blockId
+    }
+
+    /// A board's next chunk, onto a day at a time. Answers with its block's id.
+    @discardableResult
+    func place(chunk: NightChunk, start: Date, minutes: Int) -> String {
+        let blockId = UUID().uuidString.lowercased()
+        engine?.perform(.placeChunk(chunk, blockId: blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
+        return blockId
+    }
+}
+
+/// A row of chips, one chosen. The chosen one is always in view, also when something else chose it.
 struct ChipRow<Value: Hashable>: View {
     let values: [Value]
     let title: (Value) -> String
@@ -90,29 +96,34 @@ struct ChipRow<Value: Hashable>: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        ScrollView(.horizontal) {
-            HStack(spacing: Tokens.Space.s2) {
-                ForEach(values, id: \.self) { value in
-                    let on = value == chosen
-                    Button {
-                        withAnimation(Motion.press(reduceMotion)) { chosen = value }
-                    } label: {
-                        Text(title(value))
-                            .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
-                            .foregroundStyle(on ? palette.buttonInk : palette.ink)
-                            .padding(.horizontal, Tokens.Space.s4)
-                            .frame(minHeight: Tokens.Size.target)
-                            .background(Capsule().fill(on ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
-                            .contentShape(Capsule())
+        ScrollViewReader { scroller in
+            ScrollView(.horizontal) {
+                HStack(spacing: Tokens.Space.s2) {
+                    ForEach(values, id: \.self) { value in
+                        let on = value == chosen
+                        Button {
+                            withAnimation(Motion.press(reduceMotion)) { chosen = value }
+                        } label: {
+                            Text(title(value))
+                                .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
+                                .foregroundStyle(on ? palette.buttonInk : palette.ink)
+                                .padding(.horizontal, Tokens.Space.s4)
+                                .frame(minHeight: Tokens.Size.target)
+                                .background(Capsule().fill(on ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier(id(value))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier(id(value))
                 }
             }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .onChange(of: chosen, initial: true) { _, value in
+                withAnimation(Motion.state(reduceMotion)) { scroller.scrollTo(value) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
     }
 }
 
@@ -146,8 +157,13 @@ struct WhenPicker: View {
 struct LengthPicker: View {
     @Binding var minutes: Int
 
+    /// A length he typed ("20 min") gets a chip of its own.
+    private var lengths: [Int] {
+        WhenPicker.lengths.contains(minutes) ? WhenPicker.lengths : (WhenPicker.lengths + [minutes]).sorted()
+    }
+
     var body: some View {
-        ChipRow(values: WhenPicker.lengths, title: { TimelineLayout.durationText(minutes: $0) },
+        ChipRow(values: lengths, title: { TimelineLayout.durationText(minutes: $0) },
                 id: { "length.\($0)" }, chosen: $minutes)
     }
 }

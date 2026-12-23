@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Today: one layout for the morning and the rest of the day. The date (with the gear), a
+/// Today: one layout for the morning and the rest of the day. The date (with the You button), a
 /// banner on a special date, the block on now as the one big card, the rest of the day as an
 /// agenda he can swipe, drag and fill, "Due" for the next 3 days, and a quiet line that opens the
 /// to-dos. The day is the one he has open (OpenDay), which can already be tomorrow.
@@ -16,7 +16,7 @@ struct TodayView: View {
     @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
 
-    @State private var showingSettings = false
+    @State private var showingYou = false
     @State private var showingSearch = false
     @Environment(\.lockBanner) private var lockBanner
     @State private var showingSmallTasks = false
@@ -88,8 +88,8 @@ struct TodayView: View {
             }
         }
         .background(palette.paper.ignoresSafeArea())
-        .sheet(isPresented: $showingSettings) {
-            SettingsScreen()
+        .sheet(isPresented: $showingYou) {
+            YouView(onClose: { showingYou = false })
                 .environment(model)
                 .presentationDragIndicator(.visible)
         }
@@ -343,7 +343,7 @@ struct TodayView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.today")
             Spacer(minLength: 0)
-            GearButton(warning: warning) { showingSettings = true }
+            YouButton(warning: warning) { showingYou = true }
         }
     }
 
@@ -717,8 +717,9 @@ struct TodayView: View {
     }()
 }
 
-/// The gear to Settings, with a crimson dot when the app's signature runs out soon.
-struct GearButton: View {
+/// The round button to You (goals and Settings), with a crimson dot when the app's signature runs
+/// out soon.
+struct YouButton: View {
     let warning: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -726,22 +727,26 @@ struct GearButton: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
-            Image(systemName: "gearshape")
-                .scaledFont(22, weight: .semibold)
+            Image(systemName: "person.fill")
+                .scaledFont(18, weight: .semibold)
+                // The circle keeps its size, so the symbol stops growing before it fills it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(palette.ink)
                 .frame(width: Tokens.Size.target, height: Tokens.Size.target)
+                .background(Circle().fill(palette.paper3))
                 .overlay(alignment: .topTrailing) {
                     if warning {
                         Circle()
                             .fill(Tokens.warning)
                             .frame(width: 10, height: 10)
-                            .offset(x: -6, y: 6)
+                            // Centred on the circle's edge.
+                            .offset(x: -1, y: 1)
                     }
                 }
-                .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(warning ? "Settings, the app needs refreshing soon" : "Settings")
-        .accessibilityIdentifier("gear")
+        .accessibilityLabel(warning ? "You, the app needs refreshing soon" : "You")
+        .accessibilityIdentifier("you")
     }
 }

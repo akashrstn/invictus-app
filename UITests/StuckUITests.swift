@@ -12,9 +12,7 @@ final class StuckUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState"]
         app.launch()
 
-        let gear = app.buttons["gear"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 20))
-        gear.tap()
+        TodayUITests.openSettings(in: app)
         let row = app.buttons["settings.stuck"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()

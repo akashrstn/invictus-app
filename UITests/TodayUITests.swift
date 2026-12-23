@@ -1,7 +1,8 @@
 import XCTest
 
-/// Today on the fixture day: the blocks, the first open block's Start, the Due section and the
-/// foot line, which opens Small tasks.
+/// Today on the fixture day at 07:45: the blocks, the next block's Start, the Due section and the
+/// foot line, which opens Small tasks. Also what the other UI tests share: finding and reaching
+/// things on Today, and opening Settings.
 final class TodayUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -17,6 +18,7 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         let earlier = app.buttons["today.earlier"]
         if earlier.waitForExistence(timeout: 3), earlier.label.hasPrefix("Earlier") {
+            scrollTo(earlier, in: app)
             earlier.tap()
         }
     }
@@ -34,15 +36,36 @@ final class TodayUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.0)
     }
 
+    /// The You page from the round button on Today, then its Settings row, under the goals.
+    static func openSettings(in app: XCUIApplication) {
+        let you = app.buttons["you"]
+        XCTAssertTrue(you.waitForExistence(timeout: 20))
+        you.tap()
+        XCTAssertTrue(app.staticTexts["screen.you"].waitForExistence(timeout: 10))
+        let gear = app.buttons["gear"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        var tries = 0
+        while !gear.isHittable && tries < 6 {
+            app.swipeUp()
+            tries += 1
+        }
+        // A tap during a fling only stops it.
+        if tries > 0 { Thread.sleep(forTimeInterval: 1.0) }
+        gear.tap()
+        XCTAssertTrue(app.staticTexts["screen.settings"].waitForExistence(timeout: 10))
+    }
+
+    /// 07:45: Porridge is over and done, Module A at 08:00 is next, nothing is on or missed.
     func testTheFixtureDay() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "07:45"]
         app.launch()
 
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["gear"].exists)
+        XCTAssertTrue(app.buttons["you"].exists)
 
-        // The fixture day has 7 blocks, Porridge done (folded under Earlier once it is over).
+        // The fixture day has 7 blocks, Porridge done and folded under Earlier. None is on, so
+        // none is missing from the list.
         TodayUITests.openEarlier(in: app)
         let rows = TodayUITests.blockRows(in: app)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
@@ -51,9 +74,23 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(porridge.exists)
         XCTAssertEqual(porridge.value as? String, "done")
 
-        // The first block not done is open with Start.
+        // The next block's card has Start. Rescheduling and "not needed" are swipes, not buttons.
         let start = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.start'")).firstMatch
         XCTAssertTrue(start.exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(
+            format: "identifier ENDSWITH '.notneeded' OR (identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.replan')"
+        )).count, 0)
+
+        // A tap opens a block and a second one closes it. Porridge is done, so it is never open by
+        // default; opened, it offers the way back.
+        let undo = app.buttons[porridge.identifier + ".undo"]
+        XCTAssertFalse(undo.exists)
+        TodayUITests.scrollTo(porridge, in: app)
+        porridge.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        porridge.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
+        waitForExpectations(timeout: 5)
 
         // Due lists the coursework (in 2 days), not the quiz (in 9).
         XCTAssertTrue(app.staticTexts["today.due"].exists)
@@ -68,27 +105,6 @@ final class TodayUITests: XCTestCase {
         footer.tap()
         XCTAssertTrue(app.staticTexts["screen.smalltasks"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Return the library book"].exists)
-    }
-
-    func testTappingABlockOpensAndClosesIt() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
-        app.launch()
-
-        TodayUITests.openEarlier(in: app)
-        let rows = TodayUITests.blockRows(in: app)
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
-        // Porridge is done, so it is never open by default; opened, it offers the way back.
-        let porridge = rows.matching(NSPredicate(format: "label == 'Porridge'")).firstMatch
-        XCTAssertTrue(porridge.exists)
-        let id = porridge.identifier
-        XCTAssertFalse(app.buttons[id + ".undo"].exists)
-        porridge.tap()
-        XCTAssertTrue(app.buttons[id + ".undo"].waitForExistence(timeout: 5))
-        porridge.tap()
-        let closed = NSPredicate(format: "exists == false")
-        expectation(for: closed, evaluatedWith: app.buttons[id + ".undo"])
-        waitForExpectations(timeout: 5)
     }
 }
 

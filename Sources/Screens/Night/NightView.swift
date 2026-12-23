@@ -264,11 +264,29 @@ struct NightView: View {
     }
 
     private func remove(_ block: Block) {
-        guard let engine = model.engine else { return }
-        let actions = BlockActions(engine: engine)
+        guard let engine = model.engine, let start = block.start, let end = block.end else { return }
         let id = block.id, title = block.title
-        withAnimation(Motion.state(reduceMotion)) { actions.notNeeded(id) }
-        model.undo.show("\(title) taken off the day") { actions.notDone(id) }
+        let taskId = tasks.first { $0.title == block.link && $0.list == PlannerTaskList.todo.rawValue }?.id
+        let minutes = Int(end.timeIntervalSince(start) / 60)
+        let listed = withAnimation(Motion.state(reduceMotion)) { takeOff(id, engine: engine) }
+        model.undo.show("\(title) taken off the day") {
+            if listed, let taskId {
+                model.place(taskId: taskId, start: start, minutes: minutes)
+            } else {
+                BlockActions(engine: engine).notDone(id)
+            }
+        }
+    }
+
+    /// True when it was a to-do and is back on the list; anything else is marked not needed.
+    @discardableResult
+    private func takeOff(_ blockId: String, engine: SyncEngine) -> Bool {
+        if engine.queue.unplace(blockId) {
+            Task { await engine.syncNow() }
+            return true
+        }
+        BlockActions(engine: engine).notNeeded(blockId)
+        return false
     }
 
     /// Off this day and onto the one after it.
@@ -358,22 +376,14 @@ struct NightView: View {
             model.undo.show("No \(TimelineLayout.durationText(minutes: length)) free. The clock lets you pick a shorter time.")
             return
         }
-        let blockId = UUID().uuidString.lowercased()
-        let draft: ActionDraft
-        switch row.source {
-        case .chunk(let chunk): draft = .placeChunk(chunk, blockId: blockId, day: target, start: start, minutes: length)
-        case .task(let id): draft = .placeTask(id, blockId: blockId, day: target, start: start, minutes: length)
-        }
-        let queued = withAnimation(Motion.state(reduceMotion)) { try? engine.queue.enqueue(draft) }
-        guard let actionId = queued?.id else { return }
-        Task { await engine.syncNow() }
-        Haptics.play(.drop)
-        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))") {
+        let blockId: String = withAnimation(Motion.state(reduceMotion)) {
             switch row.source {
-            case .chunk: engine.perform(.notNeededBlock(blockId))
-            case .task: engine.perform(.undoPlacing(actionId: actionId, blockId: blockId))
+            case .chunk(let chunk): return model.place(chunk: chunk, start: start, minutes: length)
+            case .task(let id): return model.place(taskId: id, start: start, minutes: length)
             }
         }
+        Haptics.play(.drop)
+        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))") { takeOff(blockId, engine: engine) }
     }
 
     // MARK: - Folded
@@ -475,16 +485,11 @@ struct NightView: View {
     }
 
     /// Placing anything marks the day planned on the server. A day he leaves as it is (only its
-    /// routines) is marked here, so nothing asks him to plan it again.
+    /// routines), or where he took back what marked it, is marked here, so nothing asks him to
+    /// plan it again.
     private func finish() {
-        let day = target
-        let routines = model.routines.payload
-        let hasOwn = blocks.contains { block in
-            block.day == day && block.kind != "fixed" && block.state != Block.stateNotNeeded && !isRoutine(block, routines)
-        }
-        if !hasOwn && !(night.day == day && night.plan.isAccepted) {
-            model.engine?.perform(.sendInbox(day: day))
-        }
+        let day = target, night = self.night
+        if !(night.day == day && night.plan.isAccepted) { model.engine?.perform(.sendInbox(day: day)) }
         onClose?()
     }
 }
