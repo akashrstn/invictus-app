@@ -243,7 +243,7 @@ struct TodayView: View {
                         }
                     }
                 }
-                let toSort = model.engine?.night.reviewItems.count ?? 0
+                let toSort = model.engine?.toSort.count ?? 0
                 if toSort > 0 {
                     ReviewRow(count: toSort) { showingReview = true }
                 }
@@ -566,9 +566,8 @@ struct TodayView: View {
     }
 
     private var reviewSheet: some View {
-        let night = model.engine?.night ?? .empty
-        return ScrollView {
-            ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
+        ScrollView {
+            ReviewInboxSection(needs: model.engine?.toSort ?? [], done: model.engine?.sortedAlone ?? [])
                 .padding(Tokens.Space.s4)
                 .padding(.top, Tokens.Space.s4)
         }

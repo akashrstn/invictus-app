@@ -25,6 +25,18 @@ final class SyncEngine {
 
     let queue: ActionQueue
 
+    /// The review inbox without what he has already dealt with here: the list, and every count of it.
+    var toSort: [ReviewEntry] {
+        let choices = queue.reviewChoices
+        return night.reviewItems.filter { !choices.covers($0) }
+    }
+
+    /// What was sorted on its own, without the ones he has undone here.
+    var sortedAlone: [SortedCapture] {
+        let choices = queue.reviewChoices
+        return night.sorted.filter { !choices.undone.contains($0.id) }
+    }
+
     /// One line for the screen when the server dropped an action. The screen clears it.
     var notice: String? {
         get { queue.notice }
@@ -461,6 +473,7 @@ final class SyncEngine {
         lastSyncedAt = moment
         // Only now: a store that saves something of its own must not save half an answer.
         if night != nightNow { night = nightNow }
+        queue.reviewListArrived()
         if let gym = response.gym { onGym?(gym) }
         if let routines = response.routines { onRoutines?(routines) }
         if let meals = response.meals { onMeals?(meals) }

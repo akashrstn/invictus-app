@@ -3,17 +3,15 @@ import SwiftUI
 /// The review inbox on the night screen (N6 task 7, N8 task 4; design pick 10C, needs you first).
 /// What the server could not place comes first, each with its choices; what was sorted on its own
 /// in the last day follows, quieter, with Undo. A choice is an action: the item leaves the list
-/// at once, and comes back on the next sync only if the server turned the choice down (then the
+/// at once (SyncEngine.toSort), and comes back only if the server turned the choice down (then the
 /// one-line notice says why).
 struct ReviewInboxSection: View {
-    let items: [ReviewEntry]
-    let sorted: [SortedCapture]
+    let needs: [ReviewEntry]
+    let done: [SortedCapture]
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
 
-    /// Items chosen on this screen, hidden until the next sync answers.
-    @State private var hidden = Set<String>()
     @State private var choosing: ReviewEntry?
     @State private var areaFor: ReviewEntry?
     @State private var editing: ReviewEntry?
@@ -21,8 +19,6 @@ struct ReviewInboxSection: View {
     @State private var eventFor: ReviewEntry?
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
-    private var needs: [ReviewEntry] { items.filter { !hidden.contains($0.id) } }
-    private var done: [SortedCapture] { sorted.filter { !hidden.contains("sorted:" + $0.id) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -48,8 +44,6 @@ struct ReviewInboxSection: View {
                 }
             }
         }
-        .onChange(of: items) { _, _ in hidden.removeAll() }
-        .onChange(of: sorted) { _, _ in hidden.removeAll() }
         .confirmationDialog("File it as", isPresented: isPresented($choosing), titleVisibility: .visible,
                             presenting: choosing) { item in
             captureChoices(item)
@@ -60,12 +54,12 @@ struct ReviewInboxSection: View {
                 Button(area) { chooseTask(item, area: area) }
             }
         }
-        .alert("Edit the chunk", isPresented: isPresented($editing), presenting: editing) { item in
+        .alert("Change the name", isPresented: isPresented($editing), presenting: editing) { item in
             TextField("Title", text: $editTitle)
             Button("Approve") { approveEdited(item) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Its id, length and first step stay.")
+            Text("Everything else stays the same.")
         }
         .sheet(item: $eventFor) { item in
             ReviewEventSheet(item: item) { title, date, start in
@@ -191,7 +185,6 @@ struct ReviewInboxSection: View {
     }
 
     private func settle(_ item: ReviewEntry, _ draft: ActionDraft) {
-        hidden.insert(item.id)
         model.engine?.perform(draft)
     }
 
@@ -211,7 +204,6 @@ struct ReviewInboxSection: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             Button {
-                hidden.insert("sorted:" + capture.id)
                 model.engine?.perform(.undoCapture(capture.id))
             } label: {
                 Text("Undo")

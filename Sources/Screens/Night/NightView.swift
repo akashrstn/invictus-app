@@ -425,8 +425,9 @@ struct NightView: View {
                     NightExtras(day: target, splits: night.gymSplits, picked: gymPicks, onPick: pickSplit)
                 }
             }
-            fold(.inbox, summary: night.reviewItems.isEmpty ? "Nothing needs you" : "\(night.reviewItems.count) to sort") {
-                ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
+            let toSort = model.engine?.toSort ?? []
+            fold(.inbox, summary: toSort.isEmpty ? "Nothing needs you" : "\(toSort.count) to sort") {
+                ReviewInboxSection(needs: toSort, done: model.engine?.sortedAlone ?? [])
             }
         }
     }

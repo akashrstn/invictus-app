@@ -199,6 +199,8 @@ final class ActionQueue {
     }
     /// How many actions are waiting. Kept in step with the store.
     private(set) var pendingCount = 0
+    /// Review inbox choices the server took since the last sync, whose answer does not know them yet.
+    private var choicesSent = ReviewChoices()
 
     private let context: ModelContext
     private let api: APIClient
@@ -292,6 +294,21 @@ final class ActionQueue {
             if let id = action.targetId { ids.insert(id) }
         }
         return ids
+    }
+
+    /// What he has dealt with in the review inbox that the last sync still lists: waiting to be sent,
+    /// or sent just now. One the server refuses is no longer among them, so it shows again.
+    var reviewChoices: ReviewChoices {
+        // Read for the screens that show it: it changes with every action queued or answered.
+        guard pendingCount > 0 else { return choicesSent }
+        var choices = choicesSent
+        for action in (try? pending()) ?? [] { choices.add(type: action.type, data: action.dataObject) }
+        return choices
+    }
+
+    /// A sync brought the server's own list.
+    func reviewListArrived() {
+        if choicesSent != ReviewChoices() { choicesSent = ReviewChoices() }
     }
 
     // MARK: - Enqueue
@@ -916,6 +933,7 @@ final class ActionQueue {
                             // The first answer was lost, and it may have been a refusal.
                             try askForEverything()
                         }
+                        choicesSent.add(type: action.type, data: action.dataObject)
                         context.delete(action)
                     case "dropped":
                         // The server never did it, so there is nothing of it to undo.

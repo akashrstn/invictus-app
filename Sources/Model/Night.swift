@@ -381,6 +381,36 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
     }
 }
 
+/// Choices made in the review inbox on this phone, by what they are about.
+struct ReviewChoices: Equatable {
+    private(set) var items = Set<String>()
+    private(set) var captures = Set<String>()
+    /// Captures sorted on their own whose filing he took back.
+    private(set) var undone = Set<String>()
+
+    /// Oldest first: an Undo puts back a capture he had filed.
+    mutating func add(type: String, data: [String: Any]) {
+        switch type {
+        case "approve_draft", "resolve_review":
+            if let id = data["item_id"] as? String { items.insert(id) }
+        case "review_capture":
+            guard let id = data["capture_id"] as? String else { return }
+            captures.insert(id)
+            undone.remove(id)
+        case "undo_capture":
+            guard let id = data["capture_id"] as? String else { return }
+            undone.insert(id)
+            captures.remove(id)
+        default:
+            break
+        }
+    }
+
+    func covers(_ item: ReviewEntry) -> Bool {
+        items.contains(item.id) || item.captureId.map { captures.contains($0) } ?? false
+    }
+}
+
 /// A capture the router sorted on its own in the last day: shown quieter, with Undo.
 struct SortedCapture: Codable, Equatable, Identifiable {
     let id: String
