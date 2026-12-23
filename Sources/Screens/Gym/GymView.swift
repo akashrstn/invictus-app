@@ -259,6 +259,7 @@ struct GymNextCard: View {
     let slot: GymSlot
     let accent: Color
     let start: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let gym = model.gym
@@ -276,7 +277,11 @@ struct GymNextCard: View {
                     .scaledFont(Tokens.Text.sm)
                     .accessibilityIdentifier("gym.next.warmup")
             }
-            HStack(alignment: .center, spacing: Tokens.Space.s3) {
+            // At the largest text sizes Start goes under the figures, so the weight is never cut.
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s2))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
+            row {
                 Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "No weight")
                     .scaledDisplay(ex.weight == nil ? Tokens.Text.xl : Tokens.Text.xxxl)
                     .lineLimit(1)
@@ -318,13 +323,18 @@ struct GymGroupSection: View {
     let accent: Color
     let open: (GymSlot) -> Void
     // The two number columns widen with the text.
-    @ScaledMetric private var setsWidth: CGFloat = 52
-    @ScaledMetric private var weightWidth: CGFloat = 64
+    @ScaledMetric(relativeTo: .title) private var setsWidth: CGFloat = 52
+    @ScaledMetric(relativeTo: .title) private var weightWidth: CGFloat = 64
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let gym = model.gym
         let palette = Tokens.Palette.dark
         let done = group.slots.filter { gym.isDone($0, split: split.name) }.count
+        // At the largest text sizes the figures go under the name, which needs the whole width.
+        let stacked = typeSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s1))
+                          : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(group.name)
@@ -347,7 +357,7 @@ struct GymGroupSection: View {
                 Button {
                     open(slot)
                 } label: {
-                    HStack(spacing: Tokens.Space.s2) {
+                    row {
                         if isDone {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(palette.muted)
@@ -371,12 +381,13 @@ struct GymGroupSection: View {
                         Text(lifted?.setsReps ?? (slot.given ? slot.setsReps : "?"))
                             .scaledDisplay(Tokens.Text.sm, weight: .bold)
                             .foregroundStyle(palette.muted)
-                            .frame(width: setsWidth, alignment: .trailing)
+                            .frame(width: stacked ? nil : setsWidth, alignment: .trailing)
                         Text(GymFormat.weight(lifted != nil ? lifted?.weight : ex.weight, unit: ex.unit) ?? "–")
                             .scaledDisplay(Tokens.Text.sm, weight: .bold)
                             .foregroundStyle(isDone ? palette.muted : palette.ink)
-                            .frame(width: weightWidth, alignment: .trailing)
+                            .frame(width: stacked ? nil : weightWidth, alignment: .trailing)
                     }
+                    .padding(.vertical, Tokens.Space.s1)
                     .frame(minHeight: Tokens.Size.target)
                     .contentShape(Rectangle())
                 }

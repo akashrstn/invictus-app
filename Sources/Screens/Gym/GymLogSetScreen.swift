@@ -168,6 +168,8 @@ struct GymStepperColumn: View {
             .padding(.top, Tokens.Space.s2)
             Text(last ?? " ")
                 .scaledFont(Tokens.Text.sm)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(palette.muted)
             stepButton("minus", action: minus).accessibilityIdentifier("gym.\(id).minus")
         }

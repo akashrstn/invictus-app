@@ -267,7 +267,7 @@ struct GymSetRows: View {
     let logged: [LocalGymSet]
     let accent: Color
     let open: (Int) -> Void
-    @ScaledMetric private var setWidth: CGFloat = 52
+    @ScaledMetric(relativeTo: .title) private var setWidth: CGFloat = 52
 
     var body: some View {
         let palette = Tokens.Palette.dark

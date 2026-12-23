@@ -44,6 +44,10 @@ struct NoteScreen: View {
     @State private var openedAt = Date()
     @State private var sentRead = false
     @State private var sliderPct: Double? = nil
+    /// The queued action behind each value shown ahead of the server: his value stays until that
+    /// action has been sent, and goes once it was applied or refused.
+    @State private var queuedTicks: [String: String] = [:]
+    @State private var queuedPct: String?
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
@@ -124,6 +128,7 @@ struct NoteScreen: View {
             }
         }
         .task(id: route) { _ = await load() }
+        .onChange(of: model.engine?.queue.pendingCount) { _, _ in settleQueued() }
         .accessibilityIdentifier("screen.reader")
     }
 
@@ -192,10 +197,32 @@ struct NoteScreen: View {
 
     private func setPct(_ pct: Int, on list: NoteListLine) {
         guard let engine = model.engine, let sent = try? engine.queue.enqueue(.setBookPct(list, pct: pct)).id else { return }
+        queuedPct = sent
         Task {
             await engine.syncNow()
-            // Not loaded, or not sent yet: his value stays, the change is still queued.
-            if await load(), !engine.queue.isWaiting(sent) { sliderPct = nil }
+            settleQueued()
+        }
+    }
+
+    /// Reloads the note once a change made here has left the queue, then drops his own copy of it.
+    private func settleQueued() {
+        guard !queuedTicks.isEmpty || queuedPct != nil,
+              let pending = try? model.engine?.queue.pending() else { return }
+        let waiting = Set(pending.map(\.id))
+        let sentTicks = queuedTicks.filter { !waiting.contains($0.value) }
+        let sentPct = queuedPct.flatMap { waiting.contains($0) ? nil : $0 }
+        guard !sentTicks.isEmpty || sentPct != nil else { return }
+        Task {
+            guard await load() else { return }
+            // Changed again meanwhile: the newer change has its own turn.
+            for (key, id) in sentTicks where queuedTicks[key] == id {
+                queuedTicks[key] = nil
+                ticks[key] = nil
+            }
+            if let sentPct, queuedPct == sentPct {
+                queuedPct = nil
+                sliderPct = nil
+            }
         }
     }
 
@@ -243,9 +270,10 @@ struct NoteScreen: View {
             ticks[key] = nil
             return
         }
+        queuedTicks[key] = sent
         Task {
             await engine.syncNow()
-            if await load(), !engine.queue.isWaiting(sent) { ticks[key] = nil }
+            settleQueued()
         }
     }
 
