@@ -77,6 +77,31 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "today-morning"))
     }
 
+    /// The day times: the morning question, the two tiles before he set any, the single row after,
+    /// and the row for a block past an early bedtime.
+    func testDayTimes() async throws {
+        let model = try await filledModel()
+        let context = model.container.mainContext
+        let day = DayKey.key(for: Date())
+        let tomorrow = DayKey.key(day, addingDays: 1)
+        let morning = try XCTUnwrap(DayKey.date(day: day, hour: 8, minute: 20))
+        context.insert(DaySetting(day: day, wakeTime: "08:30", sleepTime: "21:00"))
+        try context.save()
+        UserDefaults.standard.removeObject(forKey: DayTimesKeys.morningAnswered)
+        UserDefaults.standard.removeObject(forKey: DayTimesKeys.kept)
+        let view = VStack(spacing: Tokens.Space.s5) {
+            MorningTimesCard(day: day, now: morning)
+            DayTimesCard(day: tomorrow, now: morning)
+            DayTimesCard(day: day, now: morning)
+            OverflowRow(day: day, now: morning)
+            Spacer(minLength: 0)
+        }
+        .padding(Tokens.Space.s4)
+        .environment(model)
+        .modelContainer(model.container)
+        assertRendered(Snapshot.write(view, name: "day-times"))
+    }
+
     /// Small tasks from the fixture: the library book carried 5 days (flagged) and the guitar,
     /// with a title typed and Education picked, so Add is live.
     func testSmallTasks() async throws {

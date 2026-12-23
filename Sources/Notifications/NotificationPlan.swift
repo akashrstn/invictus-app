@@ -17,12 +17,15 @@ struct PlannedNotification: Equatable {
     let category: String?
     /// The block it is about, sent back in userInfo as `block_id`.
     let blockId: String?
+    /// Where a tap goes, sent back in userInfo as `open`; nil just opens the app.
+    var opens: String? = nil
     /// No sound and passive (a special date at midnight): it waits in Notification Centre.
     var silent: Bool = false
 }
 
 /// Works out which notifications should be pending: one 5 minutes before each planned block,
-/// plus the 06:00 and 22:00 daily ones, plus a silent one at 00:00 on each special date ahead.
+/// plus the 06:00 and 22:00 daily ones, plus one an hour before each bedtime he set,
+/// plus a silent one at 00:00 on each special date ahead.
 /// iOS keeps at most 64 pending, so the daily ones are always kept, then the nearest special dates
 /// (at most `specialLimit`), and the nearest blocks fill the rest.
 enum NotificationPlan {
@@ -33,14 +36,18 @@ enum NotificationPlan {
     static let morningId = "daily-morning"
     static let eveningId = "daily-evening"
     static let specialLimit = 8
+    /// `opens` for the evening and bedtime ones: Plan tomorrow.
+    static let opensNight = "night"
+    static let bedtimeLimit = 7
 
     static func make(blocks: [Block], now: Date, calendar: Calendar = DayKey.calendar,
-                     specialDates: [SpecialDate] = []) -> [PlannedNotification] {
+                     specialDates: [SpecialDate] = [], dayTimes: DayTimes = DayTimes()) -> [PlannedNotification] {
         let daily = [
             PlannedNotification(id: morningId, title: "Good morning", body: "Your day is ready.",
                                 when: .daily(hour: 6, minute: 0), category: nil, blockId: nil),
             PlannedNotification(id: eveningId, title: "Good evening", body: "Time to plan tomorrow.",
-                                when: .daily(hour: 22, minute: 0), category: nil, blockId: nil),
+                                when: .daily(hour: 22, minute: 0), category: nil, blockId: nil,
+                                opens: opensNight),
         ]
 
         var upcoming: [(start: Date, block: Block)] = []
@@ -52,7 +59,16 @@ enum NotificationPlan {
 
         let specials = specialNotifications(specialDates, now: now, calendar: calendar)
 
-        let room = max(0, limit - daily.count - specials.count)
+        // Bed at 23:00 would make two at 22:00; the evening one already asks to plan tomorrow.
+        let bedtimes = dayTimes.nudges(after: now).filter { nudge in
+            guard let evening = calendar.date(bySettingHour: 22, minute: 0, second: 0, of: nudge.at) else { return true }
+            return abs(nudge.at.timeIntervalSince(evening)) >= 15 * 60
+        }.prefix(bedtimeLimit).map { nudge in
+            PlannedNotification(id: "bed-" + nudge.day, title: "Bed in an hour", body: "Plan tomorrow?",
+                                when: .at(nudge.at), category: nil, blockId: nil, opens: opensNight)
+        }
+
+        let room = max(0, limit - daily.count - specials.count - bedtimes.count)
         let forBlocks = upcoming.prefix(room).map { item -> PlannedNotification in
             let step = (item.block.firstStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let body = step.isEmpty ? "Starts at " + clockText(item.start, calendar: calendar) : step
@@ -60,7 +76,7 @@ enum NotificationPlan {
                                        when: .at(item.start.addingTimeInterval(-lead)),
                                        category: blockCategory, blockId: item.block.id)
         }
-        return daily + specials + forBlocks
+        return daily + bedtimes + specials + forBlocks
     }
 
     /// One silent notification at 00:00 (the calendar's time zone) on each special date still

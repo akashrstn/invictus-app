@@ -628,6 +628,106 @@ final class SyncTests: XCTestCase {
         XCTAssertGreaterThan(next.order, queued.map(\.order).max() ?? 0)
     }
 
+    // MARK: - Wake and sleep times
+
+    private func dayRow(_ day: String, in rig: Rig) throws -> DaySetting? {
+        try rig.context.fetch(FetchDescriptor<DaySetting>()).first { $0.day == day }
+    }
+
+    private func book(_ rig: Rig) throws -> DayTimes {
+        DayTimes(rows: try rig.context.fetch(FetchDescriptor<DaySetting>()),
+                 settings: try rig.context.fetch(FetchDescriptor<Setting>()))
+    }
+
+    func testDayTimesShowAtOnceAndTheServerMovesTheDay() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let day = DayKey.key(rig.server.todayKey, addingDays: 1)
+        XCTAssertEqual(try book(rig).wake(day), "08:00", "the usual time comes with the settings")
+        XCTAssertEqual(try book(rig).sleep(day), "00:00")
+        let start = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try rig.queue.enqueue(.placeTask("planner-book", blockId: "moved", day: day, start: start, minutes: 30))
+
+        try rig.queue.enqueue(.setDayTimes([.wake: "10:00", .sleep: "23:30"], day: day))
+        XCTAssertEqual(try dayRow(day, in: rig)?.wakeTime, "10:00")
+        XCTAssertEqual(try dayRow(day, in: rig)?.sleepTime, "23:30")
+        XCTAssertNil(rig.server.dayTimes(day))
+
+        await rig.engine.syncNow()
+        XCTAssertEqual(rig.server.dayTimes(day)?.wake, "10:00")
+        XCTAssertEqual(try dayRow(day, in: rig)?.version, 1)
+        XCTAssertEqual(try rig.block("moved")?.start, start.addingTimeInterval(2 * 3600))
+
+        // Nil is the usual time again; the one not named stays.
+        try rig.queue.enqueue(.setDayTimes([.wake: nil], day: day))
+        await rig.engine.syncNow()
+        XCTAssertNil(try dayRow(day, in: rig)?.wakeTime)
+        XCTAssertEqual(try dayRow(day, in: rig)?.sleepTime, "23:30")
+        XCTAssertNil(rig.server.dayTimes(day)?.wake)
+        XCTAssertEqual(try rig.queued().count, 0)
+        XCTAssertNil(rig.engine.notice)
+    }
+
+    func testTwoChangesToADayStayInOrderAndSurviveASyncInBetween() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let day = DayKey.key(rig.server.todayKey, addingDays: 1)
+        rig.server.setFailActions(true)
+        try rig.queue.enqueue(.setDayTimes([.wake: "09:00"], day: day))
+        try rig.queue.enqueue(.setDayTimes([.wake: "11:00"], day: day))
+        await rig.engine.syncNow(force: true, full: true)
+        XCTAssertEqual(try dayRow(day, in: rig)?.wakeTime, "11:00", "a full sync does not undo what is waiting")
+        XCTAssertEqual(try rig.queued().map(\.attempts), [1, 0], "the second waits for the first")
+
+        rig.server.setFailActions(false)
+        await rig.engine.syncNow(force: true)
+        XCTAssertEqual(rig.server.dayTimes(day)?.wake, "11:00")
+        XCTAssertEqual(try rig.queued().count, 0)
+    }
+
+    func testARefusedDayTimeGoesBackAndSaysSo() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let past = DayKey.key(rig.server.todayKey, addingDays: -1)
+        try rig.queue.enqueue(.setDayTimes([.sleep: "22:00"], day: past))
+        await rig.engine.syncNow()
+        XCTAssertNil(try dayRow(past, in: rig)?.sleepTime)
+        XCTAssertEqual(rig.engine.notice, "That day is over, so its times stay as they were.")
+        try rig.queue.enqueue(.setDayTimes([.sleep: "05:00"], day: rig.server.todayKey))
+        await rig.engine.syncNow()
+        XCTAssertNil(try dayRow(rig.server.todayKey, in: rig)?.sleepTime)
+        XCTAssertNil(rig.server.dayTimes(rig.server.todayKey))
+        XCTAssertTrue(rig.engine.notice?.contains("by 04:00") ?? false)
+        XCTAssertEqual(ActionQueue.noticeLine(type: "set_day_times", title: nil, reason: "unknown action type"),
+                       "Wake up and sleep times need the server update, so they stay as they were.")
+    }
+
+    func testAnOlderServerLeavesDayTimesHidden() async throws {
+        let rig = try Rig(server: FixtureServer(supportsDayTimes: false))
+        await rig.engine.syncNow()
+        XCTAssertFalse(try book(rig).isSupported)
+        XCTAssertNil(try SyncState.current(in: rig.context).dayTimesLoaded)
+    }
+
+    /// A phone updated to this version has a current marker, so a change-only answer would leave out
+    /// what was set on the laptop before.
+    func testTimesSetBeforeTheUpdateArrive() async throws {
+        let rig = try Rig()
+        let day = DayKey.key(rig.server.todayKey, addingDays: 1)
+        try await rig.send(.setDayTimes([.wake: "09:30"], day: day))
+        let state = try SyncState.current(in: rig.context)
+        state.marker = rig.server.marker
+        state.plannerTasksEnabled = true
+        try rig.context.save()
+
+        await rig.engine.syncNow()
+        XCTAssertEqual(try dayRow(day, in: rig)?.wakeTime, "09:30")
+        XCTAssertEqual(state.dayTimesLoaded, true)
+        let asked = rig.server.syncRequestCount
+        await rig.engine.syncNow()
+        XCTAssertEqual(rig.server.syncRequestCount, asked + 1, "only once")
+    }
+
     // MARK: - Batches of 50
 
     func testFlushSendsBatchesOfFifty() async throws {

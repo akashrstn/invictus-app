@@ -42,6 +42,18 @@ struct ActionDraft {
         ]])
     }
 
+    /// A day's times. A field not named is left as it was; a nil time goes back to the usual one.
+    enum DayTimeField: String {
+        case wake = "wake_time", sleep = "sleep_time"
+    }
+    static func setDayTimes(_ changes: [DayTimeField: String?], day: String) -> ActionDraft {
+        var data: [String: Any] = ["day": day]
+        for (field, time) in changes {
+            if let time { data[field.rawValue] = time } else { data[field.rawValue] = NSNull() }
+        }
+        return ActionDraft(type: "set_day_times", data: data)
+    }
+
     static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "title": title, "area": area]
         if let module { data["module"] = module }
@@ -309,6 +321,11 @@ final class ActionQueue {
             action.targetTitle = item?["title"] as? String
             action.optimisticValue = Block.statePlanned
             action.createdTarget = true
+        case "set_day_times":
+            action.targetKind = QueuedAction.targetDayTimes
+            action.targetId = data["day"] as? String
+            // Both fields are read from the data; this only marks that there is a change to show.
+            action.optimisticValue = action.atISO
         case "replan_blocks":
             action.targetKind = QueuedAction.targetReplan
             action.targetId = data["day"] as? String
@@ -335,6 +352,9 @@ final class ActionQueue {
     }
     private func pick(_ id: String) throws -> Pick? {
         try context.fetch(FetchDescriptor<Pick>()).first { $0.id == id }
+    }
+    private func daySetting(_ day: String) throws -> DaySetting? {
+        try context.fetch(FetchDescriptor<DaySetting>()).first { $0.day == day }
     }
     private func setting(_ key: String) throws -> Setting? {
         try context.fetch(FetchDescriptor<Setting>()).first { $0.key == key }
@@ -404,6 +424,19 @@ final class ActionQueue {
                 action.previousValue = nil
                 context.insert(Setting(key: id, value: value))
             }
+        case QueuedAction.targetDayTimes:
+            let data = action.dataObject
+            let row: DaySetting
+            if let found = try daySetting(id) {
+                row = found
+            } else {
+                row = DaySetting(day: id)
+                context.insert(row)
+            }
+            action.previousValue = (row.wakeTime ?? "") + "|" + (row.sleepTime ?? "")
+            // A key that is there with no text is null: back to the usual time.
+            if let wake = data["wake_time"] { row.wakeTime = wake as? String }
+            if let sleep = data["sleep_time"] { row.sleepTime = sleep as? String }
         case QueuedAction.targetReplan:
             try applyReplan(action)
         case QueuedAction.targetPick:
@@ -472,6 +505,13 @@ final class ActionQueue {
             } else {
                 row.removedAt = action.previousValue
             }
+        case QueuedAction.targetDayTimes:
+            // Later changes to the day are undone first (orderedTargets), so this is what it was. The
+            // row stays, with the usual times.
+            let before = (action.previousValue ?? "").split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard let row = try daySetting(id), before.count == 2 else { return }
+            row.wakeTime = before[0].isEmpty ? nil : before[0]
+            row.sleepTime = before[1].isEmpty ? nil : before[1]
         case QueuedAction.targetReplan:
             try revertReplan(action)
         default:
@@ -550,10 +590,10 @@ final class ActionQueue {
     }
 
     /// Exposes the base values before sync so replay can record the right undo values even
-    /// when the server omits an unchanged task.
-    func rewindPlannerTaskEdits() throws {
+    /// when the server omits an unchanged row.
+    func rewindOrderedEdits() throws {
         for action in try pending().reversed()
-            where action.targetKind == QueuedAction.targetPlannerTask && !action.createdTarget {
+            where QueuedAction.orderedTargets.contains(action.targetKind) && !action.createdTarget {
             try revertOptimistic(action)
         }
     }
@@ -583,11 +623,11 @@ final class ActionQueue {
         var tried = Set<String>()
         while true {
             let moment = now()
-            var plannerIds = Set<String>()
+            var waitingRows = Set<String>()
             let due = try pending().filter { action in
                 // A later untick must wait for a tick on the same task, including during backoff.
-                if action.targetKind == QueuedAction.targetPlannerTask, let id = action.targetId,
-                   !plannerIds.insert(id).inserted { return false }
+                if QueuedAction.orderedTargets.contains(action.targetKind), let id = action.targetId,
+                   !waitingRows.insert(action.targetKind + "|" + id).inserted { return false }
                 if tried.contains(action.id) { return false }
                 if force { return true }
                 guard let wait = action.nextTryAt else { return true }
@@ -625,8 +665,8 @@ final class ActionQueue {
                     }
                     context.delete(action)
                 case "dropped":
-                    if action.targetKind == QueuedAction.targetPlannerTask {
-                        try revertDroppedPlannerAction(action)
+                    if QueuedAction.orderedTargets.contains(action.targetKind) {
+                        try revertDroppedOrderedAction(action)
                     } else {
                         try revertOptimistic(action)
                     }
@@ -644,9 +684,9 @@ final class ActionQueue {
         publish(droppedLines)
     }
 
-    private func revertDroppedPlannerAction(_ action: QueuedAction) throws {
+    private func revertDroppedOrderedAction(_ action: QueuedAction) throws {
         let later = try pending().filter {
-            $0.targetKind == QueuedAction.targetPlannerTask && $0.targetId == action.targetId && $0.order > action.order
+            $0.targetKind == action.targetKind && $0.targetId == action.targetId && $0.order > action.order
         }
         for edit in later.reversed() { try revertOptimistic(edit) }
         try revertOptimistic(action)
@@ -683,6 +723,18 @@ final class ActionQueue {
                 return "Your replan no longer fits the day, so nothing moved. Open Replan to check it again."
             default:
                 return "Your day changed before the replan arrived, so nothing moved. Open Replan to check it again."
+            }
+        }
+        if type == "set_day_times" {
+            switch reason {
+            case "unknown action", "unknown action type":
+                return "Wake up and sleep times need the server update, so they stay as they were."
+            case "day is past":
+                return "That day is over, so its times stay as they were."
+            case "sleep must be after wake and by 04:00":
+                return "Sleep has to come after waking and by 04:00, so the times stay as they were."
+            default:
+                return "The new time didn't save, so it stays as it was. Try it again."
             }
         }
         if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
