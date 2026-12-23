@@ -229,7 +229,15 @@ final class ActionQueue {
         } else {
             for action in waiting {
                 guard let at = ISOTime.parse(action.atISO).map(ActionQueue.milliseconds) else { continue }
-                for key in ActionQueue.keys(of: action) { newestAt[key] = max(at, newestAt[key] ?? at) }
+                for key in ActionQueue.holdKeys(of: action) { newestAt[key] = max(at, newestAt[key] ?? at) }
+            }
+            // The first launch of this version with actions waiting: an older one may have noted its own
+            // change as the value to go back to, so the next sync brings every row. Once: the times are
+            // there from now on.
+            if !waiting.isEmpty, let state {
+                state.marker = 0
+                state.actionTimesJSON = try? JSONEncoder().encode(newestAt)
+                try? context.save()
             }
         }
     }
@@ -242,10 +250,10 @@ final class ActionQueue {
     /// that is not in the past, so a tick and its undo never tie and the later one wins. Anything else
     /// keeps the real time, also after the clock was put back. A time a day or more ahead (the phone's
     /// clock was wrong) is not followed: the server refuses such times.
-    private func nextAt(_ moment: Date, about keys: Set<String>) -> Int64 {
+    private func nextAt(_ moment: Date, after earlier: Set<String>, about keys: Set<String>) -> Int64 {
         let current = ActionQueue.milliseconds(moment)
         let day: Int64 = 24 * 60 * 60 * 1000
-        let ahead = keys.compactMap { newestAt[$0] }.filter { $0 >= current && $0 < current + day }.max()
+        let ahead = earlier.compactMap { newestAt[$0] }.filter { $0 >= current && $0 < current + day }.max()
         let at = ahead.map { $0 + 1 } ?? current
         // Older ones can only matter again if the clock goes back more than a day.
         newestAt = newestAt.filter { $0.value > current - day }
@@ -281,7 +289,8 @@ final class ActionQueue {
     func enqueue(_ draft: ActionDraft) throws -> QueuedAction {
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
-        let at = nextAt(moment, about: ActionQueue.dependencyKeys(type: draft.type, data: draft.data))
+        let at = nextAt(moment, after: ActionQueue.waitKeys(type: draft.type, data: draft.data),
+                        about: ActionQueue.holdKeys(type: draft.type, data: draft.data))
         let action = QueuedAction(id: UUID().uuidString.lowercased(), type: draft.type,
                                   atISO: ISOTime.string(fromMilliseconds: at), dataJSON: json,
                                   createdAt: moment, order: nextOrder)
@@ -723,6 +732,33 @@ final class ActionQueue {
         if type == "set_next_target", let exercise = data["exercise"] as? String {
             keys.insert("target|" + exercise)
         }
+        if let session = data["session_id"] as? String {
+            if type == "log_set", let exercise = data["exercise"] as? String, let set = data["set_no"] as? Int {
+                keys.insert("set|\(session)|\(exercise)|\(set)")
+            }
+            if type == "swap_exercise", let slot = data["slot"] as? String { keys.insert("slot|\(session)|\(slot)") }
+        }
+        return keys
+    }
+
+    /// Changes inside a gym session: each needs the session to have started, not the ones beside it.
+    nonisolated private static let inSession: Set<String> = ["log_set", "swap_exercise"]
+
+    /// What an action waits for: an older one still here that holds one of these.
+    nonisolated static func waitKeys(type: String, data: [String: Any]) -> Set<String> {
+        var keys = dependencyKeys(type: type, data: data)
+        // The end of a session comes after all its sets.
+        if type == "end_gym_session", let session = data["session_id"] as? String { keys.insert("in|" + session) }
+        return keys
+    }
+
+    /// What later actions wait for while this one is here.
+    nonisolated static func holdKeys(type: String, data: [String: Any]) -> Set<String> {
+        var keys = dependencyKeys(type: type, data: data)
+        if inSession.contains(type), let session = data["session_id"] as? String {
+            keys.remove(session)
+            keys.insert("in|" + session)
+        }
         return keys
     }
 
@@ -747,8 +783,36 @@ final class ActionQueue {
     /// Those, and the ones that free time or take it back.
     nonisolated private static let changesRoom: Set<String> = needsRoom.union(["tick_block", "untick_block", "not_needed_block"])
 
-    private static func keys(of action: QueuedAction) -> Set<String> {
-        dependencyKeys(type: action.type, data: action.dataObject)
+    private static func waitKeys(of action: QueuedAction) -> Set<String> {
+        waitKeys(type: action.type, data: action.dataObject)
+    }
+    private static func holdKeys(of action: QueuedAction) -> Set<String> {
+        holdKeys(type: action.type, data: action.dataObject)
+    }
+
+    /// Only the newest reading position of a chapter is sent, with the furthest he got (the server keeps
+    /// the furthest too). Not while a request is out: called before each batch is picked.
+    private func dropOlderReadProgress() throws {
+        var newest: [String: QueuedAction] = [:]
+        var dropped = false
+        for action in try pending().reversed() where action.type == "read_progress" {
+            let data = action.dataObject
+            guard let path = data["path"] as? String else { continue }
+            guard let kept = newest[path] else {
+                newest[path] = action
+                continue
+            }
+            var keptData = kept.dataObject
+            if let far = data["fraction"] as? Double, far > (keptData["fraction"] as? Double ?? 0) {
+                keptData["fraction"] = far
+                kept.dataJSON = try JSONSerialization.data(withJSONObject: keptData)
+            }
+            context.delete(action)
+            dropped = true
+        }
+        if !dropped { return }
+        try context.save()
+        pendingCount = try pending().count
     }
 
     /// The next actions to send, oldest first, at most a batch. An action waits while an older one it
@@ -763,13 +827,13 @@ final class ActionQueue {
         var roomWaits = false
         var stuckKeys = Set<String>()
         for action in try pending() {
-            let keys = ActionQueue.keys(of: action)
-            let mustWait = !heldKeys.isDisjoint(with: keys)
+            let waits = ActionQueue.waitKeys(of: action), holds = ActionQueue.holdKeys(of: action)
+            let mustWait = !heldKeys.isDisjoint(with: waits)
                 || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
                 || (roomWaits && ActionQueue.needsRoom.contains(action.type))
-            let isStuck = (action.errorAnswers ?? 0) >= ActionQueue.stuckAfter || !stuckKeys.isDisjoint(with: keys)
-            heldKeys.formUnion(keys)
-            if isStuck { stuckKeys.formUnion(keys) } else { heldTypes.insert(action.type) }
+            let isStuck = (action.errorAnswers ?? 0) >= ActionQueue.stuckAfter || !stuckKeys.isDisjoint(with: waits)
+            heldKeys.formUnion(holds)
+            if isStuck { stuckKeys.formUnion(holds) } else { heldTypes.insert(action.type) }
             let isDue = force || (action.nextTryAt.map { $0 <= moment } ?? true)
             if mustWait || tried.contains(action.id) || !isDue {
                 if !isStuck && ActionQueue.changesRoom.contains(action.type) { roomWaits = true }
@@ -797,6 +861,7 @@ final class ActionQueue {
         // Each action goes out at most once a flush, so a kept one cannot loop.
         var tried = Set<String>()
         while true {
+            try dropOlderReadProgress()
             let batch = try nextBatch(force: force, tried: tried, moment: now())
             if batch.isEmpty { break }
 
@@ -818,41 +883,52 @@ final class ActionQueue {
             var resultById: [String: ActionResult] = [:]
             for result in results { resultById[result.id] = result }
             var blocksChanged = false
-            for action in batch {
-                var outcome = resultById[action.id]?.result ?? "error"
-                // The first answer was lost and it was a refusal: only a refusal carries a reason.
-                if outcome == "duplicate", resultById[action.id]?.reason != nil { outcome = "dropped" }
-                switch outcome {
-                case "applied", "duplicate":
-                    if outcome == "applied", let result = resultById[action.id] {
-                        onApplied?(action, result)
-                    } else {
-                        // The first answer was lost, and it may have been a refusal.
+            do {
+                for action in batch {
+                    var outcome = resultById[action.id]?.result ?? "error"
+                    // The first answer was lost: `first` says what it was. An older server leaves that out,
+                    // but only a refusal carries a reason.
+                    let first = resultById[action.id]?.first
+                    if outcome == "duplicate", first == "dropped" || (first == nil && resultById[action.id]?.reason != nil) {
+                        outcome = "dropped"
+                    }
+                    switch outcome {
+                    case "applied", "duplicate":
+                        if outcome == "applied", let result = resultById[action.id] {
+                            onApplied?(action, result)
+                        } else if first != "applied" {
+                            // The first answer was lost, and it may have been a refusal.
+                            try askForEverything()
+                        }
+                        context.delete(action)
+                    case "dropped":
+                        // The server never did it, so there is nothing of it to undo.
+                        if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
+                        try undoRefused(action)
                         try askForEverything()
-                    }
-                    context.delete(action)
-                case "dropped":
-                    // The server never did it, so there is nothing of it to undo.
-                    if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
-                    try undoRefused(action)
-                    try askForEverything()
-                    if ActionQueue.changesBlocks(action) { blocksChanged = true }
-                    let reason = resultById[action.id]?.reason
-                    if !ActionQueue.alreadyOver(type: action.type, reason: reason) {
-                        droppedLines.append(ActionQueue.noticeLine(for: action, reason: reason))
-                    }
-                    context.delete(action)
-                default:
-                    // `error`, or no result at all: try again later with the same id.
-                    postpone(action)
-                    let answers = (action.errorAnswers ?? 0) + 1
-                    action.errorAnswers = answers
-                    if answers == ActionQueue.stuckAfter {
-                        stuckLines.append(ActionQueue.stuckLine(type: action.type, title: action.targetTitle))
+                        if ActionQueue.changesBlocks(action) { blocksChanged = true }
+                        let reason = resultById[action.id]?.reason
+                        if !ActionQueue.alreadyOver(type: action.type, reason: reason) {
+                            droppedLines.append(ActionQueue.noticeLine(for: action, reason: reason))
+                        }
+                        context.delete(action)
+                    default:
+                        // `error`, or no result at all: try again later with the same id.
+                        postpone(action)
+                        let answers = (action.errorAnswers ?? 0) + 1
+                        action.errorAnswers = answers
+                        if answers == ActionQueue.stuckAfter {
+                            stuckLines.append(ActionQueue.stuckLine(type: action.type, title: action.targetTitle))
+                        }
                     }
                 }
+                try context.save()
+            } catch {
+                // Not half of it: with a change left undone the cache would show the wrong thing. The actions
+                // are still here, and the server answers them the same way again.
+                context.rollback()
+                throw error
             }
-            try context.save()
             pendingCount = try pending().count
             if blocksChanged { onBlocksChanged?() }
         }
@@ -871,8 +947,8 @@ final class ActionQueue {
         for edit in later { try applyOptimistic(edit, replaying: true) }
 
         guard let onRefused else { return }
-        let keys = ActionQueue.keys(of: action)
-        let related = later.filter { !ActionQueue.keys(of: $0).isDisjoint(with: keys) }
+        let keys = ActionQueue.holdKeys(of: action)
+        let related = later.filter { !ActionQueue.waitKeys(of: $0).isDisjoint(with: keys) }
         onRefused(ActionDraft(type: action.type, data: action.dataObject),
                   related.map { ActionDraft(type: $0.type, data: $0.dataObject) })
     }

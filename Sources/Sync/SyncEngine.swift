@@ -176,7 +176,22 @@ final class SyncEngine {
     /// table with no rows in the delta and none gone is not read, and a value is written only when
     /// it differs (an equal write still marks the row changed, which saves it again and redraws
     /// every list that shows its table).
+    /// All of it or none: the queued changes come off the cache first, so a failure half way would leave
+    /// his ticks gone from the screen.
     func apply(_ response: SyncResponse) throws {
+        if context.hasChanges { try context.save() }
+        do {
+            try write(response)
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// For tests: runs before the answer is saved, and may throw.
+    @ObservationIgnored var beforeSave: (() throws -> Void)?
+
+    private func write(_ response: SyncResponse) throws {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
@@ -402,14 +417,12 @@ final class SyncEngine {
             state.nightJSON = nightNow.cacheData()
             nightWritten = Written(payload: nightNow, data: state.nightJSON)
         }
-        if night != nightNow { night = nightNow }
         // The gym object: kept as it was when the server sends none (an older server).
         if let gym = response.gym {
             if !gymWritten.holds(gym, in: state.gymJSON) {
                 state.gymJSON = gym.cacheData()
                 gymWritten = Written(payload: gym, data: state.gymJSON)
             }
-            onGym?(gym)
         }
         // The routines object: kept as it was when the server sends none (an older server).
         if let routines = response.routines {
@@ -417,14 +430,12 @@ final class SyncEngine {
                 state.routinesJSON = routines.cacheData()
                 routinesWritten = Written(payload: routines, data: state.routinesJSON)
             }
-            onRoutines?(routines)
         }
         if let meals = response.meals {
             if !mealsWritten.holds(meals, in: state.mealsJSON) {
                 state.mealsJSON = meals.cacheData()
                 mealsWritten = Written(payload: meals, data: state.mealsJSON)
             }
-            onMeals?(meals)
         }
         // The week object (N9): kept as it was when the server sends none (an older server).
         if let week = response.week {
@@ -432,12 +443,18 @@ final class SyncEngine {
                 state.weekJSON = week.cacheData()
                 weekWritten = Written(payload: week, data: state.weekJSON)
             }
-            onWeek?(week)
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
+        try beforeSave?()
         try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
         try context.save()
         lastSyncedAt = moment
+        // Only now: a store that saves something of its own must not save half an answer.
+        if night != nightNow { night = nightNow }
+        if let gym = response.gym { onGym?(gym) }
+        if let routines = response.routines { onRoutines?(routines) }
+        if let meals = response.meals { onMeals?(meals) }
+        if let week = response.week { onWeek?(week) }
     }
 
     private func applyPlannerTasks(_ rows: [PlannerTaskRow]?, gone: [LooseText], full: Bool) throws {

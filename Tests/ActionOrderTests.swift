@@ -13,6 +13,11 @@ private final class ScriptedServer {
     var refusedTypes = Set<String>()
     /// The first answer was lost: a refusal comes back as a duplicate with its reason.
     var refusesAsDuplicate = false
+    /// What a duplicate's `first` field says; nil as an older server, which has none.
+    var first: String?
+    /// The data of each action that got through, and the `since` of each sync, in order.
+    private(set) var sent: [[String: Any]] = []
+    private(set) var sinces: [String] = []
     /// A sync answers with this status and body instead.
     var syncAnswer: (status: Int, body: String)?
     /// Every request fails, as with no signal.
@@ -23,6 +28,10 @@ private final class ScriptedServer {
     func answer(_ request: URLRequest, body: Data) -> FixtureServer.Answer {
         if failsRequests { return .failure(URLError(.notConnectedToInternet)) }
         let path = request.url?.path ?? ""
+        if path == "/app/v1/sync" {
+            let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
+            sinces.append(query?.first { $0.name == "since" }?.value ?? "")
+        }
         if path == "/app/v1/sync", let syncAnswer {
             return .response(status: syncAnswer.status, body: Data(syncAnswer.body.utf8))
         }
@@ -37,8 +46,11 @@ private final class ScriptedServer {
             if errorTypes.contains(type) {
                 results.append(["id": id, "result": "error", "reason": "internal error"])
             } else if refusedTypes.contains(type) {
-                results.append(["id": id, "result": refusesAsDuplicate ? "duplicate" : "dropped", "reason": "no"])
+                var result: [String: Any] = ["id": id, "result": refusesAsDuplicate ? "duplicate" : "dropped"]
+                if let first { result["first"] = first } else { result["reason"] = "no" }
+                results.append(result)
             } else {
+                sent.append(action["data"] as? [String: Any] ?? [:])
                 results += pass(action, request: request)
             }
         }
@@ -164,6 +176,52 @@ final class ActionOrderTests: XCTestCase {
         try await engine.queue.flush()
         XCTAssertEqual(server.batches, [["start_gym_session", "add_pick"]])
         XCTAssertEqual(try engine.queue.pending().count, 4)
+    }
+
+    /// One set the server has trouble with holds back only itself, a correction of it, and the end.
+    func testSetsOfASessionDoNotWaitForEachOther() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        func log(_ id: String, _ exercise: String, _ number: Int) throws -> QueuedAction {
+            try engine.queue.enqueue(.logSet(id: id, sessionId: "s1", exercise: exercise, setNo: number, reps: 8,
+                                             weight: 50, targetReps: nil, targetWeight: nil))
+        }
+        let start = try engine.queue.enqueue(.startGymSession(id: "s1", split: "Pull"))
+        let one = try log("a", "Cable row", 1)
+        let again = try log("b", "Cable row", 1)
+        _ = try log("c", "Cable row", 2)
+        let end = try engine.queue.enqueue(.endGymSession(sessionId: "s1"))
+        XCTAssertLessThan(start.atISO, one.atISO)
+        XCTAssertLessThan(one.atISO, again.atISO)
+        XCTAssertLessThan(again.atISO, end.atISO)
+
+        server.errorTypes = ["log_set"]
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches, [["start_gym_session"], ["log_set", "log_set"]], "sets 1 and 2 together")
+        XCTAssertEqual(try engine.queue.pending().map(\.type), ["log_set", "log_set", "log_set", "end_gym_session"])
+
+        server.errorTypes = []
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(Array(server.batches.suffix(3)), [["log_set", "log_set"], ["log_set"], ["end_gym_session"]])
+        XCTAssertEqual(try engine.queue.pending().count, 0)
+    }
+
+    func testOnlyTheNewestReadingPositionIsSentWithTheFurthest() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.readProgress(path: "a.md", fraction: 0.7))
+        try engine.queue.enqueue(.readProgress(path: "b.md", fraction: 0.2))
+        let newest = try engine.queue.enqueue(.readProgress(path: "a.md", fraction: 0.4)).id
+        server.errorTypes = ["read_progress"]
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches, [["read_progress", "read_progress"]])
+        XCTAssertEqual(engine.queue.pendingCount, 2)
+        XCTAssertEqual(try engine.queue.pending().last?.id, newest)
+
+        server.errorTypes = []
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(server.sent.map { $0["path"] as? String }, ["b.md", "a.md"])
+        XCTAssertEqual(server.sent.map { $0["fraction"] as? Double }, [0.2, 0.7])
     }
 
     /// Ten `error` answers in a row: the inbox no longer waits for that pick, he is told once, and what
@@ -331,6 +389,69 @@ final class ActionOrderTests: XCTestCase {
         try await engine.queue.flush()
         XCTAssertEqual(try block(id, container.mainContext).state, "planned")
         XCTAssertNotNil(engine.notice)
+    }
+
+    /// The server says what a duplicate was the first time, with or without a reason.
+    func testADuplicatesFirstAnswerIsFollowed() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        server.refusedTypes = ["tick_block"]
+        server.refusesAsDuplicate = true
+        server.first = "applied"
+        try engine.queue.enqueue(.tickBlock(id))
+        try await engine.queue.flush()
+        XCTAssertEqual(try block(id, container.mainContext).state, "done")
+        XCTAssertNil(engine.notice)
+        XCTAssertGreaterThan(try SyncState.current(in: container.mainContext).marker, 0, "nothing is in doubt")
+
+        server.refusedTypes = ["untick_block"]
+        server.first = "dropped"
+        try engine.queue.enqueue(.untickBlock(id))
+        try await engine.queue.flush()
+        XCTAssertEqual(try block(id, container.mainContext).state, "done", "the untick was refused")
+        XCTAssertNotNil(engine.notice)
+    }
+
+    /// An answer that cannot be saved changes nothing: the queued tick still shows.
+    func testAFailedSaveLeavesTheQueuedChangesOnShow() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        try engine.queue.enqueue(.tickBlock(id))
+        server.errorTypes = ["tick_block"]
+        engine.beforeSave = { throw URLError(.cannotWriteToFile) }
+        await engine.syncNow()
+        XCTAssertTrue(engine.syncFailed)
+        XCTAssertEqual(try block(id, container.mainContext).state, "done")
+
+        engine.beforeSave = nil
+        await engine.syncNow()
+        XCTAssertFalse(engine.syncFailed)
+        XCTAssertEqual(try block(id, container.mainContext).state, "done")
+    }
+
+    /// An older version may have left wrong undo values in the queue: once, the next sync brings all.
+    func testTheFirstLaunchWithActionsWaitingAsksForEverything() async throws {
+        let container = try makeContainer(inMemory: true)
+        let old = try makeEngine(in: container)
+        await old.syncNow()
+        try old.queue.enqueue(.setSetting(key: "offset", value: "1"))
+        try SyncState.current(in: container.mainContext).actionTimesJSON = nil
+        try container.mainContext.save()
+
+        let first = try makeEngine(in: container)
+        server.errorTypes = ["set_setting"]
+        await first.syncNow()
+        XCTAssertEqual(server.sinces.first, "0")
+
+        let second = try makeEngine(in: container)
+        server.errorTypes = ["set_setting"]
+        XCTAssertEqual(try second.queue.pending().count, 1)
+        await second.syncNow()
+        XCTAssertNotEqual(server.sinces.first, "0", "only once")
     }
 
     func testARefusedReplanAfterASyncPutsTheTimesBack() async throws {

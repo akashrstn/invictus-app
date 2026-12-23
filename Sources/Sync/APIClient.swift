@@ -195,6 +195,8 @@ struct ActionResult: Decodable, Equatable {
     /// applied | dropped | duplicate | error
     let result: String
     let reason: String?
+    /// On a duplicate, what the first answer was: applied or dropped.
+    var first: String? = nil
     /// N6: an add_capture's answer: where the router put it, the line for the undo toast, and
     /// whether Undo can take it back.
     var captureId: String? = nil
