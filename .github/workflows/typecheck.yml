@@ -2,7 +2,7 @@ name: typecheck
 
 # Compiler errors in a few minutes. The full build takes over an hour, and nothing here can be
 # compiled off a Mac. No Xcode project, no packages, no simulator: only the type checker on the
-# app with its unit tests, then the UI tests.
+# app and its extensions, then the unit tests and the UI tests.
 on:
   push:
     branches: ['claude/**']
@@ -38,13 +38,18 @@ jobs:
             /tmp/tc/CrashReporting.swift @/tmp/tc/app.txt > /tmp/tc/app.log 2>&1 || st=1
           xcrun swiftc "${FLAGS[@]}" -parse-as-library -module-name Invictus -typecheck \
             /tmp/tc/CrashReporting.swift @/tmp/tc/app.txt >> /tmp/tc/app.log 2>&1 || st=1
-          grep -E 'error:' -A3 /tmp/tc/app.log | sort -u | head -n 200
+          # The extensions, each with the shared files project.yml gives it.
+          xcrun swiftc "${FLAGS[@]}" -parse-as-library -application-extension -module-name InvictusWidget -typecheck \
+            Widget/*.swift Shared/*.swift > /tmp/tc/widget.log 2>&1 || st=1
+          xcrun swiftc "${FLAGS[@]}" -parse-as-library -application-extension -module-name InvictusShare -typecheck \
+            Share/*.swift Shared/CaptureOutbox.swift > /tmp/tc/share.log 2>&1 || st=1
+          grep -hE 'error:' /tmp/tc/app.log /tmp/tc/widget.log /tmp/tc/share.log | sort -u | head -n 200
           if [ -f /tmp/tc/Invictus.swiftmodule ]; then
             find Tests -name '*.swift' ! -name CrashScrubberTests.swift > /tmp/tc/tests.txt
             find UITests -name '*.swift' > /tmp/tc/uitests.txt
             xcrun swiftc "${FLAGS[@]}" "${TESTING[@]}" -I /tmp/tc -module-name InvictusTests -typecheck @/tmp/tc/tests.txt > /tmp/tc/tests.log 2>&1 || st=1
             xcrun swiftc "${FLAGS[@]}" "${TESTING[@]}" -module-name InvictusUITests -typecheck @/tmp/tc/uitests.txt > /tmp/tc/uitests.log 2>&1 || st=1
-            grep -hE 'error:' -A3 /tmp/tc/tests.log /tmp/tc/uitests.log | sort -u | head -n 200
+            grep -hE 'error:' /tmp/tc/tests.log /tmp/tc/uitests.log | sort -u | head -n 200
           fi
           [ "$st" = 0 ] && echo "type check: clean"
           exit $st
