@@ -41,8 +41,10 @@ struct NowSummary: Equatable {
             b.state == Block.stateStarted && start <= now && now < end.addingTimeInterval(longestOverrun)
         }
         let current = started ?? day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
-        let missed = day.filter { b, start, _ in
+        let missed = day.filter { b, start, end in
             guard b.state == Block.statePlanned, b.kind != "fixed", start < now, b.id != current?.0.id else { return false }
+            // Two at the same time: the other one still has time left.
+            if current != nil, now < end { return false }
             // Blocks waiting behind the one that runs over are not missed yet.
             if let started { return start < started.1 }
             return true

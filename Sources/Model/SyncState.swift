@@ -8,6 +8,8 @@ final class SyncState {
     @Attribute(.unique) var id: String
     /// The server's change marker from the last sync; sent back as `since`.
     var marker: Int
+    /// The id of the database that marker belongs to; sent back as `db`. Optional for older stores.
+    var databaseId: String?
     var lastSyncedAt: Date?
     var serverURL: String?
     var deviceId: String?

@@ -109,7 +109,7 @@ final class SyncEngine {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)
-            var response = try await api.sync(since: full ? 0 : state.marker)
+            var response = try await api.sync(since: full ? 0 : state.marker, database: state.databaseId)
             if state.plannerTasksEnabled != true, response.full != true {
                 if response.changed?.tasks != nil || response.gone?.tasks != nil {
                     // A delta can advertise tasks, but the phone still needs the complete list.
@@ -409,6 +409,7 @@ final class SyncEngine {
         if changed?.tasks != nil || gone?.tasks != nil { SyncEngine.set(state, \.plannerTasksEnabled, true) }
         if full, changed?.daySettings != nil { SyncEngine.set(state, \.dayTimesLoaded, true) }
         SyncEngine.set(state, \.marker, response.marker)
+        SyncEngine.set(state, \.databaseId, response.database)
         state.lastSyncedAt = moment
         SyncEngine.set(state, \.serverURL, api.baseURL.absoluteString)
         // The night screen's data: missing means empty (an older server).

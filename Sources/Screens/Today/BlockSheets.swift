@@ -103,45 +103,47 @@ struct RescheduleSheet: View {
         let palette = Tokens.Palette.for(scheme)
         let wanted = QuickWhen.clockTime(of: picked, on: day)
         let lands = landing(wanted)
-        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            SheetHead(title: "Reschedule", detail: "\(title), \(TimelineLayout.durationText(minutes: minutes))",
-                      id: "screen.reschedule")
-                .padding(.bottom, Tokens.Space.s1)
-            ChoiceRow(title: "Next free time", value: nextFree.map { TimelineLayout.clock($0) } ?? "None left",
-                      symbol: "arrow.forward.to.line", id: "reschedule.next", enabled: nextFree != nil) {
-                if let nextFree { onMove(nextFree) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+                SheetHead(title: "Reschedule", detail: "\(title), \(TimelineLayout.durationText(minutes: minutes))",
+                          id: "screen.reschedule")
+                    .padding(.bottom, Tokens.Space.s1)
+                ChoiceRow(title: "Next free time", value: nextFree.map { TimelineLayout.clock($0) } ?? "None left",
+                          symbol: "arrow.forward.to.line", id: "reschedule.next", enabled: nextFree != nil) {
+                    if let nextFree { onMove(nextFree) }
+                }
+                if let onTomorrow {
+                    ChoiceRow(title: nextDay, value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
+                }
+                HStack {
+                    Text("Pick a time")
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                    Spacer()
+                    DatePicker("Pick a time", selection: $picked, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .environment(\.timeZone, DayKey.timeZone)
+                        .accessibilityIdentifier("reschedule.picker")
+                }
+                .padding(.horizontal, Tokens.Space.s4)
+                .frame(minHeight: Tokens.Size.tabbar)
+                Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left that day") {
+                    if let lands { onMove(lands) }
+                }
+                .buttonStyle(PillButtonStyle())
+                .disabled(lands == nil)
+                .accessibilityIdentifier("reschedule.move")
+                if let lands, let note = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) {
+                    Text(note)
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let onTomorrow {
-                ChoiceRow(title: nextDay, value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
-            }
-            HStack {
-                Text("Pick a time")
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                Spacer()
-                DatePicker("Pick a time", selection: $picked, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.timeZone, DayKey.timeZone)
-                    .accessibilityIdentifier("reschedule.picker")
-            }
-            .padding(.horizontal, Tokens.Space.s4)
-            .frame(minHeight: Tokens.Size.tabbar)
-            Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left that day") {
-                if let lands { onMove(lands) }
-            }
-            .buttonStyle(PillButtonStyle())
-            .disabled(lands == nil)
-            .accessibilityIdentifier("reschedule.move")
-            if let lands, let note = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) {
-                Text(note)
-                    .scaledFont(Tokens.Text.sm)
-                    .foregroundStyle(palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+            .padding(Tokens.Space.s4)
+            .padding(.top, Tokens.Space.s4)
         }
-        .padding(Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s4)
+        .scrollBounceBehavior(.basedOnSize)
         .background(palette.paper.ignoresSafeArea())
     }
 }
@@ -159,33 +161,35 @@ struct RanOverSheet: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            SheetHead(title: "That ran over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
-                .padding(.bottom, Tokens.Space.s1)
-            ChoiceRow(title: "Push everything back", value: "\(everything.minutes) min", symbol: "arrow.down.to.line",
-                      id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
-                onPush(.everything)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+                SheetHead(title: "That ran over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
+                    .padding(.bottom, Tokens.Space.s1)
+                ChoiceRow(title: "Push everything back", value: "\(everything.minutes) min", symbol: "arrow.down.to.line",
+                          id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
+                    onPush(.everything)
+                }
+                if overlaps.moves != everything.moves {
+                    ChoiceRow(title: "Only move what's in the way",
+                              value: overlaps.moves.count == 1 ? "1 block" : "\(overlaps.moves.count) blocks",
+                              symbol: "arrow.turn.down.right", id: "ranOver.overlaps",
+                              enabled: !overlaps.moves.isEmpty && overlaps.unplaced.isEmpty) { onPush(.overlapsOnly) }
+                }
+                ChoiceRow(title: "Let me choose", value: "", symbol: "slider.horizontal.3", id: "ranOver.choose", action: onChoose)
+                if let last = everything.unplaced.first {
+                    Text("\(last) would no longer fit today, so choose what goes.")
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Leave it", action: onLeave)
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .accessibilityIdentifier("ranOver.leave")
             }
-            if overlaps.moves != everything.moves {
-                ChoiceRow(title: "Only move what's in the way",
-                          value: overlaps.moves.count == 1 ? "1 block" : "\(overlaps.moves.count) blocks",
-                          symbol: "arrow.turn.down.right", id: "ranOver.overlaps",
-                          enabled: !overlaps.moves.isEmpty && overlaps.unplaced.isEmpty) { onPush(.overlapsOnly) }
-            }
-            ChoiceRow(title: "Let me choose", value: "", symbol: "slider.horizontal.3", id: "ranOver.choose", action: onChoose)
-            if let last = everything.unplaced.first {
-                Text("\(last) would no longer fit today, so choose what goes.")
-                    .scaledFont(Tokens.Text.sm)
-                    .foregroundStyle(palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button("Leave it", action: onLeave)
-                .buttonStyle(PillButtonStyle(primary: false))
-                .accessibilityIdentifier("ranOver.leave")
-            Spacer(minLength: 0)
+            .padding(Tokens.Space.s4)
+            .padding(.top, Tokens.Space.s4)
         }
-        .padding(Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s4)
+        .scrollBounceBehavior(.basedOnSize)
         .background(palette.paper.ignoresSafeArea())
     }
 

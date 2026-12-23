@@ -40,11 +40,13 @@ final class APIClient {
         _ = try await perform(request)
     }
 
-    /// GET /app/v1/sync?since=<marker>&caps=tasks1.
-    func sync(since: Int) async throws -> SyncResponse {
-        let request = try makeRequest("GET", path: "sync",
-                                      query: [URLQueryItem(name: "since", value: String(since)),
-                                              URLQueryItem(name: "caps", value: "tasks1")])
+    /// GET /app/v1/sync?since=<marker>&caps=tasks1. `database` is the id the last answer carried: when
+    /// the server's data has been restored from a backup since, the id differs and it sends everything.
+    func sync(since: Int, database: String? = nil) async throws -> SyncResponse {
+        var query = [URLQueryItem(name: "since", value: String(since)),
+                     URLQueryItem(name: "caps", value: "tasks1")]
+        if let database { query.append(URLQueryItem(name: "db", value: database)) }
+        let request = try makeRequest("GET", path: "sync", query: query)
         let data = try await perform(request)
         return try decode(SyncResponse.self, from: data)
     }
@@ -213,6 +215,8 @@ struct UploadResponse: Decodable {
 
 struct SyncResponse: Decodable {
     let marker: Int
+    /// The id of the server's database. Missing on an older server.
+    let database: String?
     /// True: `changed` is everything; rows not in it are gone.
     let full: Bool?
     let changed: SyncTables?
@@ -239,11 +243,13 @@ struct SyncResponse: Decodable {
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
         case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week
+        case database = "db"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         marker = try c.decode(Int.self, forKey: .marker)
+        database = try? c.decodeIfPresent(String.self, forKey: .database)
         full = try c.decodeIfPresent(Bool.self, forKey: .full)
         changed = try c.decodeIfPresent(SyncTables.self, forKey: .changed)
         gone = try c.decodeIfPresent(SyncGone.self, forKey: .gone)

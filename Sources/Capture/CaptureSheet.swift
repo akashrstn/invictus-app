@@ -130,8 +130,10 @@ struct CaptureSheet: View {
     /// The day he has open, as on Today: "today" and "tomorrow" are counted from it.
     private var openDay: String {
         let now = AppClock.now()
-        return OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
-                             wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
+        let shown = OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
+                                  wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
+        // Up before the wake time he set, Today still shows the old day, which takes nothing more.
+        return max(shown, DayKey.key(for: now))
     }
 
     /// When his morning starts on a day. 09:00 where no wake time is known.

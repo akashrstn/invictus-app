@@ -18,6 +18,8 @@ private final class ScriptedServer {
     /// The data of each action that got through, and the `since` of each sync, in order.
     private(set) var sent: [[String: Any]] = []
     private(set) var sinces: [String] = []
+    /// The `db` of each sync, nil when it carried none.
+    private(set) var databases: [String?] = []
     /// A sync answers with this status and body instead.
     var syncAnswer: (status: Int, body: String)?
     /// Every request fails, as with no signal.
@@ -31,6 +33,7 @@ private final class ScriptedServer {
         if path == "/app/v1/sync" {
             let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
             sinces.append(query?.first { $0.name == "since" }?.value ?? "")
+            databases.append(query?.first { $0.name == "db" }?.value)
         }
         if path == "/app/v1/sync", let syncAnswer {
             return .response(status: syncAnswer.status, body: Data(syncAnswer.body.utf8))
@@ -452,6 +455,18 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertEqual(try second.queue.pending().count, 1)
         await second.syncNow()
         XCTAssertNotEqual(server.sinces.first, "0", "only once")
+    }
+
+    /// The server tells from the id that its data was restored from a backup, and sends everything.
+    func testTheDatabasesIdGoesBackWithTheMarker() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        server.syncAnswer = (200, #"{"marker": 7, "db": "one", "full": true, "changed": {}, "gone": {}}"#)
+        await engine.syncNow()
+        XCTAssertEqual(try SyncState.current(in: container.mainContext).databaseId, "one")
+        XCTAssertEqual(server.databases.first, .some(nil))
+        await engine.syncNow()
+        XCTAssertEqual(server.databases.last, .some("one"))
     }
 
     func testARefusedReplanAfterASyncPutsTheTimesBack() async throws {

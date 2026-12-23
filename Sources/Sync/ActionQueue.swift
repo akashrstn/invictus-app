@@ -1019,6 +1019,10 @@ final class ActionQueue {
             default: break
             }
         }
+        if type == "start_block", reason == "two cards already in progress" {
+            return "Two other blocks are still started. End one of them, then start this one."
+        }
+        if type == "set_setting", title == "open_day" { return "The new day couldn't be opened, so this one stays." }
         var line = subject(type: type, title: title) + " didn't count"
         if let reason, !reason.isEmpty { line += ": " + reason }
         return line.replacingOccurrences(of: "\n", with: " ")
