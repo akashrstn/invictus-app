@@ -4,6 +4,8 @@ import SwiftUI
 /// Back control used on the gym screens: a chevron and where it goes back to.
 struct GymBackButton: View {
     let title: String
+    /// The exercise stays in place under the set screen, so each screen's button has its own name.
+    var identifier = "gym.back"
     let action: () -> Void
 
     var body: some View {
@@ -17,7 +19,7 @@ struct GymBackButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("gym.back")
+        .accessibilityIdentifier(identifier)
     }
 }
 
