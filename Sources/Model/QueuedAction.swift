@@ -19,6 +19,9 @@ final class QueuedAction {
     var attempts: Int
     /// Not sent before this moment (backoff). Nil means due now.
     var nextTryAt: Date?
+    /// How many times the server answered `error` to it (a failed request does not count). Optional
+    /// for older stores.
+    var errorAnswers: Int?
 
     // Undo info for the optimistic change.
     /// The kind of cached row this action changes.

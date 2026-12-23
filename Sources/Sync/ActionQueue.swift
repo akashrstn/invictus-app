@@ -179,6 +179,9 @@ struct ActionDraft {
 @Observable
 final class ActionQueue {
     static let batchSize = 50
+    /// After this many `error` answers an action no longer holds back others by type, only the ones
+    /// on the same thing, and he is told once.
+    static let stuckAfter = 10
 
     /// One line for the screen when the server dropped something. The screen clears it.
     var notice: String?
@@ -732,22 +735,25 @@ final class ActionQueue {
     /// The next actions to send, oldest first, at most a batch. An action waits while an older one it
     /// depends on is still here, even one due now: in the same request the server could answer
     /// `error` for the older and still take the newer. One that needs room on a day waits only for
-    /// older ones left out of this batch, so pushing ten blocks along is still one request.
+    /// older ones left out of this batch, so pushing ten blocks along is still one request. What the
+    /// server keeps answering `error` to, and what waits on that, holds back only its own thing.
     private func nextBatch(force: Bool, tried: Set<String>, moment: Date) throws -> [QueuedAction] {
         var batch: [QueuedAction] = []
         var heldKeys = Set<String>()
         var heldTypes = Set<String>()
         var roomWaits = false
+        var stuckKeys = Set<String>()
         for action in try pending() {
             let keys = ActionQueue.keys(of: action)
             let mustWait = !heldKeys.isDisjoint(with: keys)
                 || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
                 || (roomWaits && ActionQueue.needsRoom.contains(action.type))
+            let isStuck = (action.errorAnswers ?? 0) >= ActionQueue.stuckAfter || !stuckKeys.isDisjoint(with: keys)
             heldKeys.formUnion(keys)
-            heldTypes.insert(action.type)
+            if isStuck { stuckKeys.formUnion(keys) } else { heldTypes.insert(action.type) }
             let isDue = force || (action.nextTryAt.map { $0 <= moment } ?? true)
             if mustWait || tried.contains(action.id) || !isDue {
-                if ActionQueue.changesRoom.contains(action.type) { roomWaits = true }
+                if !isStuck && ActionQueue.changesRoom.contains(action.type) { roomWaits = true }
                 continue
             }
             batch.append(action)
@@ -768,6 +774,7 @@ final class ActionQueue {
         defer { isFlushing = false }
 
         var droppedLines: [String] = []
+        var stuckLines: [String] = []
         // Each action goes out at most once a flush, so a kept one cannot loop.
         var tried = Set<String>()
         while true {
@@ -785,7 +792,7 @@ final class ActionQueue {
                     for action in batch { postpone(action) }
                 }
                 try context.save()
-                publish(droppedLines)
+                publish(droppedLines + stuckLines)
                 throw error
             }
 
@@ -819,13 +826,18 @@ final class ActionQueue {
                 default:
                     // `error`, or no result at all: try again later with the same id.
                     postpone(action)
+                    let answers = (action.errorAnswers ?? 0) + 1
+                    action.errorAnswers = answers
+                    if answers == ActionQueue.stuckAfter {
+                        stuckLines.append(ActionQueue.stuckLine(type: action.type, title: action.targetTitle))
+                    }
                 }
             }
             try context.save()
             pendingCount = try pending().count
             if blocksChanged { onBlocksChanged?() }
         }
-        publish(droppedLines)
+        publish(droppedLines + stuckLines)
     }
 
     /// Undoes a refused action underneath the later ones: they come off, it is undone, and they go
@@ -908,6 +920,20 @@ final class ActionQueue {
             default: break
             }
         }
+        var line = subject(type: type, title: title) + " didn't count"
+        if let reason, !reason.isEmpty { line += ": " + reason }
+        return line.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// "A tick on 'Module A: read chapter 2' hasn't been saved yet: ..."
+    nonisolated static func stuckLine(type: String, title: String?) -> String {
+        let line = subject(type: type, title: title)
+            + " hasn't been saved yet: the server has a problem with it. The phone keeps trying."
+        return line.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// "A tick on 'Module A: read chapter 2'"
+    nonisolated private static func subject(type: String, title: String?) -> String {
         let what: String
         switch type {
         case "tick_block", "tick_small_task", "tick_task", "tick_deadline": what = "A tick"
@@ -924,6 +950,7 @@ final class ActionQueue {
         case "add_task": what = "A new task"
         case "delete_task": what = "A deleted task"
         case "set_setting": what = "A setting change"
+        case "set_day_times": what = "A new wake up or sleep time"
         case "start_timer", "extend_timer", "stop_timer": what = "A timer change"
         case "add_pick": what = "A pick"
         case "remove_pick": what = "A removed pick"
@@ -934,13 +961,8 @@ final class ActionQueue {
         case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
         default: what = "A change"
         }
-        var line = what
-        if let title, !title.isEmpty {
-            line += ["add_small_task", "add_task", "add_pick"].contains(type) ? " '\(title)'" : " on '\(title)'"
-        }
-        line += " didn't count"
-        if let reason, !reason.isEmpty { line += ": " + reason }
-        return line.replacingOccurrences(of: "\n", with: " ")
+        guard let title, !title.isEmpty else { return what }
+        return what + (["add_small_task", "add_task", "add_pick"].contains(type) ? " '\(title)'" : " on '\(title)'")
     }
 
     private static func noticeLine(for action: QueuedAction, reason: String?) -> String {

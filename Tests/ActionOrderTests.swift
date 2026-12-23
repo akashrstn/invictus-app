@@ -15,10 +15,13 @@ private final class ScriptedServer {
     var refusesAsDuplicate = false
     /// A sync answers with this status and body instead.
     var syncAnswer: (status: Int, body: String)?
+    /// Every request fails, as with no signal.
+    var failsRequests = false
     /// The action types of each request, in order.
     private(set) var batches: [[String]] = []
 
     func answer(_ request: URLRequest, body: Data) -> FixtureServer.Answer {
+        if failsRequests { return .failure(URLError(.notConnectedToInternet)) }
         let path = request.url?.path ?? ""
         if path == "/app/v1/sync", let syncAnswer {
             return .response(status: syncAnswer.status, body: Data(syncAnswer.body.utf8))
@@ -161,6 +164,41 @@ final class ActionOrderTests: XCTestCase {
         try await engine.queue.flush()
         XCTAssertEqual(server.batches, [["start_gym_session", "add_pick"]])
         XCTAssertEqual(try engine.queue.pending().count, 4)
+    }
+
+    /// Ten `error` answers in a row: the inbox no longer waits for that pick, he is told once, and what
+    /// is about the same thing still waits.
+    func testAnActionTheServerCannotTakeDoesNotHoldTheRestForEver() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.addPick(id: "p1", day: "2027-01-13", type: "wish", text: "A long walk"))
+        try engine.queue.enqueue(.removePick("p1"))
+        try engine.queue.enqueue(.sendInbox(day: "2027-01-13"))
+        server.errorTypes = ["add_pick"]
+        for _ in 1..<ActionQueue.stuckAfter { try await engine.queue.flush(force: true) }
+        XCTAssertEqual(try engine.queue.pending().map(\.type), ["add_pick", "remove_pick", "send_inbox"])
+        XCTAssertNil(engine.notice)
+
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(engine.notice, "A pick 'A long walk' hasn't been saved yet: the server has a problem with it. "
+                       + "The phone keeps trying.")
+        XCTAssertEqual(try engine.queue.pending().map(\.type), ["add_pick", "remove_pick"], "the inbox went")
+
+        engine.notice = nil
+        try await engine.queue.flush(force: true)
+        XCTAssertNil(engine.notice, "said once")
+        XCTAssertEqual(server.batches.last, ["add_pick"], "still tried")
+    }
+
+    /// No signal is not the server's word on an action.
+    func testFailedRequestsDoNotCountAsAnswers() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.setSetting(key: "offset", value: "1"))
+        server.failsRequests = true
+        for _ in 0...ActionQueue.stuckAfter { try? await engine.queue.flush(force: true) }
+        XCTAssertNil(try engine.queue.pending().first?.errorAnswers)
+        XCTAssertNil(engine.notice)
     }
 
     func testDependencyKeys() {
