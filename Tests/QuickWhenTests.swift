@@ -1,0 +1,77 @@
+import XCTest
+@testable import Invictus
+
+/// Where a quick add lands, and how the sheet says it.
+final class QuickWhenTests: XCTestCase {
+    private let day = "2027-01-12"
+
+    private func at(_ h: Int, _ m: Int = 0, days: Int = 0) -> Date {
+        DayKey.date(day: DayKey.key(day, addingDays: days), hour: h, minute: m)!
+    }
+
+    private func start(_ when: QuickWhen, now: Date, picked: Date? = nil, minutes: Int = 30, today: String? = nil,
+                       morning: @escaping QuickWhen.Morning = QuickWhen.noMorning,
+                       busy: [String: [DayMoves.Span]] = [:]) -> Date? {
+        when.start(minutes: minutes, picked: picked ?? now, today: today ?? day, now: now, morning: morning,
+                   busy: { busy[$0] ?? [] })
+    }
+
+    func testTheUsualTimes() {
+        let busy = [day: [(start: at(10), end: at(12))], "2027-01-13": [(start: at(9, days: 1), end: at(9, 20, days: 1))]]
+        XCTAssertNil(start(.none, now: at(9, 40)))
+        XCTAssertEqual(start(.next, now: at(9, 40), busy: busy), at(12))
+        XCTAssertEqual(start(.next, now: at(9, 40), minutes: 20, busy: busy), at(9, 40))
+        XCTAssertEqual(start(.later, now: at(9, 40), busy: busy), at(18))
+        XCTAssertEqual(start(.later, now: at(20, 2), busy: busy), at(20, 5))
+        XCTAssertEqual(start(.tomorrow, now: at(9, 40), busy: busy), at(9, 20, days: 1))
+        XCTAssertEqual(start(.pick, now: at(9, 40), picked: at(11), busy: busy), at(12))
+    }
+
+    func testTheMorningIsHisWakeTime() {
+        let wake: QuickWhen.Morning = { $0 == "2027-01-13" ? "07:30" : nil }
+        XCTAssertEqual(start(.tomorrow, now: at(22), morning: wake), at(7, 30, days: 1))
+        XCTAssertEqual(start(.tomorrow, now: at(22), morning: { _ in "25:00" }), at(9, days: 1))
+        XCTAssertEqual(start(.tomorrow, now: at(22), morning: { _ in "02:00" }), at(9, days: 1))
+    }
+
+    /// He pressed "Start new day" the evening before: the open day is tomorrow by the clock.
+    func testAnOpenDayAheadOfTheClock() {
+        let open = "2027-01-13", now = at(22)
+        XCTAssertEqual(start(.next, now: now, today: open), at(9, days: 1), "not tonight, which is the day before")
+        XCTAssertEqual(start(.later, now: now, today: open), at(18, days: 1))
+        XCTAssertEqual(start(.tomorrow, now: now, today: open), at(9, days: 2))
+    }
+
+    /// The old day still shows because he is up before his wake time.
+    func testAnOpenDayBehindTheClock() {
+        let open = "2027-01-11", now = at(6)
+        XCTAssertNil(start(.next, now: now, today: open))
+        XCTAssertEqual(start(.tomorrow, now: now, today: open), at(6), "tomorrow has begun, so from now")
+    }
+
+    func testNoRoomBeforeTheDayEnds() {
+        XCTAssertNil(start(.next, now: at(3, 45)))
+        XCTAssertEqual(QuickWhen.next.noRoom(picked: at(3, 45), today: day), "No room left today")
+        XCTAssertEqual(QuickWhen.tomorrow.noRoom(picked: at(9), today: day), "No room left tomorrow")
+        XCTAssertEqual(QuickWhen.pick.noRoom(picked: at(9, days: 3), today: day), "No room left on Fri 15 Jan")
+    }
+
+    func testInWords() {
+        XCTAssertEqual(QuickWhen.span(at(15, 45), minutes: 30, today: day), "Today, 15:45 to 16:15")
+        XCTAssertEqual(QuickWhen.span(at(9, days: 1), minutes: 60, today: day), "Tomorrow, 09:00 to 10:00")
+        XCTAssertEqual(QuickWhen.span(at(1), minutes: 30, today: day), "Today, 01:00 to 01:30", "the day runs to 04:00")
+        XCTAssertEqual(QuickWhen.span(at(9, days: 3), minutes: 30, today: day), "Fri 15 Jan, 09:00 to 09:30")
+        XCTAssertEqual(QuickWhen.added("Call mum", start: at(14, 30, days: 1), today: day), "Call mum is on tomorrow at 14:30")
+        XCTAssertEqual(QuickWhen.added("Call mum", start: at(9, days: 3), today: day), "Call mum is on Fri 15 Jan at 09:00")
+    }
+
+    func testSaysWhyAPickedTimeMoved() {
+        XCTAssertNil(QuickWhen.pick.moved(from: at(17), to: at(17), now: at(10)))
+        XCTAssertNil(QuickWhen.pick.moved(from: at(17, 2), to: at(17), now: at(10)), "only the 5 minute step")
+        XCTAssertNil(QuickWhen.next.moved(from: at(17), to: at(18), now: at(10)))
+        XCTAssertEqual(QuickWhen.pick.moved(from: at(17), to: at(18), now: at(10)),
+                       "Something is already there, so this is the nearest free time.")
+        XCTAssertEqual(QuickWhen.pick.moved(from: at(9), to: at(10), now: at(10)),
+                       "That time has passed, so this is the nearest free time.")
+    }
+}

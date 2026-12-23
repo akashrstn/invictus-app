@@ -166,6 +166,97 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(image.size.height, 1000)
     }
 
+    // MARK: - Straight onto a day
+
+    private func tomorrow(_ hour: Int, _ minute: Int, on server: FixtureServer) throws -> Date {
+        try XCTUnwrap(DayKey.date(day: DayKey.key(server.todayKey, addingDays: 1), hour: hour, minute: minute))
+    }
+
+    private func block(_ id: String, in engine: SyncEngine) throws -> Block? {
+        try engine.container.mainContext.fetch(FetchDescriptor<Block>()).first { $0.id == id }
+    }
+
+    private func task(_ id: String, in engine: SyncEngine) throws -> PlannerTask? {
+        try engine.container.mainContext.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
+    }
+
+    func testATaskGoesOntoTheDayAndUndoTakesItOffBoth() async throws {
+        let server = FixtureServer()
+        let engine = try makeEngine(on: server)
+        await engine.syncNow()
+        let start = try tomorrow(14, 30, on: server)
+        let added = try XCTUnwrap(engine.addToDay(title: "Call mum", area: nil, start: start, minutes: 20))
+        // On the phone at once.
+        let shown = try XCTUnwrap(try block(added.blockId, in: engine))
+        XCTAssertEqual(shown.title, "Call mum")
+        XCTAssertEqual(shown.start, start)
+        XCTAssertEqual(shown.minutes, 20)
+
+        await engine.syncNow(force: true)
+        XCTAssertEqual(server.blockState(id: added.blockId), "planned")
+        XCTAssertEqual(try task(added.taskId, in: engine)?.anchor, "14:30")
+
+        engine.takeBack(added)
+        XCTAssertEqual(try block(added.blockId, in: engine)?.state, Block.stateNotNeeded)
+        await engine.syncNow(force: true)
+        XCTAssertEqual(server.blockState(id: added.blockId), "not_needed")
+        XCTAssertNil(try task(added.taskId, in: engine))
+        XCTAssertNil(engine.notice)
+    }
+
+    func testUndoBeforeAnythingWasSent() async throws {
+        let server = FixtureServer()
+        let engine = try makeEngine(on: server)
+        let added = try XCTUnwrap(engine.addToDay(title: "Call mum", area: "Free time",
+                                                  start: try tomorrow(14, 30, on: server), minutes: 20))
+        engine.takeBack(added)
+        await engine.syncNow(force: true)
+        XCTAssertEqual(server.blockState(id: added.blockId), "not_needed")
+        XCTAssertNil(try task(added.taskId, in: engine))
+        XCTAssertNil(engine.notice)
+    }
+
+    func testTheSameNameTwiceOnADayStaysOnTheToDoList() async throws {
+        let server = FixtureServer()
+        let engine = try makeEngine(on: server)
+        await engine.syncNow()
+        let first = try tomorrow(14, 30, on: server), second = try tomorrow(16, 0, on: server)
+        _ = engine.addToDay(title: "Call mum", area: nil, start: first, minutes: 20)
+        let day = DayKey.key(for: first)
+        let blocks = try engine.container.mainContext.fetch(FetchDescriptor<Block>())
+        XCTAssertTrue(QuickWhen.isOn(blocks, title: "Call mum", day: day), "so the sheet says it before he adds it")
+        XCTAssertFalse(QuickWhen.isOn(blocks, title: "Call mum", day: server.todayKey))
+
+        let again = try XCTUnwrap(engine.addToDay(title: "Call mum", area: nil, start: second, minutes: 20))
+        await engine.syncNow(force: true)
+        XCTAssertNil(try block(again.blockId, in: engine))
+        XCTAssertNotNil(try task(again.taskId, in: engine))
+        XCTAssertEqual(engine.notice, "'Call mum' was already on that day, so it's only on your to-do list.")
+    }
+
+    func testANewBlockKeepsOffATickedOneButAMoveDoesNot() throws {
+        let day = "2027-01-12"
+        func at(_ hour: Int) throws -> Date { try XCTUnwrap(DayKey.date(day: day, hour: hour, minute: 0)) }
+        func made(_ id: String, _ from: Int, _ to: Int, _ state: String) throws -> Block {
+            Block(id: id, day: day, startAt: ISOTime.string(from: try at(from)), endAt: ISOTime.string(from: try at(to)),
+                  title: id, kind: "study", state: state)
+        }
+        let blocks = [try made("done", 10, 12, Block.stateDone), try made("off", 12, 13, Block.stateNotNeeded)]
+        XCTAssertEqual(QuickWhen.next.start(minutes: 30, picked: try at(11), blocks: blocks, today: day, now: try at(11)), try at(12))
+        XCTAssertTrue(QuickWhen.busy(blocks, day: day).isEmpty)
+    }
+
+    func testATaskWithNoTimeIsSentJustAsHeTypedIt() throws {
+        let engine = try makeEngine(on: FixtureServer())
+        let center = CaptureCenter(outbox: CaptureOutbox(folder: folder))
+        center.engine = engine
+        center.add(kind: .task, text: " gym kit 5pm ", area: nil)
+        let sent = try XCTUnwrap(try engine.queue.pending().last)
+        XCTAssertEqual(sent.type, "add_capture")
+        XCTAssertEqual(sent.dataObject["type"] as? String, "task")
+        XCTAssertEqual(sent.dataObject["text"] as? String, "gym kit 5pm")
+    }
+
     // MARK: - Testers, 5 Dec: Undo brought a summarised capture back without its summary
 
     func testUndoPutsASummarisedCaptureBackWithItsSummaryInItsPlace() async throws {
