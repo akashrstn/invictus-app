@@ -27,8 +27,8 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(book.wake(day), "09:30")
         XCTAssertEqual(book.sleep(day), "00:00")
         XCTAssertEqual(book.wake("2027-01-13"), "08:00")
-        XCTAssertFalse(book.isSet(day), "sleep is still the usual one")
-        XCTAssertTrue(times([day: .init(wake: "09:30", sleep: "23:00")]).isSet(day))
+        XCTAssertTrue(book.isSet(day))
+        XCTAssertFalse(book.isSet("2027-01-13"))
     }
 
     func testHiddenOnAServerThatSendsNothing() {
@@ -81,6 +81,7 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "8 h 30 min of sleep tonight")
         XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "8 h 30 min of sleep tonight")
         XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "8 h of sleep the night before")
+        XCTAssertEqual(book.sleepLength(for: day, now: at(day, 9)), "8 h 30 min")
         XCTAssertEqual(DayTimes.lengthText(45), "45 min")
     }
 
@@ -111,6 +112,20 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(book.overflow(items, day: day, now: at(day, 22, 30)), ["late"])
         XCTAssertEqual(times().overflow(items, day: day, now: at(day, 12)), [])
         XCTAssertNotEqual(book.keepKey("late", day: day), times().keepKey("late", day: day), "a new bedtime asks again")
+    }
+
+    func testOverflowChoicesInWords() {
+        XCTAssertEqual(OverflowChoice.suggested("routine:2027-01-12:Teeth"), .off)
+        XCTAssertEqual(OverflowChoice.suggested("5d1f7c3e"), .tomorrow)
+        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .tomorrow, .off]), "Move 2, take 1 off")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .keep]), "Move 1 block to tomorrow")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.off, .off]), "Take 2 blocks off")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.keep]), "Keep it")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.keep, .keep]), "Keep them all")
+        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow]), "1 block moved to tomorrow")
+        XCTAssertEqual(OverflowChoice.doneLine([.off, .off]), "2 blocks taken off the day")
+        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow, .off]), "1 moved to tomorrow, 1 taken off")
+        XCTAssertNil(OverflowChoice.doneLine([.keep]))
     }
 
     func testNudgesAnHourBeforeASetBedtimeOnly() {

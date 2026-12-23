@@ -10,7 +10,9 @@ import Foundation
 final class FixtureServer: @unchecked Sendable {
     /// The one the app uses with `-fixtureServer`.
     static let shared = FixtureServer(supportsPlannerTasks:
-        ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"))
+        ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"),
+                                       supportsDayTimes:
+        ProcessInfo.processInfo.arguments.contains("-fixtureDayTimes"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -24,6 +26,8 @@ final class FixtureServer: @unchecked Sendable {
     private let lock = NSLock()
     private let clock: () -> Date
     private let supportsPlannerTasks: Bool
+    /// Wake and sleep times per day; without it this answers as an older server does.
+    private let supportsDayTimes: Bool
 
     // State, all guarded by `lock`.
     private var tables: [String: [[String: Any]]] = [:]
@@ -80,9 +84,10 @@ final class FixtureServer: @unchecked Sendable {
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
-    init(supportsPlannerTasks: Bool = true, now: @escaping () -> Date = { AppClock.now() }) {
+    init(supportsPlannerTasks: Bool = true, supportsDayTimes: Bool = true, now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         self.supportsPlannerTasks = supportsPlannerTasks
+        self.supportsDayTimes = supportsDayTimes
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
@@ -270,8 +275,9 @@ final class FixtureServer: @unchecked Sendable {
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let since = Int(query.first { $0.name == "since" }?.value ?? "") ?? 0
             let caps = query.first { $0.name == "caps" }?.value ?? ""
-            let includeTasks = supportsPlannerTasks && caps.split(separator: ",").contains("tasks1")
-            let reply = answer(200, syncLocked(since: since, includeTasks: includeTasks))
+            let asksTasks = caps.split(separator: ",").contains("tasks1")
+            let reply = answer(200, syncLocked(since: since, includeTasks: supportsPlannerTasks && asksTasks,
+                                               includeDayTimes: supportsDayTimes && asksTasks))
             if offlineAfterSync {
                 offlineAfterSync = false
                 offline = true
@@ -349,9 +355,9 @@ final class FixtureServer: @unchecked Sendable {
 
     // MARK: - Sync
 
-    private func syncLocked(since: Int, includeTasks: Bool) -> [String: Any] {
+    private func syncLocked(since: Int, includeTasks: Bool, includeDayTimes: Bool) -> [String: Any] {
         let full = since <= 0 || since > seq
-        let names = FixtureServer.tableNames + (includeTasks ? ["tasks"] : [])
+        let names = FixtureServer.tableNames + (includeTasks ? ["tasks"] : []) + (includeDayTimes ? ["day_settings"] : [])
         var changed: [String: Any] = [:]
         var gone: [String: Any] = [:]
         if full {
@@ -378,6 +384,11 @@ final class FixtureServer: @unchecked Sendable {
             }
         }
         let lockState: [String: Any] = [:]
+        var settings: [String: Any] = ["night_lock": settingValueLocked("night_lock") ?? "off"]
+        if includeDayTimes {
+            settings["rhythm_wake"] = FixtureServer.usualWake
+            settings["rhythm_sleep"] = FixtureServer.usualSleep
+        }
         return [
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
@@ -386,7 +397,7 @@ final class FixtureServer: @unchecked Sendable {
             "routines": routinesLocked(),
             "meals": mealsLocked(),
             "week": week.payload(today: today),
-            "settings": ["night_lock": settingValueLocked("night_lock") ?? "off"],
+            "settings": settings,
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
         ]
@@ -530,6 +541,8 @@ final class FixtureServer: @unchecked Sendable {
             dropped = replanBlocksLocked(data)
         case "move_block":
             dropped = moveBlockLocked(data)
+        case "set_day_times":
+            dropped = setDayTimesLocked(data)
         case "missed_tomorrow":
             dropped = missedTomorrowLocked(data)
         case "place_task":
@@ -1032,6 +1045,68 @@ final class FixtureServer: @unchecked Sendable {
         return nil
     }
 
+    /// The Rhythm note's usual times (invented).
+    static let usualWake = "08:00"
+    static let usualSleep = "00:00"
+
+    /// The times he set for a day, as stored: nil when there is no row.
+    func dayTimes(_ day: String) -> (wake: String?, sleep: String?)? {
+        locked { row(in: "day_settings", id: day).map { ($0["wake_time"] as? String, $0["sleep_time"] as? String) } }
+    }
+
+    /// Keeps the times and, on a new wake time, moves the planned blocks by the same amount (the
+    /// server's rule K4b): never before now, and past anything in the way.
+    private func setDayTimesLocked(_ data: [String: Any]) -> String? {
+        guard supportsDayTimes else { return "unknown action" }
+        guard let day = data["day"] as? String, !day.isEmpty else { return "bad day" }
+        if day < DayKey.key(for: clock()) { return "day is past" }
+        let fields = ["wake_time", "sleep_time"].filter { data[$0] != nil }
+        if fields.isEmpty { return "missing day times" }
+        for field in fields where !(data[field] is NSNull) && DayTimes.minutes(data[field] as? String) == nil {
+            return "bad " + field
+        }
+        var times = row(in: "day_settings", id: day) ?? ["day": day]
+        let before = times["wake_time"] as? String ?? FixtureServer.usualWake
+        for field in fields { times[field] = data[field] as? String }
+        times["version"] = (times["version"] as? Int ?? 0) + 1
+        put(times, in: "day_settings")
+        let after = times["wake_time"] as? String ?? FixtureServer.usualWake
+        if let old = DayTimes.minutes(before), let new = DayTimes.minutes(after), old != new {
+            shiftDayLocked(day, by: TimeInterval((new - old) * 60))
+        }
+        return nil
+    }
+
+    private func shiftDayLocked(_ day: String, by shift: TimeInterval) {
+        guard let dayEnd = DayKey.date(day: DayKey.key(day, addingDays: 1), hour: 4, minute: 0) else { return }
+        var busy: [DayMoves.Span] = []
+        var moving: [(row: [String: Any], start: Date, end: Date)] = []
+        for block in tables["blocks"] ?? [] where (block["day"] as? String) == day {
+            guard let start = ISOTime.parse(block["start_at"] as? String ?? ""),
+                  let end = ISOTime.parse(block["end_at"] as? String ?? "") else { continue }
+            let state = block["state"] as? String ?? ""
+            if state == "planned", (block["kind"] as? String) != "fixed" {
+                moving.append((block, start, end))
+            } else if state != "not_needed" {
+                busy.append((start, end))
+            }
+        }
+        for item in moving.sorted(by: { $0.start < $1.start }) {
+            let length = item.end.timeIntervalSince(item.start)
+            let wanted = max(item.start.addingTimeInterval(shift), clock())
+            guard let start = DayMoves.nextFree(length: length, from: wanted, busy: busy, latest: dayEnd) else {
+                busy.append((item.start, item.end))
+                continue
+            }
+            busy.append((start, start.addingTimeInterval(length)))
+            if start == item.start { continue }
+            var block = item.row
+            block["start_at"] = ISOTime.string(from: start)
+            block["end_at"] = ISOTime.string(from: start.addingTimeInterval(length))
+            put(block, in: "blocks")
+        }
+    }
+
     private func missedTomorrowLocked(_ data: [String: Any]) -> String? {
         guard let id = data["block_id"] as? String, let newId = data["new_block_id"] as? String,
               var block = row(in: "blocks", id: id) else { return "no such block" }
@@ -1105,6 +1180,7 @@ final class FixtureServer: @unchecked Sendable {
         switch table {
         case "settings": return "key"
         case "deadline_ticks": return "deadline_key"
+        case "day_settings": return "day"
         default: return "id"
         }
     }

@@ -24,7 +24,8 @@ struct DayTimes: Equatable {
 
     func wake(_ day: String) -> String? { saved[day]?.wake ?? usualWake }
     func sleep(_ day: String) -> String? { saved[day]?.sleep ?? usualSleep }
-    func isSet(_ day: String) -> Bool { saved[day]?.wake != nil && saved[day]?.sleep != nil }
+    /// He has set at least one of the day's times himself.
+    func isSet(_ day: String) -> Bool { saved[day]?.wake != nil || saved[day]?.sleep != nil }
 
     func wakeDate(_ day: String) -> Date? { DayTimes.wakeDate(day: day, wake: wake(day)) }
     func sleepDate(_ day: String) -> Date? { DayTimes.sleepDate(day: day, sleep: sleep(day), wake: wake(day)) }
@@ -80,11 +81,21 @@ struct DayTimes: Equatable {
     /// "8 h of sleep tonight": the night these times are about. Until he is up it is the night
     /// before the day; once he is, the one that ends it.
     func sleepLine(for day: String, now: Date) -> String? {
-        guard let up = wakeDate(day) else { return nil }
-        let night = now < up ? DayKey.key(day, addingDays: -1) : day
-        guard let length = sleepMinutes(after: night) else { return nil }
+        guard let length = sleepLength(for: day, now: now) else { return nil }
+        let night = night(for: day, now: now)
         let when = night == DayKey.key(for: now) ? "tonight" : (night == day ? "that night" : "the night before")
-        return "\(DayTimes.lengthText(length)) of sleep \(when)"
+        return "\(length) of sleep \(when)"
+    }
+
+    /// Only the "8 h" of it.
+    func sleepLength(for day: String, now: Date) -> String? {
+        guard wakeDate(day) != nil else { return nil }
+        return sleepMinutes(after: night(for: day, now: now)).map { DayTimes.lengthText($0) }
+    }
+
+    private func night(for day: String, now: Date) -> String {
+        guard let up = wakeDate(day), now < up else { return day }
+        return DayKey.key(day, addingDays: -1)
     }
 
     static func lengthText(_ minutes: Int) -> String {
@@ -145,5 +156,43 @@ struct DayTimes: Equatable {
             return at > now ? (day, at) : nil
         }
         .sorted { $0.at < $1.at }
+    }
+}
+
+/// What happens to a block that no longer fits before bed.
+enum OverflowChoice: String, CaseIterable, Identifiable {
+    case tomorrow, off, keep
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tomorrow: return "Tomorrow"
+        case .off: return "Not needed"
+        case .keep: return "Keep"
+        }
+    }
+
+    /// What is chosen before he touches it. A routine is on tomorrow already, so it only comes off
+    /// today (the server names its blocks "routine:<day>:<name>").
+    static func suggested(_ id: String) -> OverflowChoice { id.hasPrefix("routine:") ? .off : .tomorrow }
+
+    /// The one button's label: "Move 2, take 1 off".
+    static func confirmTitle(_ choices: [OverflowChoice]) -> String {
+        let moved = choices.filter { $0 == .tomorrow }.count, off = choices.filter { $0 == .off }.count
+        func blocks(_ count: Int) -> String { count == 1 ? "1 block" : "\(count) blocks" }
+        if moved > 0, off > 0 { return "Move \(moved), take \(off) off" }
+        if moved > 0 { return "Move \(blocks(moved)) to tomorrow" }
+        if off > 0 { return "Take \(blocks(off)) off" }
+        return choices.count == 1 ? "Keep it" : "Keep them all"
+    }
+
+    /// Afterwards: "2 blocks moved to tomorrow". Nil when all stay.
+    static func doneLine(_ choices: [OverflowChoice]) -> String? {
+        let moved = choices.filter { $0 == .tomorrow }.count, off = choices.filter { $0 == .off }.count
+        if moved > 0, off > 0 { return "\(moved) moved to tomorrow, \(off) taken off" }
+        if moved > 0 { return moved == 1 ? "1 block moved to tomorrow" : "\(moved) blocks moved to tomorrow" }
+        if off > 0 { return off == 1 ? "1 block taken off the day" : "\(off) blocks taken off the day" }
+        return nil
     }
 }

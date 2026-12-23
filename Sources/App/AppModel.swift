@@ -44,6 +44,9 @@ final class AppModel {
     /// does not start a timer. Set by LockGate.
     var lockHoldsScreen = false
 
+    /// The bedtime notification was tapped: Today opens Plan tomorrow and puts this back to false.
+    var planTomorrowRequested = false
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?
@@ -182,19 +185,51 @@ final class AppModel {
         focus.start(block: block)
     }
 
+    /// Sets a day's times (nil: back to the usual one). The server then moves what it should, and
+    /// the sync that follows brings it. With a `line` it says so, with Undo.
+    func setDayTimes(_ changes: [ActionDraft.DayTimeField: String?], day: String, line: String? = nil) {
+        guard let engine else { return }
+        let row = (try? container.mainContext.fetch(FetchDescriptor<DaySetting>()))?.first { $0.day == day }
+        var fresh: [ActionDraft.DayTimeField: String?] = [:]
+        var before: [ActionDraft.DayTimeField: String?] = [:]
+        for (field, time) in changes {
+            let was = field == .wake ? row?.wakeTime : row?.sleepTime
+            if was == time { continue }
+            fresh.updateValue(time, forKey: field)
+            before.updateValue(was, forKey: field)
+        }
+        if fresh.isEmpty { return }
+        engine.perform(.setDayTimes(fresh, day: day))
+        // Offline too: the bedtime notification must not wait for a sync.
+        refreshSchedule()
+        guard let line else { return }
+        undo.show(line) { [weak self] in
+            self?.engine?.perform(.setDayTimes(before, day: day))
+            self?.refreshSchedule()
+        }
+    }
+
     /// After every successful sync: the pending notifications are rebuilt from the cached blocks
     /// (and the focus timer's end notification put back).
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
+        refreshSchedule()
+    }
+
+    private func refreshSchedule() {
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
         // Most syncs (one after every tap) change nothing the notifications or the widget show.
         let night = engine?.night ?? .empty
-        let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date())
+        let dayTimes = DayTimes(rows: (try? container.mainContext.fetch(FetchDescriptor<DaySetting>())) ?? [],
+                                settings: (try? container.mainContext.fetch(FetchDescriptor<Setting>())) ?? [])
+        let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
+                                                   dayTimes: dayTimes)
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
-            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates)
+            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates,
+                                   dayTimes: dayTimes)
             focus.rescheduleEnd()
         }
         // The home screen widget's current and next block (not when hosting unit tests).
@@ -204,15 +239,18 @@ final class AppModel {
     }
 
     /// What the notifications and the widget are built from: each block's id, day, times, state,
-    /// title and first step, the special dates, and today's day key (so a new day rebuilds them).
+    /// title and first step, the special dates, the bedtime reminders, and today's day key (so a
+    /// new day rebuilds them).
     @ObservationIgnored private var lastScheduleSignature: String?
 
-    static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date) -> String {
+    static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date,
+                                  dayTimes: DayTimes = DayTimes()) -> String {
         var parts = [DayKey.key(for: now)]
         for b in blocks.sorted(by: { $0.id < $1.id }) {
             parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.firstStep ?? ""].joined(separator: "\u{1F}"))
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
+        for n in dayTimes.nudges(after: now) { parts.append("bed\u{1F}\(n.day)\u{1F}\(ISOTime.string(from: n.at))") }
         return parts.joined(separator: "\u{1E}")
     }
 
