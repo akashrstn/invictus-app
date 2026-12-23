@@ -267,6 +267,8 @@ struct SyncTables: Decodable {
     let inboxPicks: [PickRow]?
     let settings: [SettingRow]?
     let deadlineTicks: [DeadlineTickRow]?
+    /// Wake and sleep times by day. Missing on an older server.
+    let daySettings: [DaySettingRow]?
 }
 
 /// Ids of rows that no longer exist, by table.
@@ -277,6 +279,7 @@ struct SyncGone: Decodable {
     let inboxPicks: [LooseText]?
     let settings: [LooseText]?
     let deadlineTicks: [LooseText]?
+    let daySettings: [LooseText]?
 }
 
 struct PlannerTaskRow: Decodable {
@@ -292,6 +295,14 @@ struct PlannerTaskRow: Decodable {
     let version: Int?
     let changedAt: String?
     let deletedAt: String?
+}
+
+struct DaySettingRow: Decodable {
+    let day: String
+    let wakeTime: String?
+    let sleepTime: String?
+    let changedAt: String?
+    let version: Int?
 }
 
 struct BlockRow: Decodable {

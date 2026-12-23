@@ -1,6 +1,6 @@
 import XCTest
 
-/// The tab shell: Gym, Today, Goals and Money each show their screen; + opens the capture sheet.
+/// The tab shell: Gym, Today and Money each show their screen; + opens the capture sheet.
 final class TabShellUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -44,9 +44,6 @@ final class TabShellUITests: XCTestCase {
         app.buttons["tab.gym"].tap()
         XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 5))
 
-        app.buttons["tab.goals"].tap()
-        XCTAssertTrue(app.staticTexts["screen.goals"].waitForExistence(timeout: 5))
-
         app.buttons["tab.money"].tap()
         XCTAssertTrue(app.staticTexts["screen.money"].waitForExistence(timeout: 5))
 
@@ -83,17 +80,5 @@ final class TabShellUITests: XCTestCase {
         undo.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: toast)
         waitForExpectations(timeout: 10)
-    }
-
-    func testGearOpensSettings() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
-        app.launch()
-
-        let gear = app.buttons["gear"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 20))
-        gear.tap()
-        XCTAssertTrue(app.staticTexts["screen.settings"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["settings.version"].exists)
     }
 }

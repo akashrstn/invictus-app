@@ -8,6 +8,7 @@ struct CaptureToast: Equatable, Identifiable {
     let id: String
     let captureId: String
     let line: String
+    var canUndo = true
 }
 
 /// Capture on the phone (N6 tasks 4 to 7). Text captures go straight into the action queue;
@@ -130,8 +131,13 @@ final class CaptureCenter {
     /// The queue's answer for an applied action: an add_capture sorted on its own gets the toast.
     func actionApplied(type: String, result: ActionResult) {
         // N7: a capture filed at the "do quietly" level shows no toast (Settings > Activity has it).
-        guard type == "add_capture", result.undoable == true, result.quiet != true,
-              let captureId = result.captureId else { return }
+        guard type == "add_capture", result.quiet != true, let captureId = result.captureId else { return }
+        if result.route == "review" {
+            // It could not be sorted on its own: say so, or it looks lost.
+            show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: "Saved. Sort it on Today", canUndo: false))
+            return
+        }
+        guard result.undoable == true else { return }
         show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: result.line ?? "Sorted"))
     }
 

@@ -175,6 +175,15 @@ struct TimelineLayout {
         return candidates.first
     }
 
+    /// The ids of the block on now and the one opened with Start. `onNow` is the block the Now card
+    /// shows as on: while it runs over, the one waiting behind it is next, not on.
+    static func marks(_ items: [Item], onNow: String?, now: Date) -> (current: String?, firstOpen: String?) {
+        guard let onNow else {
+            return (currentIndex(items, now: now).map { items[$0].id }, firstOpenIndex(items, now: now).map { items[$0].id })
+        }
+        return (onNow, items.first { $0.id != onNow && !$0.finished && now < $0.end }?.id)
+    }
+
     /// Whole minutes left in a block, a part minute counting as one.
     static func minutesLeft(_ item: Item, now: Date) -> Int {
         let seconds = item.end.timeIntervalSince(now)
@@ -215,12 +224,18 @@ struct TimelineLayout {
     static func dueSoon(_ deadlines: [Deadline], today: String, days: Int = TimelineLayout.dueDays) -> [Deadline] {
         let last = DayKey.key(today, addingDays: days)
         return deadlines
-            .filter { $0.due >= today && $0.due <= last }
+            // One he has not ticked stays when its day passes; a ticked one goes.
+            .filter { $0.due <= last && ($0.due >= today || !$0.ticked) }
             .sorted { $0.due == $1.due ? $0.title < $1.title : $0.due < $1.due }
     }
 
     /// "Due today", "Due tomorrow", "Due in 3 days".
     static func dueLabel(_ due: String, today: String) -> String {
+        if due < today {
+            var late = 1
+            while late < 400 && DayKey.key(due, addingDays: late) < today { late += 1 }
+            return late == 1 ? "Overdue by 1 day" : "Overdue by \(late) days"
+        }
         var days = 0
         while days < 400 && DayKey.key(today, addingDays: days) < due { days += 1 }
         switch days {

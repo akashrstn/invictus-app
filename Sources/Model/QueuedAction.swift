@@ -56,6 +56,10 @@ final class QueuedAction {
 
 extension QueuedAction {
     static let targetBlock = "block"
+    /// A block's times (move_block): `previousValue` is "start|end".
+    static let targetBlockTime = "block_time"
+    /// A block made on the phone (place_task, place_chunks).
+    static let targetNewBlock = "new_block"
     static let targetSmallTask = "small_task"
     static let targetPlannerTask = "planner_task"
     static let targetDeadline = "deadline"
@@ -63,6 +67,9 @@ extension QueuedAction {
     static let targetPick = "pick"
     /// A per-block replan: `targetId` is the day; the moves are in the data.
     static let targetReplan = "replan"
+    /// The wake and sleep times of a day (set_day_times): `targetId` is the day, `previousValue`
+    /// "wake|sleep" with nothing for the usual time.
+    static let targetDayTimes = "day_times"
     static let targetNone = "none"
 
     /// The `data` object, decoded. Empty when it cannot be read.

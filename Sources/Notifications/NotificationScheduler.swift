@@ -31,7 +31,7 @@ final class SystemNotificationCenter: NotificationCenterClient {
 }
 
 /// Replaces every pending notification with the current plan. Runs after each successful sync, and
-/// when a block is changed on the phone.
+/// when a block or a day's times are changed on the phone.
 @MainActor
 final class NotificationScheduler {
     private let center: NotificationCenterClient
@@ -53,14 +53,14 @@ final class NotificationScheduler {
     }
 
     func schedule(blocks: [Block], now: Date, specialDates: [SpecialDate] = [],
-                  known: PlanKnowledge = PlanKnowledge()) {
+                  known: PlanKnowledge = PlanKnowledge(), dayTimes: DayTimes = DayTimes()) {
         if !didSetUp {
             didSetUp = true
             center.setCategories(NotificationScheduler.categories)
             center.requestAuthorization(options: [.alert, .sound])
         }
-        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar,
-                                         specialDates: specialDates, known: known)
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, specialDates: specialDates,
+                                         known: known, dayTimes: dayTimes)
         center.removeAllPending()
         for item in plan {
             center.add(NotificationScheduler.request(for: item, now: now))
@@ -80,6 +80,7 @@ final class NotificationScheduler {
         }
         if let category = item.category { content.categoryIdentifier = category }
         if let blockId = item.blockId { content.userInfo = ["block_id": blockId] }
+        if let opens = item.opens { content.userInfo["open"] = opens }
 
         let trigger: UNNotificationTrigger
         switch item.when {
@@ -92,11 +93,13 @@ final class NotificationScheduler {
 }
 
 /// Set as the notification center's delegate at launch. A tap on "Start timer" hands the block id
-/// to `onStartTimer`; notifications that arrive while the app is open still show as a banner.
+/// to `onStartTimer`; a tap on the evening or bedtime one calls `onOpenNight`; notifications that arrive
+/// while the app is open still show as a banner.
 final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationResponder()
 
     @MainActor var onStartTimer: ((String) -> Void)?
+    @MainActor var onOpenNight: (() -> Void)?
 
     /// The block to start a timer for, when the response is the "Start timer" button.
     static func startTimerBlockId(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> String? {
@@ -105,11 +108,21 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
         return id
     }
 
+    /// Whether a tap on the notification itself (not a button, not a dismissal) opens Plan tomorrow.
+    static func opensNight(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> Bool {
+        actionIdentifier == UNNotificationDefaultActionIdentifier
+            && userInfo["open"] as? String == NotificationPlan.opensNight
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
-        let blockId = NotificationResponder.startTimerBlockId(
-            actionIdentifier: response.actionIdentifier,
-            userInfo: response.notification.request.content.userInfo)
+        let action = response.actionIdentifier
+        let userInfo = response.notification.request.content.userInfo
+        if NotificationResponder.opensNight(actionIdentifier: action, userInfo: userInfo) {
+            await openNight()
+            return
+        }
+        let blockId = NotificationResponder.startTimerBlockId(actionIdentifier: action, userInfo: userInfo)
         guard let blockId else { return }
         await deliver(blockId)
     }
@@ -117,6 +130,10 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+
+    @MainActor private func openNight() {
+        onOpenNight?()
     }
 
     @MainActor private func deliver(_ blockId: String) {

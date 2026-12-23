@@ -110,7 +110,7 @@ enum ISOTime {
         return plain.date(from: value)
     }
 
-    /// UTC text with a zone, whole seconds.
+    /// UTC text with a zone, whole seconds: the form a block's times are sent in.
     static func string(from date: Date) -> String {
         plain.string(from: date)
     }

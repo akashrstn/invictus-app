@@ -26,7 +26,7 @@ final class AppModel {
     let gym: GymStore
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
-    /// The Goals tab's cached minutes. Fixture mode and unit tests keep nothing on disk.
+    /// The goals' cached minutes (the You page). Fixture mode and unit tests keep nothing on disk.
     let goals: GoalsStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
@@ -37,9 +37,21 @@ final class AppModel {
     /// Capture from the +, the share sheet and the capture intent, and the undo toast (N6).
     let capture: CaptureCenter
 
+    /// "Lunch moved to 14:00" with Undo, at the foot of the screen.
+    let undo: UndoCenter
+
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
     var lockHoldsScreen = false
+
+    /// The bedtime notification was tapped: Today opens Plan tomorrow and puts this back to false.
+    var planTomorrowRequested = false
+
+    /// Not while the lock holds the screen: it shows Plan tomorrow itself, and a request left waiting
+    /// would open it again afterwards.
+    func requestPlanTomorrow() {
+        if !lockHoldsScreen { planTomorrowRequested = true }
+    }
 
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
@@ -71,6 +83,8 @@ final class AppModel {
         self.routines = RoutinesStore(container: container)
         self.meals = MealsStore(container: container)
         self.week = WeekStore(container: container)
+        // On fixtures it stays longer: a UI test on a slow simulator needs the time to press Undo.
+        self.undo = UndoCenter(lasts: options.fixtureServer ? .seconds(20) : .seconds(6))
 
         self.gym = GymStore(container: container)
 
@@ -80,9 +94,6 @@ final class AppModel {
             // Fixture mode is paired from the start; its tokens live only as long as the process.
             let fixture = FixtureServer.shared
             if options.fixtureOffline { fixture.goOfflineAfterFirstSync() }
-            if let plan = options.fixturePlan {
-                fixture.setPlanAfterSend(plan, reasons: plan == "refused" ? FixtureServer.refusedReasons : [])
-            }
             tokens.save(fixture.issueToken())
             if state?.serverURL != fixture.baseURL.absoluteString { state?.marker = 0 }
             state?.serverURL = fixture.baseURL.absoluteString
@@ -180,31 +191,76 @@ final class AppModel {
         focus.start(block: block)
     }
 
+    /// Sets a day's times (nil: back to the usual one). The server then moves what it should, and
+    /// the sync that follows brings it. With a `line` it says so, with Undo.
+    func setDayTimes(_ changes: [ActionDraft.DayTimeField: String?], day: String, line: String? = nil) {
+        guard let engine else { return }
+        let row = (try? container.mainContext.fetch(FetchDescriptor<DaySetting>()))?.first { $0.day == day }
+        var fresh: [ActionDraft.DayTimeField: String?] = [:]
+        var before: [ActionDraft.DayTimeField: String?] = [:]
+        for (field, time) in changes {
+            let was = field == .wake ? row?.wakeTime : row?.sleepTime
+            if was == time { continue }
+            fresh.updateValue(time, forKey: field)
+            before.updateValue(was, forKey: field)
+        }
+        if fresh.isEmpty { return }
+        if let wake = fresh[.wake] {
+            // Up already and only now setting a later time: the day stays open, on the phone at once.
+            let setting = (try? container.mainContext.fetch(FetchDescriptor<Setting>()))?
+                .first { $0.key == OpenDay.settingKey }?.value
+            if DayTimes.wouldClose(day, before: row?.wakeTime, after: wake, setting: setting, now: AppClock.now()) {
+                _ = engine.enqueueOnly(.setSetting(key: OpenDay.settingKey, value: day))
+            }
+        }
+        engine.perform(.setDayTimes(fresh, day: day))
+        // Offline too: the bedtime notification must not wait for a sync.
+        refreshSchedule()
+        guard let line else { return }
+        undo.show(line) { [weak self] in
+            self?.engine?.perform(.setDayTimes(before, day: day))
+            self?.refreshSchedule()
+        }
+    }
+
     /// After every successful sync.
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
-        rebuildAlerts()
+        refreshSchedule()
     }
 
-    /// After a sync, and at once when a block is ticked, started or moved here (online or not): the
-    /// pending notifications are rebuilt from the cached blocks (and the focus timer's end
-    /// notification put back), and the widget gets its new blocks.
-    private func rebuildAlerts() {
+    @ObservationIgnored private var refreshWaits = false
+
+    /// A block changed here. Pushing ten blocks along queues ten moves in one go: one rebuild is
+    /// enough, just after them.
+    private func refreshScheduleSoon() {
+        if refreshWaits { return }
+        refreshWaits = true
+        Task { @MainActor [weak self] in
+            self?.refreshWaits = false
+            self?.refreshSchedule()
+        }
+    }
+
+    /// After a sync, and when a block or a day's times are changed here (online or not): the pending
+    /// notifications are rebuilt from the cached blocks (and the focus timer's end notification put
+    /// back), and the widget gets its new blocks.
+    private func refreshSchedule() {
         let context = container.mainContext
         let blocks = (try? context.fetch(FetchDescriptor<Block>())) ?? []
         // Most syncs (one after every tap) change nothing the notifications or the widget show.
         let night = engine?.night ?? .empty
-        let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
-        let lock = (try? context.fetch(FetchDescriptor<LockCache>()))?.first
-        let known = PlanKnowledge(night: night, lock: lock,
-                                  wake: settings.first { $0.key == PlanKnowledge.wakeKey }?.value)
+        let dayTimes = DayTimes(rows: (try? context.fetch(FetchDescriptor<DaySetting>())) ?? [],
+                                settings: (try? context.fetch(FetchDescriptor<Setting>())) ?? [])
+        let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first)
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
-                                                   known: known)
+                                                   known: known, dayTimes: dayTimes)
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
-            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates, known: known)
+            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates,
+                                   known: known, dayTimes: dayTimes)
             focus.rescheduleEnd()
         }
         // The home screen widget's blocks (not when hosting unit tests).
@@ -214,17 +270,21 @@ final class AppModel {
     }
 
     /// What the notifications and the widget are built from: each block's id, day, times, state,
-    /// title, link and first step, the special dates, what is known about the days ahead, and today's
-    /// day key (so a new day rebuilds them).
+    /// title, link and first step, the special dates, his wake times and bedtime reminders, what is
+    /// known about the days ahead, and today's day key (so a new day rebuilds them).
     @ObservationIgnored private var lastScheduleSignature: String?
 
     static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date,
-                                  known: PlanKnowledge = PlanKnowledge()) -> String {
-        var parts = [DayKey.key(for: now), known.wake ?? "", known.through ?? ""] + known.plannedDays.sorted()
+                                  known: PlanKnowledge = PlanKnowledge(),
+                                  dayTimes: DayTimes = DayTimes()) -> String {
+        let today = DayKey.key(for: now)
+        let wakes = (0...NotificationPlan.dailyDays).map { dayTimes.wake(DayKey.key(today, addingDays: $0)) ?? "" }
+        var parts = [today, known.through ?? ""] + wakes + known.plannedDays.sorted()
         for b in blocks.sorted(by: { $0.id < $1.id }) {
             parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.kind, b.linkType, b.firstStep ?? ""].joined(separator: "\u{1F}"))
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
+        for n in dayTimes.nudges(after: now) { parts.append("bed\u{1F}\(n.day)\u{1F}\(ISOTime.string(from: n.at))") }
         return parts.joined(separator: "\u{1E}")
     }
 
@@ -240,7 +300,7 @@ final class AppModel {
         let api = APIClient(baseURL: url, session: makeSession(), token: { store.token })
         let made = SyncEngine(container: container, api: api)
         made.onSynced = { [weak self] in self?.syncFinished() }
-        made.queue.onBlocksChanged = { [weak self] in self?.rebuildAlerts() }
+        made.queue.onBlocksChanged = { [weak self] in self?.refreshScheduleSoon() }
         made.queue.onApplied = { [weak self] action, result in
             self?.capture.actionApplied(type: action.type, result: result)
         }
@@ -258,9 +318,12 @@ final class AppModel {
         let mealStore = meals
         made.onMeals = { payload in mealStore.serverUpdate(payload) }
         meals.perform = { [weak made] draft in made?.perform(draft) }
-        made.queue.onRefused = { draft, later in
+        made.queue.onRefused = { [weak self] draft, later in
             routineStore.refused(draft, later: later)
             mealStore.refused(draft, later: later)
+            // An Undo still on offer is for a change that never counted. No Undo is ever about a
+            // timer or a gym session, and the app stops those by itself.
+            if !["stop_timer", "end_gym_session"].contains(draft.type) { self?.undo.clear() }
         }
         let weekStore = week
         made.onWeek = { payload in weekStore.serverUpdate(payload) }

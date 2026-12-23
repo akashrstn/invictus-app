@@ -88,9 +88,10 @@ final class NotificationPlanTests: XCTestCase {
     }
 
     func testAPlannedTomorrowHasAMorningAndNoEveningTonight() throws {
-        let known = PlanKnowledge(wake: "07:30", through: "2027-01-13")
+        let known = PlanKnowledge(through: "2027-01-13")
         let blocks = [try dayBlock("2027-01-13", 9), try dayBlock("2027-01-13", 11)]
-        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known)
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known,
+                                         dayTimes: DayTimes(usualWake: "07:30"))
         XCTAssertNil(evening("2027-01-12", in: plan))
         let ready = try XCTUnwrap(morning("2027-01-13", in: plan))
         XCTAssertEqual(ready.body, "Your day is ready.")
@@ -107,11 +108,26 @@ final class NotificationPlanTests: XCTestCase {
     }
 
     func testTheMorningIsNeverAfterTheFirstBlock() throws {
-        let known = PlanKnowledge(wake: "08:00", through: "2027-01-13")
+        let known = PlanKnowledge(through: "2027-01-13")
         let blocks = [try dayBlock("2027-01-13", 5, 30, state: Block.stateNotNeeded), try dayBlock("2027-01-13", 6, 15)]
-        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known)
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known,
+                                         dayTimes: DayTimes(usualWake: "08:00"))
         XCTAssertEqual(morning("2027-01-13", in: plan)?.when,
                        .at(try XCTUnwrap(DayKey.date(day: "2027-01-13", hour: 6, minute: 15))))
+    }
+
+    /// A wake time he set for one day moves that day's alert only, and makes a new schedule.
+    func testTheMorningFollowsTheDaysOwnWakeTime() throws {
+        var times = DayTimes(usualWake: "08:00")
+        times.saved["2027-01-14"] = DayTimes.Saved(wake: "10:30")
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: times)
+        XCTAssertEqual(morning("2027-01-13", in: plan)?.when,
+                       .at(try XCTUnwrap(DayKey.date(day: "2027-01-13", hour: 8, minute: 0))))
+        XCTAssertEqual(morning("2027-01-14", in: plan)?.when,
+                       .at(try XCTUnwrap(DayKey.date(day: "2027-01-14", hour: 10, minute: 30))))
+        XCTAssertNotEqual(AppModel.scheduleSignature(blocks: [], specialDates: [], now: now, dayTimes: times),
+                          AppModel.scheduleSignature(blocks: [], specialDates: [], now: now,
+                                                     dayTimes: DayTimes(usualWake: "08:00")))
     }
 
     /// Routines and fixed events are put on a day before he plans it.
@@ -132,15 +148,15 @@ final class NotificationPlanTests: XCTestCase {
 
     func testPlanKnowledgeReadsTheNightAndTheLock() {
         var night = NightPayload.empty
-        XCTAssertNil(PlanKnowledge(night: night, lock: nil, wake: nil).through)
+        XCTAssertNil(PlanKnowledge(night: night, lock: nil).through)
         night.day = "2027-01-13"
         night.plan = NightPlanStatus(state: NightPlanStatus.stateAccepted, reasons: [], inboxVersion: 0)
         let lock = LockCache()
         lock.serverToday = "2027-01-12"
         lock.serverTargetDay = "2027-01-13"
         lock.planForToday = true
-        XCTAssertEqual(PlanKnowledge(night: night, lock: lock, wake: "08:00"),
-                       PlanKnowledge(wake: "08:00", plannedDays: ["2027-01-12", "2027-01-13"], through: "2027-01-13"))
+        XCTAssertEqual(PlanKnowledge(night: night, lock: lock),
+                       PlanKnowledge(plannedDays: ["2027-01-12", "2027-01-13"], through: "2027-01-13"))
     }
 
     func testTenBlocksGiveTenWithFireDatesAndBodies() {
@@ -260,6 +276,53 @@ final class NotificationPlanTests: XCTestCase {
         await other.syncNow(force: true)
         XCTAssertTrue(other.needsPairing)
         XCTAssertEqual(otherCalls, 0, "a failed sync does not reschedule")
+    }
+
+    // MARK: - Bedtime
+
+    /// An hour before a bedtime he set, and none for the usual one. `now` is 08:00.
+    func testBedtimeReminderFollowsTheTimeHeSet() throws {
+        let usual = DayTimes(usualWake: "08:00", usualSleep: "00:00")
+        func bedtimes(_ plan: [PlannedNotification]) -> [String] { plan.map(\.id).filter { $0.hasPrefix("bed-") } }
+        XCTAssertEqual(bedtimes(NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: usual)), [])
+
+        var set = usual
+        set.saved["2027-01-12"] = DayTimes.Saved(sleep: "23:30")
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: set)
+        let bed = try XCTUnwrap(plan.first { $0.id == "bed-2027-01-12" })
+        XCTAssertEqual(bed.when, .at(now.addingTimeInterval(14.5 * 3600)))
+        XCTAssertEqual(bed.title, "Bed in an hour")
+        XCTAssertEqual(bed.body, "Plan tomorrow?")
+        XCTAssertEqual(bedtimes(plan).count, 1)
+
+        // Bed at 23:00 is the evening one's moment, so there is only that one; it opens the same screen.
+        var eleven = usual
+        eleven.saved["2027-01-12"] = DayTimes.Saved(sleep: "23:00")
+        let one = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: eleven)
+        XCTAssertEqual(bedtimes(one), [])
+        XCTAssertEqual(evening("2027-01-12", in: one)?.opens, NotificationPlan.opensNight)
+        // With tomorrow planned there is no evening one, so the bedtime one comes.
+        let planned = NotificationPlan.make(blocks: [], now: now, calendar: calendar,
+                                            known: PlanKnowledge(plannedDays: ["2027-01-13"]), dayTimes: eleven)
+        XCTAssertNil(evening("2027-01-12", in: planned))
+        XCTAssertEqual(bedtimes(planned), ["bed-2027-01-12"])
+
+        // A new time makes a new schedule.
+        var later = set
+        later.saved["2027-01-12"] = DayTimes.Saved(sleep: "00:30")
+        XCTAssertNotEqual(AppModel.scheduleSignature(blocks: [], specialDates: [], now: now, dayTimes: set),
+                          AppModel.scheduleSignature(blocks: [], specialDates: [], now: now, dayTimes: later))
+    }
+
+    func testATapOnTheBedtimeReminderOpensPlanTomorrow() {
+        let item = PlannedNotification(id: "bed-2027-01-12", title: "Bed in an hour", body: "Plan tomorrow?",
+                                       when: .at(now.addingTimeInterval(3600)), category: nil, blockId: nil,
+                                       opens: NotificationPlan.opensNight)
+        let info = NotificationScheduler.request(for: item, now: now).content.userInfo
+        XCTAssertTrue(NotificationResponder.opensNight(actionIdentifier: UNNotificationDefaultActionIdentifier, userInfo: info))
+        XCTAssertFalse(NotificationResponder.opensNight(actionIdentifier: UNNotificationDismissActionIdentifier, userInfo: info))
+        XCTAssertFalse(NotificationResponder.opensNight(actionIdentifier: UNNotificationDefaultActionIdentifier,
+                                                        userInfo: ["block_id": "b4"]))
     }
 
     // MARK: - Special dates (N4 task 10)

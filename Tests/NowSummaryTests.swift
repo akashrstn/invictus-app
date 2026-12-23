@@ -50,4 +50,36 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertEqual(late.missed, ["moduleA", "lunch", "gym"])
         XCTAssertEqual(NowSummary.make([], now: at(9, 0)).lead, .noPlan)
     }
+
+    func testAStartedBlockLeadsWhileItRunsOver() {
+        var day = blocks
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateStarted)
+        day.insert(block("reading", (9, 30), (9, 55)), at: 2)
+        // 20 minutes over: still the one on now, and the block behind it is waiting, not missed.
+        let over = NowSummary.make(day, now: at(9, 50))
+        XCTAssertEqual(over.lead, .current(id: "moduleA"))
+        XCTAssertEqual(over.missed, [])
+        // Hours later he has most likely forgotten to end it.
+        XCTAssertNotEqual(NowSummary.make(day, now: at(12, 31)).lead, .current(id: "moduleA"))
+    }
+
+    func testEarlierLineCountsDoneAndNotNeeded() {
+        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 done")
+        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 done, 1 not needed")
+        XCTAssertEqual(EarlierRow.count(done: 0, skipped: 2), "2 not needed")
+    }
+
+    func testQuickAddTimes() {
+        let now = at(9, 40)
+        let day = blocks
+        func start(_ when: QuickWhen, picked: Date? = nil) -> Date? {
+            when.start(minutes: 30, picked: picked ?? now, blocks: day, today: self.day, now: now)
+        }
+        XCTAssertNil(start(.none))
+        // 20 minutes before the shift and 15 before lunch are too short, so it goes after lunch.
+        XCTAssertEqual(start(.next), at(15, 45))
+        XCTAssertEqual(start(.later), at(18, 0))
+        XCTAssertEqual(start(.tomorrow), DayKey.date(day: "2027-01-13", hour: 9, minute: 0))
+        XCTAssertEqual(start(.pick, picked: at(20, 15)), at(20, 15))
+    }
 }

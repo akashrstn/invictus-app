@@ -129,7 +129,7 @@ final class ActionOrderTests: XCTestCase {
         await engine.syncNow()
         try engine.queue.enqueue(.startTimer(id: "t1", minutes: 25))
         try engine.queue.enqueue(.stopTimer(id: "t1", outcome: "done"))
-        try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: "1"))
+        try engine.queue.enqueue(.setSetting(key: "offset", value: "1"))
         server.errorTypes = ["start_timer"]
 
         try await engine.queue.flush()
@@ -179,11 +179,34 @@ final class ActionOrderTests: XCTestCase {
         let engine = try makeEngine()
         await engine.syncNow()
         for number in 0..<6 {
-            try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: String(number)))
+            try engine.queue.enqueue(.setSetting(key: "offset", value: String(number)))
         }
         try await engine.queue.flush()
         XCTAssertEqual(server.batches.count, 6)
-        XCTAssertEqual(server.fixture.settingValue(key: "fixture_setting"), "5")
+        XCTAssertEqual(server.fixture.settingValue(key: "offset"), "5")
+    }
+
+    /// Pushing blocks along sends the last one first, so each lands on free time. When one of them has
+    /// to wait (here for the untick of its own block), the ones behind it wait too.
+    func testMovesKeepTheirOrderAcrossBlocks() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        let last = try XCTUnwrap(server.fixture.blockId(titled: "Free evening"))
+        let before = try XCTUnwrap(server.fixture.blockId(titled: "Gym: upper body"))
+        let start = clock.now.addingTimeInterval(3600)
+        server.errorTypes = ["move_block"]
+        try engine.queue.enqueue(.untickBlock(last))
+        try engine.queue.enqueue(.moveBlock(last, start: start, end: start.addingTimeInterval(1800)))
+        try engine.queue.enqueue(.moveBlock(before, start: start, end: start.addingTimeInterval(1800)))
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches, [["untick_block"], ["move_block", "move_block"]])
+    }
+
+    func testWhatIsPlacedSharesItsBlockWithLaterActions() {
+        let items: [[String: Any]] = [["chunk": "c1", "block_id": "b1"]]
+        let place = ActionQueue.dependencyKeys(type: "place_chunks", data: ["day": "2027-01-12", "items": items])
+        let tick = ActionQueue.dependencyKeys(type: "tick_block", data: ["block_id": "b1"])
+        XCTAssertFalse(place.isDisjoint(with: tick))
     }
 
     // MARK: - P2: the time each action carries
@@ -348,7 +371,7 @@ final class ActionOrderTests: XCTestCase {
         server.fixture.goOffline()
         try engine.queue.enqueue(.tickBlock(id))
         XCTAssertEqual(calls, 1)
-        try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: "1"))
+        try engine.queue.enqueue(.setSetting(key: "offset", value: "1"))
         XCTAssertEqual(calls, 1, "a setting changes no block")
 
         server.fixture.goOnline()

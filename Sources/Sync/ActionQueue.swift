@@ -17,6 +17,48 @@ struct ActionDraft {
         ActionDraft(type: "replan_blocks", data: ["day": day, "moves": moves])
     }
 
+    // MARK: The planner's day actions (src/planner/day-actions.js): the client makes block ids.
+
+    /// Moves a planned block to another time on its day.
+    static func moveBlock(_ id: String, start: Date, end: Date) -> ActionDraft {
+        ActionDraft(type: "move_block", data: ["block_id": id, "start_at": ISOTime.string(from: start),
+                                               "end_at": ISOTime.string(from: end)])
+    }
+    /// Off today and onto tomorrow, in the first gap the server finds there.
+    static func missedTomorrow(_ id: String, newBlockId: String) -> ActionDraft {
+        ActionDraft(type: "missed_tomorrow", data: ["block_id": id, "new_block_id": newBlockId])
+    }
+    /// An open to-do onto a day at a time.
+    static func placeTask(_ taskId: String, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
+        ActionDraft(type: "place_task", data: ["task_id": taskId, "block_id": blockId, "day": day,
+                                               "start_at": ISOTime.string(from: start), "minutes": minutes])
+    }
+    /// A board chunk onto a day at a time. `title`, `kind` and `first` are only for showing it on
+    /// the phone at once; the server reads its own.
+    static func placeChunk(_ chunk: NightChunk, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
+        ActionDraft(type: "place_chunks", data: ["day": day, "items": [
+            ["chunk": chunk.id, "block_id": blockId, "start_at": ISOTime.string(from: start), "minutes": minutes,
+             "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
+        ]])
+    }
+    /// Puts back every row an earlier action wrote. The server names a change by its audit id, which
+    /// starts with the action's id. `block_id` is for the phone, which takes that block off the day.
+    static func undoAction(_ actionId: String, blockId: String) -> ActionDraft {
+        ActionDraft(type: "undo", data: ["audit_id": actionId + "#undo", "block_id": blockId])
+    }
+
+    /// A day's times. A field not named is left as it was; a nil time goes back to the usual one.
+    enum DayTimeField: String {
+        case wake = "wake_time", sleep = "sleep_time"
+    }
+    static func setDayTimes(_ changes: [DayTimeField: String?], day: String) -> ActionDraft {
+        var data: [String: Any] = ["day": day]
+        for (field, time) in changes {
+            if let time { data[field.rawValue] = time } else { data[field.rawValue] = NSNull() }
+        }
+        return ActionDraft(type: "set_day_times", data: data)
+    }
+
     static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "title": title, "area": area]
         if let module { data["module"] = module }
@@ -104,7 +146,7 @@ struct ActionDraft {
     }
 
     static func removePick(_ id: String) -> ActionDraft { ActionDraft(type: "remove_pick", data: ["pick_id": id]) }
-    /// "Send to Claude": the server renders the day's inbox file.
+    /// Plan tomorrow is done: the server marks the day planned and places picks that have no block yet.
     static func sendInbox(day: String) -> ActionDraft { ActionDraft(type: "send_inbox", data: ["day": day]) }
     /// "Not tonight", with a reason of 3 characters or more.
     static func skipPlan(day: String, reason: String) -> ActionDraft {
@@ -153,16 +195,22 @@ final class ActionQueue {
     /// Called for each action the server applied (not a duplicate), with its answer: the undo
     /// toast hangs off an add_capture's route (N6).
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
-    /// Called when the cached blocks changed here, not through a sync: a tick, a start or a replan
-    /// was queued, or one was refused and undone. The notifications and the widget hang off it.
+    /// Called when the cached blocks changed here, not through a sync: a tick, a move, a new block or a
+    /// day's times were queued, or one was refused and undone. The notifications and the widget hang off it.
     @ObservationIgnored var onBlocksChanged: (@MainActor () -> Void)?
     /// Called for each action the server refused, with the later ones still queued on the same
-    /// thing: the stores that lay their own changes over the server's take theirs off.
+    /// thing: the stores that lay their own changes over the server's take theirs off, and an Undo
+    /// still on offer goes, because it is for a change that never counted.
     @ObservationIgnored var onRefused: (@MainActor (ActionDraft, [ActionDraft]) -> Void)?
+    /// Blocks ticked or taken off on this phone, until Today has looked (takeEndedHere).
+    @ObservationIgnored private var endedHere = Set<String>()
     @ObservationIgnored private var nextOrder = 0
     /// The `at` of the newest action, in milliseconds since 1970.
     @ObservationIgnored private var lastAt: Int64 = 0
     @ObservationIgnored private var isFlushing = false
+    /// To-dos put on a day since the app opened, by block id: the ids of the place_task and of
+    /// every move after it, so `unplace` can take them back in order.
+    @ObservationIgnored private var placings: [String: [String]] = [:]
 
     init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         self.context = context
@@ -223,14 +271,47 @@ final class ActionQueue {
         describeTarget(of: action, data: draft.data)
         context.insert(action)
         try applyOptimistic(action)
+        if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
         try context.save()
         pendingCount += 1
+        trackPlacing(action)
         if ActionQueue.changesBlocks(action) { onBlocksChanged?() }
         return action
     }
 
+    /// Whether an action changes what the notifications and the widget show: a block, or a day's times.
     private static func changesBlocks(_ action: QueuedAction) -> Bool {
-        action.targetKind == QueuedAction.targetBlock || action.targetKind == QueuedAction.targetReplan
+        [QueuedAction.targetBlock, QueuedAction.targetBlockTime, QueuedAction.targetNewBlock,
+         QueuedAction.targetReplan, QueuedAction.targetDayTimes].contains(action.targetKind)
+    }
+
+    /// Whether the block was ended by a tap on this phone, rather than by a sync that brought a tick
+    /// from the laptop. True once for each time.
+    func takeEndedHere(_ blockId: String) -> Bool {
+        endedHere.remove(blockId) != nil
+    }
+
+    /// The server undoes a change only while the row is as that change left it, so anything but a
+    /// move (a start, a tick, a replan) ends the trail.
+    private func trackPlacing(_ action: QueuedAction) {
+        if action.targetKind == QueuedAction.targetReplan { placings = [:] }
+        guard let block = action.targetId else { return }
+        switch action.type {
+        case "place_task": placings[block] = [action.id]
+        case "move_block": placings[block]?.append(action.id)
+        default: if action.targetKind == QueuedAction.targetBlock { placings[block] = nil }
+        }
+    }
+
+    /// Takes a to-do off the day it was put on and leaves it on the list, by undoing what was done
+    /// to it, last first ("not needed" would leave it tied to its old time, on no list). False, and
+    /// nothing queued, when it was not placed since the app opened or has been started or ticked.
+    func unplace(_ blockId: String) -> Bool {
+        guard let trail = placings.removeValue(forKey: blockId) else { return false }
+        for id in trail.reversed() {
+            guard (try? enqueue(.undoAction(id, blockId: blockId))) != nil else { return false }
+        }
+        return true
     }
 
     /// Works out which cached row the action changes and what it sets there.
@@ -280,6 +361,32 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetPick
             action.targetId = data["pick_id"] as? String
             action.optimisticValue = "removed"
+        case "missed_tomorrow", "undo":
+            action.targetKind = QueuedAction.targetBlock
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = Block.stateNotNeeded
+        case "move_block":
+            action.targetKind = QueuedAction.targetBlockTime
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = data["start_at"] as? String
+        case "place_task":
+            action.targetKind = QueuedAction.targetNewBlock
+            action.targetId = data["block_id"] as? String
+            action.optimisticValue = Block.statePlanned
+            action.createdTarget = true
+        case "place_chunks":
+            // The phone places one chunk an action, so a refusal names the chunk it is about.
+            let item = (data["items"] as? [[String: Any]])?.first
+            action.targetKind = QueuedAction.targetNewBlock
+            action.targetId = item?["block_id"] as? String
+            action.targetTitle = item?["title"] as? String
+            action.optimisticValue = Block.statePlanned
+            action.createdTarget = true
+        case "set_day_times":
+            action.targetKind = QueuedAction.targetDayTimes
+            action.targetId = data["day"] as? String
+            // Both fields are read from the data; this only marks that there is a change to show.
+            action.optimisticValue = action.atISO
         case "replan_blocks":
             action.targetKind = QueuedAction.targetReplan
             action.targetId = data["day"] as? String
@@ -307,6 +414,9 @@ final class ActionQueue {
     private func pick(_ id: String) throws -> Pick? {
         try context.fetch(FetchDescriptor<Pick>()).first { $0.id == id }
     }
+    private func daySetting(_ day: String) throws -> DaySetting? {
+        try context.fetch(FetchDescriptor<DaySetting>()).first { $0.day == day }
+    }
     private func setting(_ key: String) throws -> Setting? {
         try context.fetch(FetchDescriptor<Setting>()).first { $0.key == key }
     }
@@ -323,6 +433,15 @@ final class ActionQueue {
             action.targetTitle = row.title
             action.previousValue = row.state
             row.state = value
+        case QueuedAction.targetBlockTime:
+            guard let row = try block(id), let end = action.dataObject["end_at"] as? String else { return }
+            action.targetTitle = row.title
+            action.previousValue = row.startAt + "|" + row.endAt
+            row.startAt = value
+            row.endAt = end
+        case QueuedAction.targetNewBlock:
+            guard try block(id) == nil else { return }
+            try insertPlacedBlock(id: id, action: action)
         case QueuedAction.targetSmallTask:
             if let row = try smallTask(id) {
                 if action.createdTarget { return }
@@ -369,6 +488,19 @@ final class ActionQueue {
                 action.previousValue = nil
                 context.insert(Setting(key: id, value: value))
             }
+        case QueuedAction.targetDayTimes:
+            let data = action.dataObject
+            let row: DaySetting
+            if let found = try daySetting(id) {
+                row = found
+            } else {
+                row = DaySetting(day: id)
+                context.insert(row)
+            }
+            action.previousValue = (row.wakeTime ?? "") + "|" + (row.sleepTime ?? "")
+            // A key that is there with no text is null: back to the usual time.
+            if let wake = data["wake_time"] { row.wakeTime = wake as? String }
+            if let sleep = data["sleep_time"] { row.sleepTime = sleep as? String }
         case QueuedAction.targetReplan:
             try applyReplan(action)
         case QueuedAction.targetPick:
@@ -397,6 +529,13 @@ final class ActionQueue {
         case QueuedAction.targetBlock:
             guard let row = try block(id), row.state == value, let before = action.previousValue else { return }
             row.state = before
+        case QueuedAction.targetBlockTime:
+            let before = (action.previousValue ?? "").split(separator: "|").map(String.init)
+            guard let row = try block(id), row.startAt == value, before.count == 2 else { return }
+            row.startAt = before[0]
+            row.endAt = before[1]
+        case QueuedAction.targetNewBlock:
+            if let row = try block(id) { context.delete(row) }
         case QueuedAction.targetSmallTask:
             guard let row = try smallTask(id) else { return }
             if action.createdTarget {
@@ -430,11 +569,44 @@ final class ActionQueue {
             } else {
                 row.removedAt = action.previousValue
             }
+        case QueuedAction.targetDayTimes:
+            // Later changes to the day are undone first (rewind), so this is what it was. The
+            // row stays, with the usual times.
+            let before = (action.previousValue ?? "").split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard let row = try daySetting(id), before.count == 2 else { return }
+            row.wakeTime = before[0].isEmpty ? nil : before[0]
+            row.sleepTime = before[1].isEmpty ? nil : before[1]
         case QueuedAction.targetReplan:
             try revertReplan(action)
         default:
             return
         }
+    }
+
+    /// A to-do or a chunk just placed: its block shows at once, and the server's row replaces it.
+    private func insertPlacedBlock(id: String, action: QueuedAction) throws {
+        let data = action.dataObject
+        guard let day = data["day"] as? String else { return }
+        let made: Block
+        if action.type == "place_task" {
+            guard let taskId = data["task_id"] as? String, let task = try plannerTask(taskId),
+                  let startAt = data["start_at"] as? String, let start = ISOTime.parse(startAt),
+                  let minutes = data["minutes"] as? Int else { return }
+            action.targetTitle = task.title
+            made = Block(id: id, day: day, startAt: startAt,
+                         endAt: ISOTime.string(from: start.addingTimeInterval(TimeInterval(minutes) * 60)),
+                         title: task.title, kind: "health", linkType: "routine", link: task.title)
+        } else {
+            guard let item = (data["items"] as? [[String: Any]])?.first,
+                  let startAt = item["start_at"] as? String, let start = ISOTime.parse(startAt),
+                  let minutes = item["minutes"] as? Int else { return }
+            let first = item["first"] as? String ?? ""
+            made = Block(id: id, day: day, startAt: startAt,
+                         endAt: ISOTime.string(from: start.addingTimeInterval(TimeInterval(minutes) * 60)),
+                         title: item["title"] as? String ?? "", kind: item["kind"] as? String ?? "life",
+                         chunkId: item["chunk"] as? String, firstStep: first.isEmpty ? nil : first)
+        }
+        context.insert(made)
     }
 
     /// A replan's moves on the cache: Now blocks take their new times, Later blocks are not
@@ -516,8 +688,11 @@ final class ActionQueue {
                      "item_id", "chunk_id", "deadline_key", "path"] {
             if let value = data[name] as? String { keys.insert(value) }
         }
-        for move in data["moves"] as? [[String: Any]] ?? [] {
-            if let id = move["block_id"] as? String { keys.insert(id) }
+        // A replan's moves, and the chunks placed.
+        for name in ["moves", "items"] {
+            for part in data[name] as? [[String: Any]] ?? [] {
+                if let id = part["block_id"] as? String { keys.insert(id) }
+            }
         }
         if type == "tick_routine_step", let routine = data["routine"] as? String,
            let day = data["day"] as? String, let step = data["step"] as? Int {
@@ -541,25 +716,40 @@ final class ActionQueue {
         }
     }
 
+    /// Actions that take or shift time on a day: the server refuses one that lands on a block which
+    /// has not moved out of the way yet, so they keep their order also across blocks.
+    nonisolated private static let needsRoom: Set<String> = [
+        "move_block", "place_task", "place_chunks", "missed_tomorrow", "undo", "set_day_times", "send_inbox",
+        "replan_blocks", "replan_from_now",
+    ]
+    /// Those, and the ones that free time or take it back.
+    nonisolated private static let changesRoom: Set<String> = needsRoom.union(["tick_block", "untick_block", "not_needed_block"])
+
     private static func keys(of action: QueuedAction) -> Set<String> {
         dependencyKeys(type: action.type, data: action.dataObject, targetId: action.targetId)
     }
 
     /// The next actions to send, oldest first, at most a batch. An action waits while an older one it
     /// depends on is still here, even one due now: in the same request the server could answer
-    /// `error` for the older and still take the newer.
+    /// `error` for the older and still take the newer. One that needs room on a day waits only for
+    /// older ones left out of this batch, so pushing ten blocks along is still one request.
     private func nextBatch(force: Bool, tried: Set<String>, moment: Date) throws -> [QueuedAction] {
         var batch: [QueuedAction] = []
         var heldKeys = Set<String>()
         var heldTypes = Set<String>()
+        var roomWaits = false
         for action in try pending() {
             let keys = ActionQueue.keys(of: action)
             let mustWait = !heldKeys.isDisjoint(with: keys)
                 || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
+                || (roomWaits && ActionQueue.needsRoom.contains(action.type))
             heldKeys.formUnion(keys)
             heldTypes.insert(action.type)
-            if mustWait || tried.contains(action.id) { continue }
-            if !force, let wait = action.nextTryAt, wait > moment { continue }
+            let isDue = force || (action.nextTryAt.map { $0 <= moment } ?? true)
+            if mustWait || tried.contains(action.id) || !isDue {
+                if ActionQueue.changesRoom.contains(action.type) { roomWaits = true }
+                continue
+            }
             batch.append(action)
             if batch.count == ActionQueue.batchSize { break }
         }
@@ -608,10 +798,18 @@ final class ActionQueue {
                 if outcome == "duplicate", resultById[action.id]?.reason != nil { outcome = "dropped" }
                 switch outcome {
                 case "applied", "duplicate":
-                    if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
+                    if outcome == "applied", let result = resultById[action.id] {
+                        onApplied?(action, result)
+                    } else {
+                        // The first answer was lost, and it may have been a refusal.
+                        try askForEverything()
+                    }
                     context.delete(action)
                 case "dropped":
+                    // The server never did it, so there is nothing of it to undo.
+                    if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
                     try undoRefused(action)
+                    try askForEverything()
                     if ActionQueue.changesBlocks(action) { blocksChanged = true }
                     let reason = resultById[action.id]?.reason
                     if !ActionQueue.alreadyOver(type: action.type, reason: reason) {
@@ -648,6 +846,14 @@ final class ActionQueue {
                   related.map { ActionDraft(type: $0.type, data: $0.dataObject) })
     }
 
+    /// After a refusal the next sync that gets through is a full one. The change is undone here, but
+    /// with a second change on the same row (move A, then move B) what is put back can be a guess,
+    /// and the server sends no row it did not change. Kept in the store, so a failed sync or a
+    /// relaunch does not lose it.
+    private func askForEverything() throws {
+        try SyncState.current(in: context).marker = 0
+    }
+
     private func postpone(_ action: QueuedAction) {
         action.attempts += 1
         action.nextTryAt = now().addingTimeInterval(ActionQueue.backoff(attempts: action.attempts))
@@ -678,6 +884,30 @@ final class ActionQueue {
                 return "Your day changed before the replan arrived, so nothing moved. Open Replan to check it again."
             }
         }
+        if type == "set_day_times" {
+            switch reason {
+            case "unknown action", "unknown action type":
+                return "Wake up and sleep times need the server update, so they stay as they were."
+            case "day is past":
+                return "That day is over, so its times stay as they were."
+            case "sleep must be after wake and by 04:00":
+                return "Sleep has to come after waking and by 04:00, so the times stay as they were."
+            default:
+                return "The new time didn't save, so it stays as it was. Try it again."
+            }
+        }
+        if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block"
+            switch reason {
+            case "overlap", "no room", "not on that day": return "\(name) didn't fit there any more, so it stays as it was."
+            case "slot in the past": return "That time has passed, so \(name) stays as it was."
+            case "day is past": return "That day is over, so \(name) stays as it was."
+            // Also said when its block was taken off, or was on an earlier day.
+            case "job already placed": return "\(name) has had a time before, so it wasn't added again. It's still on your to-do list."
+            case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
+            default: break
+            }
+        }
         let what: String
         switch type {
         case "tick_block", "tick_small_task", "tick_task", "tick_deadline": what = "A tick"
@@ -686,6 +916,8 @@ final class ActionQueue {
         case "untick_block", "untick_task", "untick_deadline": what = "An untick"
         case "not_needed_block": what = "A not needed mark"
         case "start_block": what = "A start"
+        case "move_block", "missed_tomorrow": what = "A move"
+        case "place_task", "place_chunks": what = "A new block"
         case "replan_from_now", "replan_blocks": what = "A replan"
         case "add_small_task": what = "A new small task"
         case "drop_small_task": what = "A dropped small task"
@@ -698,7 +930,7 @@ final class ActionQueue {
         case "send_inbox": what = "Sending the inbox"
         case "skip_plan": what = "Not tonight"
         case "add_capture": what = "A capture"
-        case "undo_capture": what = "An undo"
+        case "undo_capture", "undo": what = "An undo"
         case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
         default: what = "A change"
         }

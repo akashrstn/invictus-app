@@ -1,7 +1,7 @@
 import XCTest
 @testable import Invictus
 
-/// The Goals tab: the payload, the wording on each row and the fixed colour order.
+/// The goals on the You page: the payload, the wording on each row and the fixed colour order.
 @MainActor
 final class GoalsTests: XCTestCase {
     private func fixturePayload(today: String = "2026-12-06") throws -> GoalsPayload {
