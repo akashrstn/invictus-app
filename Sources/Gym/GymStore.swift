@@ -134,36 +134,53 @@ final class GymStore {
 
     /// The exercise done in a slot: the newest choice made for it today, else the first option.
     func chosen(_ slot: GymSlot) -> String {
-        for past in shownSessions.reversed() {
-            if let pick = past.choices[slot.key], slot.options.contains(pick) { return pick }
-        }
-        return slot.options.first ?? slot.key
+        chosen(slot, in: shownSessions)
     }
 
     /// Sets logged today for an exercise on `split`, in the session showing or an earlier one on
     /// that split (so logging Pull after Push leaves Push as it was). The newest session wins a set.
     func loggedSets(_ exercise: String, split: String) -> [LocalGymSet] {
+        loggedSets(exercise, split: split, in: shownSessions)
+    }
+
+    func isDone(_ slot: GymSlot, split: String) -> Bool {
+        isDone(slot, split: split, in: shownSessions)
+    }
+
+    func doneCount(_ split: GymSplit) -> Int {
+        let sessions = shownSessions
+        return split.slots.filter { isDone($0, split: split.name, in: sessions) }.count
+    }
+
+    /// The first slot not done, in note order.
+    func nextSlot(_ split: GymSplit) -> (group: GymGroup, slot: GymSlot)? {
+        let sessions = shownSessions
+        for group in split.groups {
+            for slot in group.slots where !isDone(slot, split: split.name, in: sessions) { return (group, slot) }
+        }
+        return nil
+    }
+
+    // The same answers from sessions already worked out. `shownSessions` builds the session
+    // showing each time it is read, so a count over a split's slots reads it once, not twice a slot.
+
+    private func chosen(_ slot: GymSlot, in sessions: [LocalGymSession]) -> String {
+        for past in sessions.reversed() {
+            if let pick = past.choices[slot.key], slot.options.contains(pick) { return pick }
+        }
+        return slot.options.first ?? slot.key
+    }
+
+    private func loggedSets(_ exercise: String, split: String, in sessions: [LocalGymSession]) -> [LocalGymSet] {
         var bySetNo: [Int: LocalGymSet] = [:]
-        for past in shownSessions where past.split == split {
+        for past in sessions where past.split == split {
             for set in past.sets(of: exercise) { bySetNo[set.setNo] = set }
         }
         return bySetNo.values.sorted { $0.setNo < $1.setNo }
     }
 
-    func isDone(_ slot: GymSlot, split: String) -> Bool {
-        loggedSets(chosen(slot), split: split).count >= slot.plannedSets
-    }
-
-    func doneCount(_ split: GymSplit) -> Int {
-        split.slots.filter { isDone($0, split: split.name) }.count
-    }
-
-    /// The first slot not done, in note order.
-    func nextSlot(_ split: GymSplit) -> (group: GymGroup, slot: GymSlot)? {
-        for group in split.groups {
-            for slot in group.slots where !isDone(slot, split: split.name) { return (group, slot) }
-        }
-        return nil
+    private func isDone(_ slot: GymSlot, split: String, in sessions: [LocalGymSession]) -> Bool {
+        loggedSets(chosen(slot, in: sessions), split: split, in: sessions).count >= slot.plannedSets
     }
 
     /// The target for a set: the accepted or suggested weight and reps.

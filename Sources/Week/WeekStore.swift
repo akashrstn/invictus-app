@@ -28,19 +28,22 @@ final class WeekStore {
     /// A fresh object from a sync. A local choice the server now agrees with is dropped; one it
     /// does not know yet stays (its action is still queued).
     func serverUpdate(_ fresh: WeekPayload) {
+        // Each map is assigned only when it changes: an equal one would still redraw the screen.
         if fresh.week != payload.week {
-            localDecisions = [:]
-            localChunks = [:]
+            if !localDecisions.isEmpty { localDecisions = [:] }
+            if !localChunks.isEmpty { localChunks = [:] }
         }
         if payload != fresh { payload = fresh }
-        localDecisions = localDecisions.filter { id, mine in
+        let keptDecisions = localDecisions.filter { id, mine in
             guard let task = fresh.carried.first(where: { $0.id == id }) else { return false }
             return task.decision != mine.decision || task.day != mine.day
         }
-        localChunks = localChunks.filter { id, mine in
+        if keptDecisions != localDecisions { localDecisions = keptDecisions }
+        let keptChunks = localChunks.filter { id, mine in
             guard let chunk = fresh.chunks.first(where: { $0.id == id }) else { return mine.picked }
             return chunk.picked != mine.picked || chunk.day != mine.day
         }
+        if keptChunks != localChunks { localChunks = keptChunks }
     }
 
     // MARK: - What the screen shows

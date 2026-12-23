@@ -27,12 +27,14 @@ final class RoutinesStore {
     /// not know yet stays (its action is still queued).
     func serverUpdate(_ fresh: RoutinesPayload) {
         if payload != fresh { payload = fresh }
-        localTicks = localTicks.filter { key, value in
+        let ticks = localTicks.filter { key, value in
             let parts = key.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard parts.count == 3, let step = Int(parts[2]) else { return false }
             let server = fresh.run(routine: parts[0], day: parts[1])?.steps.first { $0.step == step }?.done ?? false
             return server != value
         }
+        // Assigned only when a tick was settled: an equal map would still redraw the routine.
+        if ticks != localTicks { localTicks = ticks }
     }
 
     private static func key(_ routine: String, _ day: String, _ step: Int) -> String { "\(routine)|\(day)|\(step)" }
