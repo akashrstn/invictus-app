@@ -150,6 +150,7 @@ struct TabShell: View {
                 Group {
                     if shown || visited.contains(tab) { tabScreen(tab) }
                 }
+                    .environment(\.isFrontScreen, shown && !model.focus.isShowing)
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)

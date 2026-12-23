@@ -156,17 +156,26 @@ enum MoneyTimeline {
                                       chip: "Late \(oldest) day\(oldest == 1 ? "" : "s")", warns: true,
                                       amountPence: sum > 0 ? sum : nil)]
         }
+        // Today and each row's date are read once, for the chip and the crimson rule together
+        // (a formatter read costs far more than the rest of a row).
+        let start = MoneyFormat.date(today)
+        func chip(_ date: String) -> (text: String, warns: Bool) {
+            guard let read = MoneyFormat.date(date) else { return (date, false) }
+            return (MoneyFormat.day(read), start.map { MoneyFormat.days(from: $0, to: read) <= nearDays } ?? false)
+        }
         var dated: [(date: String, order: Int, item: MoneyTimelineItem)] = []
         for (index, bill) in payload.bills.enumerated() {
             guard let date = bill.showOn ?? bill.hisDate ?? bill.due else { continue }
+            let shown = chip(date)
             dated.append((date, index, MoneyTimelineItem(
-                id: "bill-\(bill.id)", kind: .bill, title: bill.name, chip: MoneyFormat.day(date),
-                warns: warns(date, today: today), amountPence: -bill.amountPence)))
+                id: "bill-\(bill.id)", kind: .bill, title: bill.name, chip: shown.text,
+                warns: shown.warns, amountPence: -bill.amountPence)))
         }
         for (index, pay) in payload.expectedPay.enumerated() {
+            let shown = chip(pay.expectedBy)
             dated.append((pay.expectedBy, 1000 + index, MoneyTimelineItem(
-                id: "pay-\(pay.shiftDay)-\(index)", kind: .pay, title: "Expected pay", chip: MoneyFormat.day(pay.expectedBy),
-                warns: warns(pay.expectedBy, today: today), amountPence: positive(pay.amountPence))))
+                id: "pay-\(pay.shiftDay)-\(index)", kind: .pay, title: "Expected pay", chip: shown.text,
+                warns: shown.warns, amountPence: positive(pay.amountPence))))
         }
         dated.sort { $0.date != $1.date ? $0.date < $1.date : $0.order < $1.order }
         return late + dated.map(\.item)
@@ -225,9 +234,19 @@ enum MoneyFormat {
 
     /// "2026-12-04" -> "Fri 4 Dec".
     static func day(_ key: String) -> String {
-        guard let date = Self.key.date(from: key) else { return key }
-        return shortDay.string(from: date)
+        guard let read = date(key) else { return key }
+        return day(read)
     }
+
+    /// A yyyy-MM-dd key as a date, nil when it is not one. With the two below it lets a row read
+    /// its date once and use it twice.
+    static func date(_ key: String) -> Date? { Self.key.date(from: key) }
+
+    /// "Fri 4 Dec" for a date read by `date`.
+    static func day(_ date: Date) -> String { shortDay.string(from: date) }
+
+    /// Whole days from one date read by `date` to another.
+    static func days(from: Date, to: Date) -> Int { Int((to.timeIntervalSince(from) / 86_400).rounded()) }
 
     /// "2026-12" -> "December".
     static func month(_ month: String) -> String {
@@ -251,8 +270,8 @@ enum MoneyFormat {
     }
 
     static func daysBetween(_ from: String, _ to: String) -> Int? {
-        guard let a = key.date(from: from), let b = key.date(from: to) else { return nil }
-        return Int((b.timeIntervalSince(a) / 86_400).rounded())
+        guard let a = date(from), let b = date(to) else { return nil }
+        return days(from: a, to: b)
     }
 
     /// "Updated today at 08:10", "Updated yesterday at 21:40", "Updated Mon 30 Nov at 09:00".

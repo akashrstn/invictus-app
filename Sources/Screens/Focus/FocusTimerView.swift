@@ -99,9 +99,12 @@ struct FocusTimerView: View {
         let stacked = typeSize.isAccessibilitySize
         let row = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         return VStack(spacing: Tokens.Space.s2) {
-            Button("Done", action: actions.done)
-                .buttonStyle(PillButtonStyle(primary: true))
-                .accessibilityIdentifier("timer.done")
+            Button("Done") {
+                Haptics.play(.done)
+                actions.done()
+            }
+            .buttonStyle(PillButtonStyle(primary: true))
+            .accessibilityIdentifier("timer.done")
             row {
                 Button("+25 min", action: actions.extend)
                     .buttonStyle(PillButtonStyle(primary: false))

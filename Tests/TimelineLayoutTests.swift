@@ -231,7 +231,7 @@ final class TimelineLayoutTests: XCTestCase {
 
     // MARK: - Due, and the foot line
 
-    func testDueListsTheNextThreeDaysOnly() {
+    func testDueListsTheNextThreeDaysAndWhatIsLate() {
         let deadlines = [
             Deadline(key: "later", title: "Module B quiz", due: "2027-01-16"),
             Deadline(key: "in-three", title: "Module C essay", due: "2027-01-15"),
@@ -240,10 +240,15 @@ final class TimelineLayoutTests: XCTestCase {
             Deadline(key: "ticked", title: "Module E reading", due: "2027-01-13", ticked: true),
         ]
         let due = TimelineLayout.dueSoon(deadlines, today: day)
-        XCTAssertEqual(due.map(\.key), ["today", "ticked", "in-three"])
+        // One not ticked stays after its day.
+        XCTAssertEqual(due.map(\.key), ["past", "today", "ticked", "in-three"])
+        deadlines[3].ticked = true
+        XCTAssertFalse(TimelineLayout.dueSoon(deadlines, today: day).map(\.key).contains("past"))
     }
 
     func testDueLabels() {
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-11", today: day), "Overdue by 1 day")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-05", today: day), "Overdue by 7 days")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-12", today: day), "Due today")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-13", today: day), "Due tomorrow")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-15", today: day), "Due in 3 days")

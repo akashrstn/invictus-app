@@ -97,6 +97,7 @@ struct GymLogSetScreen: View {
                 Button("Save set") {
                     let target = gym.target(for: slot, exercise: name)
                     gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
+                    Haptics.play(.done)
                     route = setNo < planned ? .log(slot: slot.key, setNo: setNo + 1) : .exercise(slot: slot.key)
                 }
                 .buttonStyle(GymAccentButtonStyle(accent: accent))
