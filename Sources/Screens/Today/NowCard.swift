@@ -202,8 +202,8 @@ struct NowCard: View {
     @ViewBuilder
     private var whenWords: some View {
         Text(isCurrent ? "Now" : "Next").fontWeight(.semibold)
-        if let (start, end) = span {
-            Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))").foregroundStyle(palette.muted)
+        if let span {
+            Text("\(TimelineLayout.clock(span.start)) to \(TimelineLayout.clock(span.end))").foregroundStyle(palette.muted)
         }
     }
 
