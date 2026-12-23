@@ -131,7 +131,8 @@ struct ActionDraft {
 /// (the optimistic change); `flush` sends the oldest due actions, 50 a request, until none are
 /// left. `applied` and `duplicate` remove the action. `dropped` undoes the optimistic change and
 /// sets the one-line `notice`. A failed request or an `error` result keeps the action and backs
-/// off: 2 s, 4 s, 8 s and so on, up to 5 minutes.
+/// off: 2 s, 4 s, 8 s and so on, up to 5 minutes. An action that depends on one still waiting
+/// (the same block, timer, gym session and so on) waits behind it, so they always arrive in order.
 @MainActor
 @Observable
 final class ActionQueue {
@@ -152,7 +153,15 @@ final class ActionQueue {
     /// Called for each action the server applied (not a duplicate), with its answer: the undo
     /// toast hangs off an add_capture's route (N6).
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
+    /// Called when the cached blocks changed here, not through a sync: a tick, a start or a replan
+    /// was queued, or one was refused and undone. The notifications and the widget hang off it.
+    @ObservationIgnored var onBlocksChanged: (@MainActor () -> Void)?
+    /// Called for each action the server refused, with the later ones still queued on the same
+    /// thing: the stores that lay their own changes over the server's take theirs off.
+    @ObservationIgnored var onRefused: (@MainActor (ActionDraft, [ActionDraft]) -> Void)?
     @ObservationIgnored private var nextOrder = 0
+    /// The `at` of the newest action, in milliseconds since 1970.
+    @ObservationIgnored private var lastAt: Int64 = 0
     @ObservationIgnored private var isFlushing = false
 
     init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
@@ -162,6 +171,21 @@ final class ActionQueue {
         let waiting = (try? context.fetch(FetchDescriptor<QueuedAction>())) ?? []
         self.nextOrder = (waiting.map { $0.order }.max() ?? 0) + 1
         self.pendingCount = waiting.count
+        self.lastAt = waiting.compactMap { ISOTime.parse($0.atISO) }.map(ActionQueue.milliseconds).max() ?? 0
+    }
+
+    nonisolated private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    /// The time a new action carries: now, or a millisecond after the newest one when the clock has
+    /// not moved on, so a tick and its undo never tie. A newest time a day or more ahead (the phone's
+    /// clock was wrong) is not followed: the server refuses such times.
+    private func nextAt(_ moment: Date) -> Int64 {
+        let current = ActionQueue.milliseconds(moment)
+        let dayAhead = current + 24 * 60 * 60 * 1000
+        lastAt = (lastAt >= current && lastAt < dayAhead) ? lastAt + 1 : current
+        return lastAt
     }
 
     /// The wait before try number `attempts + 1`: 2 s doubling each time, never over 5 minutes.
@@ -193,7 +217,7 @@ final class ActionQueue {
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
         let action = QueuedAction(id: UUID().uuidString.lowercased(), type: draft.type,
-                                  atISO: ISOTime.string(from: moment), dataJSON: json,
+                                  atISO: ISOTime.string(fromMilliseconds: nextAt(moment)), dataJSON: json,
                                   createdAt: moment, order: nextOrder)
         nextOrder += 1
         describeTarget(of: action, data: draft.data)
@@ -201,7 +225,12 @@ final class ActionQueue {
         try applyOptimistic(action)
         try context.save()
         pendingCount += 1
+        if ActionQueue.changesBlocks(action) { onBlocksChanged?() }
         return action
+    }
+
+    private static func changesBlocks(_ action: QueuedAction) -> Bool {
+        action.targetKind == QueuedAction.targetBlock || action.targetKind == QueuedAction.targetReplan
     }
 
     /// Works out which cached row the action changes and what it sets there.
@@ -284,7 +313,9 @@ final class ActionQueue {
 
     /// Makes the cache show the action as done, remembering what was there before.
     /// Does nothing when the row is not in the cache (for example after the plan was replaced).
-    private func applyOptimistic(_ action: QueuedAction) throws {
+    /// `replaying` when it is put back after a rewind, with the setting keys a sync just brought.
+    private func applyOptimistic(_ action: QueuedAction, replaying: Bool = false,
+                                 settingsFromServer: Set<String> = []) throws {
         guard let id = action.targetId, let value = action.optimisticValue else { return }
         switch action.targetKind {
         case QueuedAction.targetBlock:
@@ -330,7 +361,9 @@ final class ActionQueue {
             row.ticked = (value == "true")
         case QueuedAction.targetSetting:
             if let row = try setting(id) {
-                action.previousValue = row.value
+                // Still the row this action made, unless the server now has the key as well.
+                let ownRow = replaying && action.previousValue == nil && !settingsFromServer.contains(id)
+                if !ownRow { action.previousValue = row.value }
                 row.value = value
             } else {
                 action.previousValue = nil
@@ -405,7 +438,7 @@ final class ActionQueue {
     }
 
     /// A replan's moves on the cache: Now blocks take their new times, Later blocks are not
-    /// needed. What each block was before is kept (once) so a dropped replan can be undone.
+    /// needed. What each block was before is kept so a dropped replan can be undone.
     private func applyReplan(_ action: QueuedAction) throws {
         guard let moves = action.dataObject["moves"] as? [[String: Any]] else { return }
         var before: [String: [String]] = [:]
@@ -424,7 +457,7 @@ final class ActionQueue {
                 break
             }
         }
-        if action.previousValue == nil, let data = try? JSONSerialization.data(withJSONObject: before) {
+        if let data = try? JSONSerialization.data(withJSONObject: before) {
             action.previousValue = String(data: data, encoding: .utf8)
         }
     }
@@ -448,22 +481,89 @@ final class ActionQueue {
         }
     }
 
-    /// Exposes the base values before sync so replay can record the right undo values even
-    /// when the server omits an unchanged task.
-    func rewindPlannerTaskEdits() throws {
-        for action in try pending().reversed()
-            where action.targetKind == QueuedAction.targetPlannerTask && !action.createdTarget {
+    /// Takes every queued change off the cache, newest first, so it holds the server's values while
+    /// a sync writes to it. `reapplyOptimistic` then records the right undo values, even for a row
+    /// the server left out because it had not changed.
+    func rewindOptimistic() throws {
+        try rewind(try pending())
+    }
+
+    /// Rows the phone made itself stay: the server has no value to go back to.
+    private func rewind(_ actions: [QueuedAction]) throws {
+        for action in actions.reversed() where !action.createdTarget {
+            if action.targetKind == QueuedAction.targetSetting && action.previousValue == nil { continue }
             try revertOptimistic(action)
         }
     }
 
     /// After fresh rows arrived from the server: puts the optimistic changes of everything still
     /// queued back on top, oldest first, so a queued tick does not flicker back to unticked.
-    /// The caller saves.
-    func reapplyOptimistic() throws {
+    /// `settingsFromServer` are the setting keys that came with them. The caller saves.
+    func reapplyOptimistic(settingsFromServer: Set<String> = []) throws {
         for action in try pending() {
-            try applyOptimistic(action)
+            try applyOptimistic(action, replaying: true, settingsFromServer: settingsFromServer)
         }
+    }
+
+    // MARK: - Order
+
+    /// What an action is about: two actions that share a key must reach the server in order.
+    /// Ids are unique across kinds, so a new timer's `id` and a later `timer_id` match.
+    nonisolated static func dependencyKeys(type: String, data: [String: Any], targetId: String? = nil) -> Set<String> {
+        var keys = Set<String>()
+        if let targetId { keys.insert(targetId) }
+        for name in ["id", "session_id", "timer_id", "block_id", "pick_id", "task_id", "capture_id",
+                     "item_id", "chunk_id", "deadline_key", "path"] {
+            if let value = data[name] as? String { keys.insert(value) }
+        }
+        for move in data["moves"] as? [[String: Any]] ?? [] {
+            if let id = move["block_id"] as? String { keys.insert(id) }
+        }
+        if type == "tick_routine_step", let routine = data["routine"] as? String,
+           let day = data["day"] as? String, let step = data["step"] as? Int {
+            keys.insert("\(routine)|\(day)|\(step)")
+        }
+        if type == "set_next_target", let exercise = data["exercise"] as? String {
+            keys.insert("target|" + exercise)
+        }
+        return keys
+    }
+
+    /// Actions the server works out from everything before them of these types: sending the inbox
+    /// needs the picks, finishing the week its decisions, and a replan the other blocks' states.
+    nonisolated private static func mustFollow(_ type: String) -> Set<String> {
+        switch type {
+        case "send_inbox": return ["add_pick", "remove_pick"]
+        case "week_done": return ["week_decide", "week_pick_chunk"]
+        case "replan_blocks", "replan_from_now":
+            return ["tick_block", "untick_block", "not_needed_block", "start_block", "replan_blocks", "replan_from_now"]
+        default: return []
+        }
+    }
+
+    private static func keys(of action: QueuedAction) -> Set<String> {
+        dependencyKeys(type: action.type, data: action.dataObject, targetId: action.targetId)
+    }
+
+    /// The next actions to send, oldest first, at most a batch. An action waits while an older one it
+    /// depends on is still here, even one due now: in the same request the server could answer
+    /// `error` for the older and still take the newer.
+    private func nextBatch(force: Bool, tried: Set<String>, moment: Date) throws -> [QueuedAction] {
+        var batch: [QueuedAction] = []
+        var heldKeys = Set<String>()
+        var heldTypes = Set<String>()
+        for action in try pending() {
+            let keys = ActionQueue.keys(of: action)
+            let mustWait = !heldKeys.isDisjoint(with: keys)
+                || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
+            heldKeys.formUnion(keys)
+            heldTypes.insert(action.type)
+            if mustWait || tried.contains(action.id) { continue }
+            if !force, let wait = action.nextTryAt, wait > moment { continue }
+            batch.append(action)
+            if batch.count == ActionQueue.batchSize { break }
+        }
+        return batch
     }
 
     // MARK: - Flush
@@ -481,18 +581,7 @@ final class ActionQueue {
         // Each action goes out at most once a flush, so a kept one cannot loop.
         var tried = Set<String>()
         while true {
-            let moment = now()
-            var plannerIds = Set<String>()
-            let due = try pending().filter { action in
-                // A later untick must wait for a tick on the same task, including during backoff.
-                if action.targetKind == QueuedAction.targetPlannerTask, let id = action.targetId,
-                   !plannerIds.insert(id).inserted { return false }
-                if tried.contains(action.id) { return false }
-                if force { return true }
-                guard let wait = action.nextTryAt else { return true }
-                return wait <= moment
-            }
-            let batch = Array(due.prefix(ActionQueue.batchSize))
+            let batch = try nextBatch(force: force, tried: tried, moment: now())
             if batch.isEmpty { break }
 
             for action in batch { tried.insert(action.id) }
@@ -512,18 +601,18 @@ final class ActionQueue {
 
             var resultById: [String: ActionResult] = [:]
             for result in results { resultById[result.id] = result }
+            var blocksChanged = false
             for action in batch {
-                let outcome = resultById[action.id]?.result ?? "error"
+                var outcome = resultById[action.id]?.result ?? "error"
+                // The first answer was lost and it was a refusal: only a refusal carries a reason.
+                if outcome == "duplicate", resultById[action.id]?.reason != nil { outcome = "dropped" }
                 switch outcome {
                 case "applied", "duplicate":
                     if outcome == "applied", let result = resultById[action.id] { onApplied?(action, result) }
                     context.delete(action)
                 case "dropped":
-                    if action.targetKind == QueuedAction.targetPlannerTask {
-                        try revertDroppedPlannerAction(action)
-                    } else {
-                        try revertOptimistic(action)
-                    }
+                    try undoRefused(action)
+                    if ActionQueue.changesBlocks(action) { blocksChanged = true }
                     droppedLines.append(ActionQueue.noticeLine(for: action, reason: resultById[action.id]?.reason))
                     context.delete(action)
                 default:
@@ -533,17 +622,27 @@ final class ActionQueue {
             }
             try context.save()
             pendingCount = try pending().count
+            if blocksChanged { onBlocksChanged?() }
         }
         publish(droppedLines)
     }
 
-    private func revertDroppedPlannerAction(_ action: QueuedAction) throws {
-        let later = try pending().filter {
-            $0.targetKind == QueuedAction.targetPlannerTask && $0.targetId == action.targetId && $0.order > action.order
-        }
-        for edit in later.reversed() { try revertOptimistic(edit) }
+    /// Undoes a refused action underneath the later ones: they come off, it is undone, and they go
+    /// back on with undo values that no longer hold the refused change.
+    private func undoRefused(_ action: QueuedAction) throws {
+        let later = try pending().filter { $0.order > action.order }
+        try rewind(later)
         try revertOptimistic(action)
-        for edit in later { try applyOptimistic(edit) }
+        // A setting row taken away here can be made again by a later edit with the same unique key:
+        // the removal is saved first.
+        if action.targetKind == QueuedAction.targetSetting { try context.save() }
+        for edit in later { try applyOptimistic(edit, replaying: true) }
+
+        guard let onRefused else { return }
+        let keys = ActionQueue.keys(of: action)
+        let related = later.filter { !ActionQueue.keys(of: $0).isDisjoint(with: keys) }
+        onRefused(ActionDraft(type: action.type, data: action.dataObject),
+                  related.map { ActionDraft(type: $0.type, data: $0.dataObject) })
     }
 
     private func postpone(_ action: QueuedAction) {

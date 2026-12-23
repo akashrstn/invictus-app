@@ -1,0 +1,359 @@
+import XCTest
+import SwiftData
+@testable import Invictus
+
+// What reaches the server in which order, and what the phone shows after a refusal. The fixture
+// server answers all actions alike, so these put a thin layer in front of it that can answer
+// `error` or `dropped` for one type of action, or fail a whole request.
+
+private final class ScriptedServer {
+    let fixture = FixtureServer()
+    /// Types answered `error`, and types refused, without reaching the fixture server.
+    var errorTypes = Set<String>()
+    var refusedTypes = Set<String>()
+    /// The first answer was lost: a refusal comes back as a duplicate with its reason.
+    var refusesAsDuplicate = false
+    /// A sync answers with this status and body instead.
+    var syncAnswer: (status: Int, body: String)?
+    /// The action types of each request, in order.
+    private(set) var batches: [[String]] = []
+
+    func answer(_ request: URLRequest, body: Data) -> FixtureServer.Answer {
+        let path = request.url?.path ?? ""
+        if path == "/app/v1/sync", let syncAnswer {
+            return .response(status: syncAnswer.status, body: Data(syncAnswer.body.utf8))
+        }
+        guard path == "/app/v1/actions" else { return fixture.handle(request, body: body) }
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        let actions = json["actions"] as? [[String: Any]] ?? []
+        batches.append(actions.map { $0["type"] as? String ?? "" })
+        var results: [[String: Any]] = []
+        for action in actions {
+            let type = action["type"] as? String ?? ""
+            let id = action["id"] as? String ?? ""
+            if errorTypes.contains(type) {
+                results.append(["id": id, "result": "error", "reason": "internal error"])
+            } else if refusedTypes.contains(type) {
+                results.append(["id": id, "result": refusesAsDuplicate ? "duplicate" : "dropped", "reason": "no"])
+            } else {
+                results += pass(action, request: request)
+            }
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: ["results": results])) ?? Data()
+        return .response(status: 200, body: data)
+    }
+
+    private func pass(_ action: [String: Any], request: URLRequest) -> [[String: Any]] {
+        let body = (try? JSONSerialization.data(withJSONObject: ["actions": [action]])) ?? Data()
+        guard case .response(_, let data) = fixture.handle(request, body: body),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        return json["results"] as? [[String: Any]] ?? []
+    }
+}
+
+private final class ScriptedProtocol: URLProtocol {
+    static var server: ScriptedServer?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let server = ScriptedProtocol.server else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        switch server.answer(request, body: ScriptedProtocol.body(of: request)) {
+        case .failure(let error):
+            client?.urlProtocol(self, didFailWithError: error)
+        case .response(let status, let body):
+            guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                 headerFields: ["Content-Type": "application/json"]) else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    /// A session hands the body to a URLProtocol as a stream, not as `httpBody`.
+    private static func body(of request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(contentsOf: buffer[0..<count])
+        }
+        return data
+    }
+}
+
+private final class OrderClock {
+    var now = Date()
+}
+
+@MainActor
+final class ActionOrderTests: XCTestCase {
+    private var server = ScriptedServer()
+    private let clock = OrderClock()
+
+    override func tearDown() async throws {
+        ScriptedProtocol.server = nil
+    }
+
+    private func makeEngine(in container: ModelContainer? = nil) throws -> SyncEngine {
+        server = ScriptedServer()
+        ScriptedProtocol.server = server
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ScriptedProtocol.self]
+        let token = server.fixture.issueToken()
+        let api = APIClient(baseURL: server.fixture.baseURL, session: URLSession(configuration: configuration),
+                            token: { token })
+        let clock = self.clock
+        let store = try container ?? makeContainer(inMemory: true)
+        return SyncEngine(container: store, api: api, now: { clock.now })
+    }
+
+    private func block(_ id: String, _ context: ModelContext) throws -> Block {
+        try XCTUnwrap(try context.fetch(FetchDescriptor<Block>()).first { $0.id == id })
+    }
+
+    // MARK: - P1: order
+
+    func testALaterActionWaitsWhenTheEarlierOneInTheSameFlushErrors() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.startTimer(id: "t1", minutes: 25))
+        try engine.queue.enqueue(.stopTimer(id: "t1", outcome: "done"))
+        try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: "1"))
+        server.errorTypes = ["start_timer"]
+
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches, [["start_timer", "set_setting"]], "the stop waits, the setting does not")
+        XCTAssertEqual(try engine.queue.pending().map(\.type), ["start_timer", "stop_timer"])
+
+        // Forced, or with the earlier one in its backoff: still behind it.
+        try await engine.queue.flush(force: true)
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches.count, 2)
+        XCTAssertEqual(server.batches.last, ["start_timer"])
+
+        server.errorTypes = []
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(Array(server.batches.suffix(2)), [["start_timer"], ["stop_timer"]])
+        XCTAssertEqual(server.fixture.timerRow(id: "t1")?["state"] as? String, "done")
+        XCTAssertNil(engine.notice, "nothing was lost")
+    }
+
+    func testAGymSetWaitsForItsSessionAndTheInboxForItsPicks() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.startGymSession(id: "s1", split: "Pull"))
+        try engine.queue.enqueue(.logSet(id: "set1", sessionId: "s1", exercise: "Cable row", setNo: 1, reps: 8,
+                                         weight: 50, targetReps: nil, targetWeight: nil))
+        try engine.queue.enqueue(.addPick(id: "p1", day: "2027-01-13", type: "wish", text: "A long walk"))
+        try engine.queue.enqueue(.sendInbox(day: "2027-01-13"))
+        server.errorTypes = ["start_gym_session", "add_pick"]
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches, [["start_gym_session", "add_pick"]])
+        XCTAssertEqual(try engine.queue.pending().count, 4)
+    }
+
+    func testDependencyKeys() {
+        let start = ActionQueue.dependencyKeys(type: "start_timer", data: ["id": "t1", "block_id": "b1"])
+        let stop = ActionQueue.dependencyKeys(type: "stop_timer", data: ["timer_id": "t1"])
+        let tick = ActionQueue.dependencyKeys(type: "tick_block", data: ["block_id": "b1"])
+        XCTAssertFalse(start.isDisjoint(with: stop))
+        XCTAssertFalse(start.isDisjoint(with: tick))
+        XCTAssertTrue(stop.isDisjoint(with: tick))
+        let moves: [[String: Any]] = [["block_id": "b1", "choice": "later"]]
+        let replan = ActionQueue.dependencyKeys(type: "replan_blocks", data: ["day": "2027-01-12", "moves": moves])
+        XCTAssertFalse(replan.isDisjoint(with: tick))
+    }
+
+    func testValuesForTheSameSettingArriveInOrder() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        for number in 0..<6 {
+            try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: String(number)))
+        }
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches.count, 6)
+        XCTAssertEqual(server.fixture.settingValue(key: "fixture_setting"), "5")
+    }
+
+    // MARK: - P2: the time each action carries
+
+    func testActionsInTheSameMomentCarryRisingTimes() throws {
+        let engine = try makeEngine()
+        let first = try engine.queue.enqueue(.tickBlock("b1"))
+        let second = try engine.queue.enqueue(.untickBlock("b1"))
+        XCTAssertLessThan(first.atISO, second.atISO)
+        XCTAssertEqual(first.atISO.count, "2027-01-12T08:00:00.000Z".count)
+
+        // The clock put back an hour: the order still holds. Moved on: the real time again.
+        clock.now = clock.now.addingTimeInterval(-3600)
+        let third = try engine.queue.enqueue(.tickBlock("b1"))
+        XCTAssertLessThan(second.atISO, third.atISO)
+        clock.now = clock.now.addingTimeInterval(7200)
+        let fourth = try engine.queue.enqueue(.untickBlock("b1"))
+        let read = try XCTUnwrap(ISOTime.parse(fourth.atISO))
+        XCTAssertEqual(read.timeIntervalSince(clock.now), 0, accuracy: 0.002)
+    }
+
+    // MARK: - P3: a refusal puts back the server's value
+
+    func testARefusalAfterSyncsWhileQueuedPutsBackTheTrueState() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        try engine.queue.enqueue(.tickBlock(id))
+        server.errorTypes = ["tick_block"]
+        // Syncs that leave the block out, then a full one that brings it.
+        await engine.syncNow()
+        await engine.syncNow(force: true)
+        await engine.syncNow(force: true, full: true)
+        XCTAssertEqual(try block(id, container.mainContext).state, "done", "still queued, still shown")
+
+        server.errorTypes = []
+        server.refusedTypes = ["tick_block"]
+        server.syncAnswer = (status: 500, body: "{}")
+        await engine.syncNow(force: true)
+        XCTAssertEqual(try block(id, container.mainContext).state, "planned")
+        XCTAssertEqual(try engine.queue.pending().count, 0)
+    }
+
+    func testARefusalWhoseFirstAnswerWasLostIsStillUndone() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        try engine.queue.enqueue(.tickBlock(id))
+        server.refusedTypes = ["tick_block"]
+        server.refusesAsDuplicate = true
+        try await engine.queue.flush()
+        XCTAssertEqual(try block(id, container.mainContext).state, "planned")
+        XCTAssertNotNil(engine.notice)
+    }
+
+    func testARefusedReplanAfterASyncPutsTheTimesBack() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        let before = try block(id, container.mainContext)
+        let was = [before.startAt, before.endAt]
+        let move: [String: Any] = ["block_id": id, "choice": "now", "start_at": "2027-01-12T18:00:00Z",
+                                   "end_at": "2027-01-12T19:30:00Z"]
+        try engine.queue.enqueue(.replanBlocks(day: server.fixture.todayKey, moves: [move]))
+        try engine.queue.enqueue(.tickBlock(id))
+        server.errorTypes = ["replan_blocks"]
+        await engine.syncNow()
+        await engine.syncNow(force: true, full: true)
+        XCTAssertEqual(try block(id, container.mainContext).startAt, "2027-01-12T18:00:00Z")
+        XCTAssertEqual(try block(id, container.mainContext).state, "done")
+
+        // The replan is refused; the tick after it stands.
+        server.errorTypes = ["tick_block"]
+        server.refusedTypes = ["replan_blocks"]
+        try await engine.queue.flush(force: true)
+        let after = try block(id, container.mainContext)
+        XCTAssertEqual([after.startAt, after.endAt], was)
+        XCTAssertEqual(after.state, "done")
+        XCTAssertEqual(try engine.queue.pending().map(\.type), ["tick_block"])
+    }
+
+    func testARefusedSettingGoesBackToTheServersValueOrGoesAway() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        try engine.queue.enqueue(.setSetting(key: "night_lock", value: "on"))
+        try engine.queue.enqueue(.setSetting(key: "only_here", value: "1"))
+        server.errorTypes = ["set_setting"]
+        await engine.syncNow()
+        await engine.syncNow(force: true, full: true)
+        func value(_ key: String) throws -> String? {
+            try container.mainContext.fetch(FetchDescriptor<Setting>()).first { $0.key == key }?.value
+        }
+        XCTAssertEqual(try value("night_lock"), "on")
+        XCTAssertEqual(try value("only_here"), "1")
+
+        server.errorTypes = []
+        server.refusedTypes = ["set_setting"]
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(try value("night_lock"), "off")
+        XCTAssertNil(try value("only_here"))
+    }
+
+    // MARK: - P4: a refused routine step
+
+    func testTheQueueTellsTheStoresWhatWasRefused() async throws {
+        let engine = try makeEngine()
+        let step: [String: Any] = ["routine": "Morning", "day": "2027-01-12", "step": 1, "done": true]
+        let undo: [String: Any] = ["routine": "Morning", "day": "2027-01-12", "step": 1, "done": false]
+        try engine.queue.enqueue(ActionDraft(type: "tick_routine_step", data: step))
+        try engine.queue.enqueue(ActionDraft(type: "swap_meal", data: ["id": "m1", "recipe": "Porridge"]))
+        try engine.queue.enqueue(ActionDraft(type: "tick_routine_step", data: undo))
+        server.refusedTypes = ["tick_routine_step"]
+        var heard: [(type: String, later: Int)] = []
+        engine.queue.onRefused = { draft, later in heard.append((type: draft.type, later: later.count)) }
+        try await engine.queue.flush()
+        XCTAssertEqual(heard.map { $0.type }, ["tick_routine_step", "tick_routine_step"])
+        XCTAssertEqual(heard.map { $0.later }, [1, 0], "the first is told of the one still queued")
+    }
+
+    // MARK: - P5: the server answered, but the sync failed
+
+    func testAServerErrorIsNotOfflineAndClearsWithTheNextGoodSync() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        XCTAssertFalse(engine.syncFailed)
+
+        server.syncAnswer = (status: 500, body: "{\"error\": \"internal error\"}")
+        await engine.syncNow()
+        XCTAssertTrue(engine.syncFailed)
+        XCTAssertFalse(engine.isOffline)
+
+        server.syncAnswer = nil
+        await engine.syncNow()
+        XCTAssertFalse(engine.syncFailed)
+
+        server.syncAnswer = (status: 200, body: "<html>")
+        await engine.syncNow()
+        XCTAssertTrue(engine.syncFailed)
+
+        server.syncAnswer = nil
+        server.fixture.goOffline()
+        await engine.syncNow()
+        XCTAssertTrue(engine.isOffline)
+        server.fixture.goOnline()
+        await engine.syncNow()
+        XCTAssertFalse(engine.isOffline)
+        XCTAssertFalse(engine.syncFailed)
+    }
+
+    // MARK: - P8: alerts and widget follow a tap at once
+
+    func testABlockChangeIsAnnouncedOfflineAndWhenItIsUndone() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        var calls = 0
+        engine.queue.onBlocksChanged = { calls += 1 }
+        server.fixture.goOffline()
+        try engine.queue.enqueue(.tickBlock(id))
+        XCTAssertEqual(calls, 1)
+        try engine.queue.enqueue(.setSetting(key: "fixture_setting", value: "1"))
+        XCTAssertEqual(calls, 1, "a setting changes no block")
+
+        server.fixture.goOnline()
+        server.refusedTypes = ["tick_block"]
+        try await engine.queue.flush(force: true)
+        XCTAssertEqual(calls, 2, "the refused tick was undone")
+    }
+}

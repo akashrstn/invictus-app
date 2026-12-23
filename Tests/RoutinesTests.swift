@@ -104,6 +104,27 @@ final class RoutinesTests: XCTestCase {
         XCTAssertTrue(store.isTicked(routine: "Morning", day: "2027-01-12", step: 1))
     }
 
+    func testARefusedTickComesOffUnlessALaterOneIsStillQueued() throws {
+        let payload = try decode()
+        let store = RoutinesStore(payload: payload)
+        var sent: [ActionDraft] = []
+        store.perform = { sent.append($0) }
+        let morning = payload.routines[0]
+        store.toggle(routine: morning, day: "2027-01-12", step: 1)
+        store.toggle(routine: morning, day: "2027-01-12", step: 2)
+        store.refused(sent[0], later: [sent[1]])
+        XCTAssertFalse(store.isTicked(routine: "Morning", day: "2027-01-12", step: 1), "the server has it unticked")
+        XCTAssertFalse(store.isTicked(routine: "Morning", day: "2027-01-12", step: 2), "the other step is untouched")
+
+        store.toggle(routine: morning, day: "2027-01-12", step: 1)
+        store.toggle(routine: morning, day: "2027-01-12", step: 1)
+        store.toggle(routine: morning, day: "2027-01-12", step: 1)
+        store.refused(sent[2], later: [sent[3], sent[4]])
+        XCTAssertTrue(store.isTicked(routine: "Morning", day: "2027-01-12", step: 1), "the last tick has not been answered")
+        store.refused(ActionDraft(type: "tick_block", data: ["block_id": "b"]), later: [])
+        XCTAssertEqual(store.localTicks.count, 2)
+    }
+
     func testAddARoutineIsOfferedOnlyWhenEveryRoutineHolds() throws {
         var payload = try decode()
         XCTAssertTrue(RoutinesStore.addLine(payload).contains("Evening (5 of 14 days so far)"))

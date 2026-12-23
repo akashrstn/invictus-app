@@ -35,6 +35,20 @@ final class RoutinesStore {
         }
     }
 
+    /// The server refused a tick: it comes off, so the step shows what the server has. A later tick
+    /// of the same step still queued keeps its place.
+    func refused(_ draft: ActionDraft, later: [ActionDraft]) {
+        guard let key = RoutinesStore.key(of: draft) else { return }
+        if later.contains(where: { RoutinesStore.key(of: $0) == key }) { return }
+        localTicks[key] = nil
+    }
+
+    private static func key(of draft: ActionDraft) -> String? {
+        guard draft.type == "tick_routine_step", let routine = draft.data["routine"] as? String,
+              let day = draft.data["day"] as? String, let step = draft.data["step"] as? Int else { return nil }
+        return key(routine, day, step)
+    }
+
     private static func key(_ routine: String, _ day: String, _ step: Int) -> String { "\(routine)|\(day)|\(step)" }
 
     /// Step `step` (1-based) ticked today?

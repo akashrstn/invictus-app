@@ -13,6 +13,9 @@ final class SyncEngine {
 
     /// True after a request got no answer; false again after one that did.
     private(set) var isOffline = false
+    /// True after the server answered but the sync failed (an error status, or an answer that could
+    /// not be read), so the day on screen may be old. False again after the next good sync.
+    private(set) var syncFailed = false
     private(set) var lastSyncedAt: Date?
     /// True after a 401: the phone has to be paired again.
     private(set) var needsPairing = false
@@ -64,7 +67,7 @@ final class SyncEngine {
     // MARK: - Sync
 
     /// Flushes the queue, then pulls changes. Never throws: the outcome is in `isOffline`,
-    /// `needsPairing`, `lastSyncedAt` and `notice`.
+    /// `syncFailed`, `needsPairing`, `lastSyncedAt` and `notice`.
     /// `full` asks for everything (since 0): rows the phone has that the server does not send are
     /// dropped, which clears anything an earlier sync left behind.
     func syncNow(force: Bool = false, full: Bool = false) async {
@@ -113,13 +116,16 @@ final class SyncEngine {
             try apply(response)
             checkedPlannerTasks = true
             isOffline = false
+            syncFailed = false
             needsPairing = false
             onSynced?()
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true
             case .some(.unauthorised): needsPairing = true
-            default: break
+            default:
+                isOffline = false
+                syncFailed = true
             }
         }
     }
@@ -156,7 +162,7 @@ final class SyncEngine {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
-        try queue.rewindPlannerTaskEdits()
+        try queue.rewindOptimistic()
 
         // Blocks
         do {
@@ -256,6 +262,7 @@ final class SyncEngine {
         }
 
         // Settings
+        var settingsFromServer = Set<String>()
         do {
             let rows = changed?.settings ?? []
             var cached: [String: Setting] = [:]
@@ -283,7 +290,8 @@ final class SyncEngine {
                     cached[key] = nil
                 }
             }
-            for (key, value) in top where !mine.contains(key) {
+            settingsFromServer = incoming.union(top.keys)
+            for (key, value) in top {
                 if let item = cached[key] {
                     item.value = value.text
                 } else {
@@ -362,7 +370,7 @@ final class SyncEngine {
             onWeek?(week)
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
-        try queue.reapplyOptimistic()
+        try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
         try context.save()
         lastSyncedAt = moment
     }

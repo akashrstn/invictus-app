@@ -552,7 +552,7 @@ final class SyncTests: XCTestCase {
         let rig = try Rig()
         await rig.engine.syncNow()
         for number in 0..<120 {
-            try rig.queue.enqueue(.setSetting(key: "fixture_setting_\(number % 4)", value: String(number)))
+            try rig.queue.enqueue(.setSetting(key: "fixture_setting_\(number)", value: String(number)))
         }
         XCTAssertEqual(try rig.queued().count, 120)
 
@@ -561,9 +561,8 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(rig.server.actionRequestCount - before, 3, "120 actions go in 50, 50 and 20")
         XCTAssertEqual(try rig.queued().count, 0)
         XCTAssertEqual(rig.server.appliedCount, 120)
-        // Oldest first: the last value written for each key is the latest one queued.
-        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_3"), "119")
-        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_0"), "116")
+        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_0"), "0")
+        XCTAssertEqual(rig.server.settingValue(key: "fixture_setting_119"), "119")
     }
 
     // MARK: - Backoff
