@@ -462,4 +462,33 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set", "end_gym_session", "start_gym_session", "log_set"])
         XCTAssertNotEqual(sent.last?.data["session_id"] as? String, old)
     }
+
+    /// He pressed Start new day in the evening, then trained: the server files the session under
+    /// the day he opened, and it must still show, also once it is finished.
+    func testASessionOnADayOpenedEarlyStillShows() throws {
+        let container = try makeContainer(inMemory: true)
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-12T19:00:00Z"))
+        container.mainContext.insert(Setting(key: OpenDay.settingKey, value: "2027-01-13"))
+        try container.mainContext.save()
+        let gym = GymStore(container: container, now: { clock.now })
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.session?.day, "2027-01-13")
+        gym.end()
+        XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.reps), [8])
+    }
+
+    /// Past the day's end a session goes on while he is still training, then is over after 3 hours.
+    func testASessionGoesOnPastTheDaysEndWhileHeTrains() throws {
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-13T03:30:00Z"))
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        let id = gym.session?.id
+        clock.now = clock.now.addingTimeInterval(3600)
+        XCTAssertEqual(gym.session?.id, id)
+        XCTAssertTrue(gym.isRunning)
+        clock.now = clock.now.addingTimeInterval(3 * 3600)
+        XCTAssertNil(gym.session)
+    }
 }
