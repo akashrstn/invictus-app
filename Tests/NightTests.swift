@@ -2,13 +2,9 @@ import XCTest
 import SwiftData
 @testable import Invictus
 
-// Night 4: the `night` feed (decoded tolerantly, cached), picks as actions on the fixture server,
-// the plan state flipping after "Send to Claude", the place-a-chunk gaps, and the Claude prompt.
-
-private final class NightClock {
-    var now: Date
-    init(_ now: Date = Date()) { self.now = now }
-}
+// The `night` feed (decoded tolerantly, cached), and planning the next day on the fixture server:
+// placing chunks and to-dos, taking them back, and picks left from before. The rules themselves
+// are in NightPlanTests.
 
 @MainActor
 final class NightTests: XCTestCase {
@@ -195,106 +191,115 @@ final class NightTests: XCTestCase {
         XCTAssertEqual(engine.night.plan.inboxVersion, 1)
     }
 
-    func testPlanFlipsOnlyAfterTheDelay() async throws {
-        let clock = NightClock()
-        let server = FixtureServer(now: { clock.now })
-        server.setPlanAfterSend("refused", reasons: FixtureServer.refusedReasons)
-        let engine = try makeEngine(on: server)
+    // MARK: - Placing on tomorrow
+
+    /// A day that already holds its routines takes a chunk and a to-do, and counts as planned
+    /// without anything being sent.
+    func testPlacingOnADayWithOnlyRoutinesPlansIt() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        XCTAssertFalse(engine.night.plan.isAccepted)
+        XCTAssertEqual(try titles(on: day, in: container), ["Morning", "Module B lab", "Evening reset"])
+
+        let chunk = try XCTUnwrap(engine.night.chunks.first { $0.id == "cmodb-01" })
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try engine.queue.enqueue(.placeChunk(chunk, blockId: "b-chunk", day: day, start: nine, minutes: 30))
+        XCTAssertTrue(try titles(on: day, in: container).contains(chunk.title), "it shows before the server has it")
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-task", day: day,
+                                            start: nine.addingTimeInterval(1800), minutes: 30))
+        await engine.syncNow(force: true)
+
+        XCTAssertNil(engine.notice, "nothing was dropped")
+        XCTAssertTrue(engine.night.plan.isAccepted)
+        XCTAssertEqual(server.inboxSendCount, 0)
+        XCTAssertFalse(engine.night.chunks.contains { $0.id == "cmodb-01" }, "it is on the day now")
+        XCTAssertEqual(try titles(on: day, in: container),
+                       ["Morning", chunk.title, "Return the library book", "Module B lab", "Evening reset"])
+    }
+
+    /// Undo puts a to-do back on the list, so it can be placed again.
+    func testUndoAfterPlacingAToDoPutsItBack() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        let placed = try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        await engine.syncNow(force: true)
+        XCTAssertFalse(try isListed("planner-book", in: container), "it has a time")
+
+        try engine.queue.enqueue(.undoPlacing(actionId: placed.id, blockId: "b-1"))
+        XCTAssertFalse(try titles(on: day, in: container).contains("Return the library book"), "it goes at once")
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertTrue(try isListed("planner-book", in: container))
+
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-2", day: day, start: nine, minutes: 30))
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertTrue(try titles(on: day, in: container).contains("Return the library book"))
+    }
+
+    /// Placed and taken back with no signal: both wait, and the server ends where the phone is.
+    func testPlacingAndUndoingOffline() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        server.goOffline()
+        let placed = try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        await engine.syncNow(force: true)
+        XCTAssertTrue(engine.isOffline)
+        XCTAssertTrue(try titles(on: day, in: container).contains("Return the library book"))
+        try engine.queue.enqueue(.undoPlacing(actionId: placed.id, blockId: "b-1"))
+        XCTAssertEqual(engine.queue.pendingCount, 2)
+
+        server.goOnline()
+        await engine.syncNow(force: true)
+        XCTAssertEqual(engine.queue.pendingCount, 0)
+        XCTAssertNil(engine.notice)
+        XCTAssertFalse(try titles(on: day, in: container).contains("Return the library book"))
+        XCTAssertTrue(try isListed("planner-book", in: container))
+    }
+
+    /// A chunk picked in an older build is put on the day at the time he gave it.
+    func testSendingPlacesAWaitingPick() async throws {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
         await engine.syncNow(force: true)
         let day = engine.night.day
         try engine.queue.enqueue(.sendInbox(day: day))
         await engine.syncNow(force: true)
-        XCTAssertEqual(engine.night.plan.state, "none", "the sync that sends does not see the answer yet")
-
-        clock.now = clock.now.addingTimeInterval(FixtureServer.planDelay + 1)
-        await engine.syncNow(force: true)
-        XCTAssertTrue(engine.night.plan.isRefused)
-        XCTAssertEqual(engine.night.plan.reasons, FixtureServer.refusedReasons)
+        let block = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<Block>())
+            .first { $0.id == "pick:5d1f7c3e-8a2b-4c6d-9e0f-000000000201" })
+        XCTAssertEqual(block.chunkId, "cmoda-03")
+        XCTAssertEqual(block.start.map { TimelineLayout.clock($0) }, "10:00")
+        XCTAssertTrue(engine.night.plan.isAccepted)
     }
 
-    func testLaunchOptionReadsThePlanState() {
-        let accepted = LaunchOptions(arguments: ["app", "-fixtureServer", "-fixturePlan", "accepted"], environment: [:])
-        XCTAssertEqual(accepted.fixturePlan, "accepted")
-        let plain = LaunchOptions(arguments: ["app", "-fixtureServer"], environment: [:])
-        XCTAssertNil(plain.fixturePlan)
-        let dangling = LaunchOptions(arguments: ["app", "-fixturePlan"], environment: [:])
-        XCTAssertNil(dangling.fixturePlan)
+    /// The day's blocks still on it, in time order.
+    private func titles(on day: String, in container: ModelContainer) throws -> [String] {
+        try container.mainContext.fetch(FetchDescriptor<Block>())
+            .filter { $0.day == day && $0.state != Block.stateNotNeeded }
+            .sorted { $0.startAt < $1.startAt }.map(\.title)
     }
 
-    // MARK: - Place a chunk
-
-    func testGapsAroundBusySpans() {
-        let busy = [
-            NightSlots.Busy(id: "a", title: "A", start: 10 * 60, end: 11 * 60 + 30, area: .education),
-            NightSlots.Busy(id: "b", title: "B", start: 11 * 60, end: 12 * 60, area: .free),
-            NightSlots.Busy(id: "c", title: "C", start: 6 * 60, end: 7 * 60 + 15, area: .neutral),
-            NightSlots.Busy(id: "d", title: "D", start: 21 * 60 + 30, end: 23 * 60, area: .neutral),
-        ]
-        let gaps = NightSlots.gaps(busy: busy)
-        XCTAssertEqual(gaps.map { NightSlots.clock($0.start) + "-" + NightSlots.clock($0.end) },
-                       ["08:00-10:00", "12:00-21:30"])
-        XCTAssertTrue(gaps[0].fits(90))
-        XCTAssertFalse(gaps[0].fits(170))
-        XCTAssertEqual(NightSlots.gaps(busy: []).map(\.minutes), [15 * 60])
-
-        let rows = NightSlots.rows(busy: busy)
-        XCTAssertEqual(rows.map(\.id), ["gap-480", "busy-a", "busy-b", "gap-720", "busy-d"],
-                       "a span wholly before 08:00 is left out")
-        let withEvent = NightSlots.busy(day: "2027-01-13", blocks: [], picks: [], chunks: [],
-                                        events: [NightEvent(start: "14:00", end: "15:00", title: "Lab"),
-                                                 NightEvent(start: "bad", end: "x", title: "Skipped")])
-        XCTAssertEqual(withEvent, [NightSlots.Busy(id: "event-0", title: "Lab", start: 840, end: 900, area: .neutral)])
+    private func isListed(_ id: String, in container: ModelContainer) throws -> Bool {
+        let task = try container.mainContext.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
+        return task.map { PlannerTaskRules.isListed($0) } ?? false
     }
 
-    func testBusySpansComeFromPlacedPicks() {
-        let chunks = [NightChunk(id: "cmoda-03", board: "Module A", code: "MODA", title: "Practice",
-                                 min: 90, first: "", kind: "study")]
-        let picks = [
-            Pick(id: "p1", day: "2027-01-13", type: "chunk", ref: "cmoda-03", slotStart: "10:00", slotMin: 90),
-            Pick(id: "p2", day: "2027-01-13", type: "chunk", ref: "cmoda-03"),
-            Pick(id: "p3", day: "2027-01-13", type: "meal", ref: "Lentil soup", slotStart: "12:00"),
-            Pick(id: "p4", day: "2027-01-13", type: "chunk", ref: "x", removedAt: "2027-01-12T21:00:00Z",
-                 slotStart: "15:00", slotMin: 30),
-            Pick(id: "p5", day: "2027-01-14", type: "chunk", ref: "x", slotStart: "15:00", slotMin: 30),
-        ]
-        let busy = NightSlots.busy(day: "2027-01-13", blocks: [], picks: picks, chunks: chunks)
-        XCTAssertEqual(busy, [NightSlots.Busy(id: "p1", title: "Practice", start: 600, end: 690, area: .education)])
-        XCTAssertEqual(NightSlots.minutes("07:05"), 425)
-        XCTAssertNil(NightSlots.minutes("25:00"))
-        XCTAssertEqual(NightSlots.clock(425), "07:05")
-    }
-
-    // MARK: - Send to Claude (task 5)
-
-    func testClaudePromptNamesTheInboxFile() throws {
-        let prompt = ClaudeHandoff.prompt(day: "2027-01-13")
-        XCTAssertEqual(ClaudeHandoff.inboxPath(day: "2027-01-13"), "Plan/2027-01-13 inbox.md")
-        XCTAssertTrue(prompt.contains("Plan/2027-01-13 inbox.md"))
-        XCTAssertTrue(prompt.contains("plan-day"))
-        XCTAssertTrue(prompt.contains("2027-01-13"))
-        XCTAssertEqual(prompt, "Run plan-day for 2027-01-13. My picks for that day are in the inbox file "
-                       + "\"Plan/2027-01-13 inbox.md\" in my vault: read it first, then propose the day. "
-                       + "When I say yes, write the plan.")
-        // Nothing but the day changes between days: no name, address or module is built in.
-        let other = ClaudeHandoff.prompt(day: "2030-06-01")
-        XCTAssertEqual(other.replacingOccurrences(of: "2030-06-01", with: "2027-01-13"), prompt)
-        XCTAssertFalse(prompt.contains("http"))
-        XCTAssertFalse(prompt.contains("@"))
-    }
-
-    func testClaudeLinkCarriesThePrompt() throws {
-        let prompt = ClaudeHandoff.prompt(day: "2027-01-13")
-        let url = try XCTUnwrap(ClaudeHandoff.appURL(prompt: prompt))
-        XCTAssertEqual(url.scheme, "claude")
-        XCTAssertEqual(url.host, "claude.ai")
-        XCTAssertEqual(url.path, "/new")
-        XCTAssertTrue(url.absoluteString.hasPrefix("claude://claude.ai/new?q=Run%20plan-day"))
-        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        XCTAssertEqual(components.queryItems?.count, 1)
-        XCTAssertEqual(components.queryItems?.first?.name, "q")
-        XCTAssertEqual(components.queryItems?.first?.value, prompt)
-        XCTAssertEqual(ClaudeHandoff.toastText(opened: true), "Pasted to your clipboard")
-        XCTAssertTrue(ClaudeHandoff.toastText(opened: false).hasPrefix("Pasted to your clipboard"))
+    func testOfflineLine() {
+        XCTAssertEqual(NightStatus.offlineLine(waiting: 0), "Offline. Showing what the phone last had.")
+        XCTAssertEqual(NightStatus.offlineLine(waiting: 1), "Offline. 1 change waits to send.")
+        XCTAssertEqual(NightStatus.offlineLine(waiting: 3), "Offline. 3 changes wait to send.")
     }
 
     // MARK: - Today

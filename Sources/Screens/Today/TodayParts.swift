@@ -87,12 +87,12 @@ struct AgendaList<Card: View>: View {
 
     /// The rows in order: a Now line before the first block that starts after now, a slot where
     /// 45 minutes or more are still free (time already gone is never offered), each block but
-    /// the hidden one.
+    /// the hidden one. A day still ahead (its free time starts after now) has no Now line.
     static func rows(_ blocks: [Block], now: Date, hiddenId: String? = nil, freeFrom: Date? = nil,
                      freeUntil: Date? = nil) -> [Row] {
         var out: [Row] = []
         var busyUntil: Date? = freeFrom
-        var placedNow = false
+        var placedNow = freeFrom.map { $0 > now } ?? false
         for block in blocks {
             if let start = block.start {
                 if !placedNow, start > now {

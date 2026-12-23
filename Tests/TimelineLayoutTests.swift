@@ -68,6 +68,12 @@ final class TimelineLayoutTests: XCTestCase {
         // After the last block has started: no Now line at all.
         let late = ISOTime.parse("2027-01-12T14:00:00Z")!
         XCTAssertFalse(AgendaList<EmptyView>.rows(blocks, now: late).map(\.id).contains("now"))
+        // The day before, planning this one: free from waking at 08:00, and no Now line.
+        let evening = ISOTime.parse("2027-01-11T21:00:00Z")!
+        let eight = ISOTime.parse("2027-01-12T08:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: evening, freeFrom: eight, freeUntil: eleven).map(\.id),
+                       ["gap-a", "a", "b", "c", "gap-d", "d", "gap-last"])
+        XCTAssertEqual(AgendaList<EmptyView>.rows([], now: evening, freeFrom: eight, freeUntil: eleven).map(\.id), ["gap-last"])
     }
 
     // MARK: - Slots

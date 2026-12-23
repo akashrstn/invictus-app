@@ -9,8 +9,9 @@ import Foundation
 /// `makeSession()` returns, so nothing touches the network. All state sits behind one lock.
 final class FixtureServer: @unchecked Sendable {
     /// The one the app uses with `-fixtureServer`.
-    static let shared = FixtureServer(supportsPlannerTasks:
-        ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"))
+    static let shared = FixtureServer(
+        supportsPlannerTasks: ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"),
+        tomorrow: ProcessInfo.processInfo.arguments.contains("-fixtureTomorrow"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -53,9 +54,10 @@ final class FixtureServer: @unchecked Sendable {
     private var mealSwaps: [String: String] = [:]
     /// Night 9: the Sunday week (Sources/Fixture/FixtureWeek.swift).
     private var week = FixtureWeek()
-    /// Night 4: the plan state the server shows a little after "Send to Claude" (`-fixturePlan`).
-    private var planAfterSend: (state: String, reasons: [String])?
-    private var inboxSentAt: Date?
+    /// Days he has planned: anything put on one (or sent) counts, as on the real server.
+    private var plannedDays = Set<String>()
+    /// What each place_task made, by action id, so an undo can take it back.
+    private var placedTasks: [String: (block: String, task: [String: Any])] = [:]
     private var inboxSends = 0
     /// N6: captures by id ({type, title, route, state}), the review inbox, and the captures sorted
     /// on their own (newest first), as the night's `inbox` and `sorted`.
@@ -71,16 +73,14 @@ final class FixtureServer: @unchecked Sendable {
     private var uploadCount = 0
     /// N16: search and the Stuck list (Sources/Fixture/FixtureSearch.swift).
     private let searchFixture = FixtureSearch()
-    /// How long after send_inbox the flipped plan state shows: long enough that only a later
-    /// sync (coming back to the front) sees it, not the one that sent the action.
-    static let planDelay: TimeInterval = 8
 
     private static let tableNames = [
         "plans", "blocks", "small_tasks", "inbox_picks", "plan_skips", "deadline_ticks",
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
-    init(supportsPlannerTasks: Bool = true, now: @escaping () -> Date = { AppClock.now() }) {
+    /// `tomorrow`: the day after already holds its routines and fixed event, but nothing of his own.
+    init(supportsPlannerTasks: Bool = true, tomorrow: Bool = false, now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         self.supportsPlannerTasks = supportsPlannerTasks
         let number = FixtureServer.nextNumber()
@@ -88,6 +88,7 @@ final class FixtureServer: @unchecked Sendable {
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
         for name in FixtureServer.tableNames { tables[name] = [] }
         seed()
+        if tomorrow { seedTomorrow() }
         FixtureServer.register(self)
     }
 
@@ -146,18 +147,6 @@ final class FixtureServer: @unchecked Sendable {
 
     /// While true, every action gets the result `error` (the server could not take it just now).
     func setFailActions(_ fail: Bool) { locked { failActions = fail } }
-
-    /// After the next send_inbox (and `planDelay` seconds), the night's plan reads `state`
-    /// ("accepted" or "refused", with reasons). `-fixturePlan accepted|refused` sets it.
-    func setPlanAfterSend(_ state: String, reasons: [String] = []) {
-        locked { planAfterSend = (state: state, reasons: reasons) }
-    }
-
-    /// The reasons a refused fixture plan carries (invented).
-    static let refusedReasons = [
-        "Module A: practice set 3 overlaps the 10:00 lecture",
-        "No meal between 08:00 and 15:00",
-    ]
 
     /// The night as the next sync would send it.
     var night: [String: Any] { locked { nightLocked() } }
@@ -533,9 +522,11 @@ final class FixtureServer: @unchecked Sendable {
         case "missed_tomorrow":
             dropped = missedTomorrowLocked(data)
         case "place_task":
-            dropped = placeTaskLocked(data)
+            dropped = placeTaskLocked(data, actionId: id)
         case "place_chunks":
             dropped = placeChunksLocked(data)
+        case "undo":
+            dropped = undoLocked(data)
         case "add_small_task":
             if let taskId = data["id"] as? String {
                 if row(in: "small_tasks", id: taskId) == nil {
@@ -612,8 +603,8 @@ final class FixtureServer: @unchecked Sendable {
         case "send_inbox":
             if let day = data["day"] as? String, !day.isEmpty {
                 put(["key": "inbox_sent:" + day, "value": stamp()], in: "settings")
-                inboxSentAt = clock()
                 inboxSends += 1
+                placePicksLocked(day: day)
                 dropped = nil
             } else {
                 dropped = "bad day"
@@ -756,15 +747,16 @@ final class FixtureServer: @unchecked Sendable {
         // The review inbox (N6), as the real server sends it: kind, line and choices per item.
         let inbox = reviewRows
 
-        var plan: [String: Any] = ["state": "none", "reasons": [String](), "inbox_version": inboxSends]
-        if let flip = planAfterSend, let sent = inboxSentAt, clock().timeIntervalSince(sent) >= FixtureServer.planDelay {
-            plan["state"] = flip.state
-            plan["reasons"] = flip.reasons
-        }
+        let plan: [String: Any] = ["state": plannedDays.contains(day) ? "accepted" : "none",
+                                   "reasons": [String](), "inbox_version": inboxSends]
+        // A chunk with a block that still counts is no board's next one.
+        let taken = Set((tables["blocks"] ?? []).filter { ($0["state"] as? String) != "not_needed" }
+            .compactMap { $0["chunk_id"] as? String })
+        let chunks = FixtureServer.nightChunks.filter { !taken.contains($0["id"] as? String ?? "") }
         return [
             "day": day,
             "review": ["done": items("done"), "not_needed": items("not_needed"), "carried": carried],
-            "chunks": FixtureServer.nightChunks,
+            "chunks": chunks,
             "meals": FixtureServer.nightMeals,
             "gym_splits": FixtureServer.nightSplits,
             "special_dates": [["date": today, "title": "A friend's birthday"]],
@@ -1040,9 +1032,11 @@ final class FixtureServer: @unchecked Sendable {
         guard let from = ISOTime.parse(block["start_at"] as? String ?? ""),
               let to = ISOTime.parse(block["end_at"] as? String ?? "") else { return "bad slot" }
         let day = DayKey.key(block["day"] as? String ?? today, addingDays: 1)
-        guard let start = DayKey.date(day: day, hour: 8, minute: 0) else { return "bad day" }
+        prepareDayLocked(day)
+        let minutes = Int(to.timeIntervalSince(from) / 60)
+        guard let start = firstGapLocked(day: day, minutes: minutes) else { return "no room" }
         let dropped = addBlockLocked(id: newId, day: day, start: ISOTime.string(from: start),
-                                     minutes: Int(to.timeIntervalSince(from) / 60),
+                                     minutes: minutes,
                                      title: block["title"] as? String ?? "", kind: block["kind"] as? String ?? "life")
         if dropped != nil { return dropped }
         block["state"] = "not_needed"
@@ -1050,19 +1044,96 @@ final class FixtureServer: @unchecked Sendable {
         return nil
     }
 
-    private func placeTaskLocked(_ data: [String: Any]) -> String? {
+    /// The first time on a day long enough, from 08:00.
+    private func firstGapLocked(day: String, minutes: Int) -> Date? {
+        guard let from = DayKey.date(day: day, hour: 8, minute: 0), let latest = DayKey.date(day: day, hour: 23, minute: 0) else { return nil }
+        let busy = (tables["blocks"] ?? []).compactMap { block -> DayMoves.Span? in
+            guard (block["day"] as? String) == day, (block["state"] as? String) != "not_needed",
+                  let start = ISOTime.parse(block["start_at"] as? String ?? ""),
+                  let end = ISOTime.parse(block["end_at"] as? String ?? "") else { return nil }
+            return (start, end)
+        }
+        return DayMoves.nextFree(length: TimeInterval(minutes * 60), from: from, busy: busy, latest: latest)
+    }
+
+    /// The first thing put on tomorrow makes it a planned day, with its fixed event on it.
+    private func prepareDayLocked(_ day: String) {
+        guard day == DayKey.key(today, addingDays: 1), plannedDays.insert(day).inserted else { return }
+        addLabLocked(day: day)
+    }
+
+    /// Tomorrow's fixed event as a block, unless it is there.
+    private func addLabLocked(day: String) {
+        let id = "fixed:\(day):14:00:Module B lab"
+        guard row(in: "blocks", id: id) == nil, let start = DayKey.date(day: day, hour: 14, minute: 0) else { return }
+        _ = addBlockLocked(id: id, day: day, start: ISOTime.string(from: start), minutes: 60, title: "Module B lab", kind: "fixed")
+    }
+
+    /// Tomorrow as the server makes it a day early: the routines and the fixed event.
+    private func seedTomorrow() {
+        let day = DayKey.key(today, addingDays: 1)
+        let routines: [(id: String, hour: Int, minute: Int, length: Int, title: String)] = [
+            ("tomorrow-morning", 8, 0, 15, "Morning"), ("tomorrow-evening", 18, 30, 30, "Evening reset"),
+        ]
+        for routine in routines {
+            guard let start = DayKey.date(day: day, hour: routine.hour, minute: routine.minute) else { continue }
+            _ = addBlockLocked(id: routine.id, day: day, start: ISOTime.string(from: start), minutes: routine.length,
+                               title: routine.title, kind: "health", extra: ["link_type": "routine", "link": routine.title])
+        }
+        addLabLocked(day: day)
+    }
+
+    /// send_inbox: the chunk picks of a day become blocks, each at its own time or the first gap.
+    private func placePicksLocked(day: String) {
+        prepareDayLocked(day)
+        plannedDays.insert(day)
+        for pick in tables["inbox_picks"] ?? [] {
+            guard (pick["day"] as? String) == day, pick["removed_at"] == nil, (pick["type"] as? String) == "chunk",
+                  let pickId = pick["id"] as? String, row(in: "blocks", id: "pick:" + pickId) == nil,
+                  let chunk = FixtureServer.nightChunks.first(where: { ($0["id"] as? String) == (pick["ref"] as? String) }) else { continue }
+            let minutes = pick["slot_min"] as? Int ?? chunk["min"] as? Int ?? 30
+            let slot = (pick["slot_start"] as? String ?? "").split(separator: ":").compactMap { Int($0) }
+            let chosen = slot.count == 2 ? DayKey.date(day: day, hour: slot[0], minute: slot[1]) : nil
+            guard let start = chosen ?? firstGapLocked(day: day, minutes: minutes) else { continue }
+            _ = addBlockLocked(id: "pick:" + pickId, day: day, start: ISOTime.string(from: start), minutes: minutes,
+                               title: chunk["title"] as? String ?? "", kind: chunk["kind"] as? String ?? "life",
+                               extra: ["chunk_id": chunk["id"] ?? "", "first_step": chunk["first"] ?? ""])
+        }
+    }
+
+    /// Takes back a place_task, named "<action id>#undo": the block goes, the to-do is as it was.
+    private func undoLocked(_ data: [String: Any]) -> String? {
+        guard let audit = data["audit_id"] as? String, audit.hasSuffix("#undo"),
+              let placed = placedTasks.removeValue(forKey: String(audit.dropLast("#undo".count))) else { return "nothing to undo" }
+        remove(id: placed.block, from: "blocks")
+        put(placed.task, in: "tasks")
+        return nil
+    }
+
+    private func placeTaskLocked(_ data: [String: Any], actionId: String) -> String? {
         guard let taskId = data["task_id"] as? String, let task = row(in: "tasks", id: taskId) else { return "no such task" }
         guard let id = data["block_id"] as? String, let day = data["day"] as? String,
               let start = data["start_at"] as? String, let minutes = data["minutes"] as? Int else { return "bad minutes" }
+        // It has a time already.
+        guard task["anchor"] == nil else { return "job already placed" }
+        prepareDayLocked(day)
         let title = task["title"] as? String ?? ""
-        return addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
-                              extra: ["link_type": "routine", "link": title])
+        let dropped = addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
+                                     extra: ["link_type": "routine", "link": title])
+        if dropped != nil { return dropped }
+        placedTasks[actionId] = (block: id, task: task)
+        var placed = task
+        placed["due_day"] = day
+        placed["anchor"] = ISOTime.parse(start).map { TimelineLayout.clock($0) }
+        put(placed, in: "tasks")
+        return nil
     }
 
     private func placeChunksLocked(_ data: [String: Any]) -> String? {
         guard let day = data["day"] as? String, let items = data["items"] as? [[String: Any]], !items.isEmpty else {
             return "no items"
         }
+        prepareDayLocked(day)
         for item in items {
             guard let ref = item["chunk"] as? String, let id = item["block_id"] as? String,
                   let start = item["start_at"] as? String,
@@ -1233,8 +1304,8 @@ final class FixtureServer: @unchecked Sendable {
                  "version": 1], in: "tasks")
         }
 
-        // One chunk already placed for tomorrow, so the night screen shows a picked chunk and
-        // the place-a-chunk sheet shows a block between gaps.
+        // One chunk picked for tomorrow before the screen placed things at once: opening Plan
+        // tomorrow puts it on the day at 10:00.
         put(["id": "5d1f7c3e-8a2b-4c6d-9e0f-000000000201", "day": DayKey.key(today, addingDays: 1),
              "type": "chunk", "ref": "cmoda-03", "at": stamp(), "slot_start": "10:00", "slot_min": 90],
             in: "inbox_picks")

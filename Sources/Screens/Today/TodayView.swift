@@ -145,7 +145,7 @@ struct TodayView: View {
             openReplan()
         }
         .fullScreenCover(isPresented: $showingNight) {
-            NightView(onClose: { showingNight = false })
+            NightView(openDay: openDay(currentNow), onClose: { showingNight = false })
                 .environment(model)
                 .modelContainer(model.container)
         }

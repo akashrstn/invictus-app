@@ -41,6 +41,12 @@ struct ActionDraft {
              "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
         ]])
     }
+    /// Takes back a to-do just placed: the server puts back every row that action wrote, so the
+    /// to-do is on the list again ("not needed" would leave it tied to its old time). The server
+    /// names a change by its audit id, which starts with the action's id. `block_id` is for the phone.
+    static func undoPlacing(actionId: String, blockId: String) -> ActionDraft {
+        ActionDraft(type: "undo", data: ["audit_id": actionId + "#undo", "block_id": blockId])
+    }
 
     static func addSmallTask(id: String, title: String, area: String, module: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "title": title, "area": area]
@@ -129,7 +135,7 @@ struct ActionDraft {
     }
 
     static func removePick(_ id: String) -> ActionDraft { ActionDraft(type: "remove_pick", data: ["pick_id": id]) }
-    /// "Send to Claude": the server renders the day's inbox file.
+    /// Plan tomorrow is done: the server marks the day planned and places picks that have no block yet.
     static func sendInbox(day: String) -> ActionDraft { ActionDraft(type: "send_inbox", data: ["day": day]) }
     /// "Not tonight", with a reason of 3 characters or more.
     static func skipPlan(day: String, reason: String) -> ActionDraft {
@@ -276,7 +282,7 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetPick
             action.targetId = data["pick_id"] as? String
             action.optimisticValue = "removed"
-        case "missed_tomorrow":
+        case "missed_tomorrow", "undo":
             action.targetKind = QueuedAction.targetBlock
             action.targetId = data["block_id"] as? String
             action.optimisticValue = Block.stateNotNeeded
@@ -689,7 +695,7 @@ final class ActionQueue {
         case "send_inbox": what = "Sending the inbox"
         case "skip_plan": what = "Not tonight"
         case "add_capture": what = "A capture"
-        case "undo_capture": what = "An undo"
+        case "undo_capture", "undo": what = "An undo"
         case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
         default: what = "A change"
         }
