@@ -5,15 +5,13 @@ struct PlannedNotification: Equatable {
     enum When: Equatable {
         /// Once, at this moment.
         case at(Date)
-        /// Every day at this clock time.
-        case daily(hour: Int, minute: Int)
     }
 
     let id: String
     let title: String
     let body: String
     let when: When
-    /// "BLOCK" for a block (it carries the "Start timer" action); nil for the daily ones.
+    /// "BLOCK" for a block (it carries the "Start timer" action); nil for the morning and evening ones.
     let category: String?
     /// The block it is about, sent back in userInfo as `block_id`.
     let blockId: String?
@@ -21,27 +19,54 @@ struct PlannedNotification: Equatable {
     var silent: Bool = false
 }
 
-/// Works out which notifications should be pending: one 5 minutes before each planned block,
-/// plus the 06:00 and 22:00 daily ones, plus a silent one at 00:00 on each special date ahead.
-/// iOS keeps at most 64 pending, so the daily ones are always kept, then the nearest special dates
-/// (at most `specialLimit`), and the nearest blocks fill the rest.
+/// What the phone knows about the days ahead, beyond their blocks: it holds only today and tomorrow.
+struct PlanKnowledge: Equatable {
+    /// The setting the server sends with his usual wake time, "HH:MM".
+    static let wakeKey = "rhythm_wake"
+
+    var wake: String? = nil
+    /// Days the server says are planned (it does not count a day that only holds routines).
+    var plannedDays: Set<String> = []
+    /// The last day the server has told the phone about; nothing is known of the days after it.
+    var through: String? = nil
+
+    init(wake: String? = nil, plannedDays: Set<String> = [], through: String? = nil) {
+        self.wake = wake
+        self.plannedDays = plannedDays
+        self.through = through
+    }
+
+    /// From the last sync's night and lock objects.
+    init(night: NightPayload, lock: LockCache?, wake: String?) {
+        self.wake = wake
+        if night.hasDay && night.plan.isAccepted { plannedDays.insert(night.day) }
+        if let lock {
+            if lock.planForToday, let day = lock.serverToday { plannedDays.insert(day) }
+            if lock.planForTargetDay, let day = lock.serverTargetDay { plannedDays.insert(day) }
+        }
+        through = night.hasDay ? night.day : lock?.serverTargetDay
+    }
+}
+
+/// Works out which notifications should be pending: one 5 minutes before each planned block, the
+/// morning and evening ones for the next 7 days, and a silent one at 00:00 on each special date
+/// ahead. iOS keeps at most 64 pending, so the morning and evening ones are always kept, then the
+/// nearest special dates (at most `specialLimit`), and the nearest blocks fill the rest.
 enum NotificationPlan {
     static let limit = 64
     static let lead: TimeInterval = 5 * 60
     static let blockCategory = "BLOCK"
     static let startTimerAction = "START_TIMER"
-    static let morningId = "daily-morning"
-    static let eveningId = "daily-evening"
+    /// Each is followed by its day key.
+    static let morningId = "daily-morning-"
+    static let eveningId = "daily-evening-"
+    static let dailyDays = 7
     static let specialLimit = 8
 
     static func make(blocks: [Block], now: Date, calendar: Calendar = DayKey.calendar,
-                     specialDates: [SpecialDate] = []) -> [PlannedNotification] {
-        let daily = [
-            PlannedNotification(id: morningId, title: "Good morning", body: "Your day is ready.",
-                                when: .daily(hour: 6, minute: 0), category: nil, blockId: nil),
-            PlannedNotification(id: eveningId, title: "Good evening", body: "Time to plan tomorrow.",
-                                when: .daily(hour: 22, minute: 0), category: nil, blockId: nil),
-        ]
+                     specialDates: [SpecialDate] = [],
+                     known: PlanKnowledge = PlanKnowledge()) -> [PlannedNotification] {
+        let daily = dailyNotifications(blocks: blocks, now: now, known: known)
 
         var upcoming: [(start: Date, block: Block)] = []
         for block in blocks where block.state == Block.statePlanned {
@@ -61,6 +86,67 @@ enum NotificationPlan {
                                        category: blockCategory, blockId: item.block.id)
         }
         return daily + specials + forBlocks
+    }
+
+    /// The morning and evening ones in the next 7 days, each once: a repeating one would go on
+    /// saying the same thing whatever had been planned.
+    static func dailyNotifications(blocks: [Block], now: Date, known: PlanKnowledge) -> [PlannedNotification] {
+        let byDay = Dictionary(grouping: blocks, by: { $0.day })
+        let today = DayKey.key(for: now)
+        let last = now.addingTimeInterval(TimeInterval(dailyDays) * 86_400)
+        var items: [PlannedNotification] = []
+        for offset in 0...dailyDays {
+            let day = DayKey.key(today, addingDays: offset)
+            let next = DayKey.key(day, addingDays: 1)
+            let morning = morningNotification(day: day, blocks: byDay[day] ?? [], known: known)
+            let evening = eveningNotification(day: day, next: next, nextBlocks: byDay[next] ?? [], known: known)
+            for item in [morning, evening].compactMap({ $0 }) {
+                if case .at(let moment) = item.when, moment > now, moment <= last { items.append(item) }
+            }
+        }
+        return items
+    }
+
+    /// At his wake time (06:00 when the server sent none), or when the first block starts if that is
+    /// sooner. None on a day the phone knows to be empty.
+    private static func morningNotification(day: String, blocks: [Block], known: PlanKnowledge) -> PlannedNotification? {
+        let wake = known.wake.flatMap { LockDecider.minutes(of: $0) } ?? 6 * 60
+        guard let wakeAt = DayKey.date(day: day, hour: wake / 60, minute: wake % 60) else { return nil }
+        let first = blocks.filter { $0.state != Block.stateNotNeeded }.compactMap { $0.start }.min()
+        let body: String
+        if first != nil {
+            body = isPlanned(day: day, blocks: blocks, known: known)
+                ? "Your day is ready." : "Today is not planned yet. Open Invictus to plan it."
+        } else if blocks.isEmpty && !isKnown(day, known: known) {
+            body = "Open Invictus to see your day."
+        } else {
+            return nil
+        }
+        let moment = first.map { min($0, wakeAt) } ?? wakeAt
+        return PlannedNotification(id: morningId + day, title: "Good morning", body: body,
+                                   when: .at(moment), category: nil, blockId: nil)
+    }
+
+    /// At 22:00, unless the next day is planned.
+    private static func eveningNotification(day: String, next: String, nextBlocks: [Block],
+                                            known: PlanKnowledge) -> PlannedNotification? {
+        if isPlanned(day: next, blocks: nextBlocks, known: known) { return nil }
+        guard let moment = DayKey.date(day: day, hour: 22, minute: 0) else { return nil }
+        let isSure = !nextBlocks.isEmpty || isKnown(next, known: known)
+        return PlannedNotification(id: eveningId + day, title: "Good evening",
+                                   body: isSure ? "Time to plan tomorrow." : "Is tomorrow planned? Open Invictus to check.",
+                                   when: .at(moment), category: nil, blockId: nil)
+    }
+
+    /// The server's word, or a block only a plan makes: routines and fixed events are put on a day
+    /// before he has planned it.
+    private static func isPlanned(day: String, blocks: [Block], known: PlanKnowledge) -> Bool {
+        known.plannedDays.contains(day) || blocks.contains { $0.linkType != "routine" && $0.kind != "fixed" }
+    }
+
+    private static func isKnown(_ day: String, known: PlanKnowledge) -> Bool {
+        guard let through = known.through else { return false }
+        return day <= through
     }
 
     /// One silent notification at 00:00 (the calendar's time zone) on each special date still

@@ -179,35 +179,49 @@ final class AppModel {
         focus.start(block: block)
     }
 
-    /// After every successful sync: the pending notifications are rebuilt from the cached blocks
-    /// (and the focus timer's end notification put back).
+    /// After every successful sync.
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
-        let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
+        rebuildAlerts()
+    }
+
+    /// After a sync, and at once when a block is ticked, started or moved here (online or not): the
+    /// pending notifications are rebuilt from the cached blocks (and the focus timer's end
+    /// notification put back), and the widget gets its new blocks.
+    private func rebuildAlerts() {
+        let context = container.mainContext
+        let blocks = (try? context.fetch(FetchDescriptor<Block>())) ?? []
         // Most syncs (one after every tap) change nothing the notifications or the widget show.
         let night = engine?.night ?? .empty
-        let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date())
+        let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
+        let lock = (try? context.fetch(FetchDescriptor<LockCache>()))?.first
+        let known = PlanKnowledge(night: night, lock: lock,
+                                  wake: settings.first { $0.key == PlanKnowledge.wakeKey }?.value)
+        let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
+                                                   known: known)
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
-            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates)
+            notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates, known: known)
             focus.rescheduleEnd()
         }
-        // The home screen widget's current and next block (not when hosting unit tests).
+        // The home screen widget's blocks (not when hosting unit tests).
         if !options.isUnitTestHost {
             WidgetSync.write(blocks: blocks, now: Date())
         }
     }
 
     /// What the notifications and the widget are built from: each block's id, day, times, state,
-    /// title and first step, the special dates, and today's day key (so a new day rebuilds them).
+    /// title, link and first step, the special dates, what is known about the days ahead, and today's
+    /// day key (so a new day rebuilds them).
     @ObservationIgnored private var lastScheduleSignature: String?
 
-    static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date) -> String {
-        var parts = [DayKey.key(for: now)]
+    static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date,
+                                  known: PlanKnowledge = PlanKnowledge()) -> String {
+        var parts = [DayKey.key(for: now), known.wake ?? "", known.through ?? ""] + known.plannedDays.sorted()
         for b in blocks.sorted(by: { $0.id < $1.id }) {
-            parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.firstStep ?? ""].joined(separator: "\u{1F}"))
+            parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.kind, b.linkType, b.firstStep ?? ""].joined(separator: "\u{1F}"))
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
         return parts.joined(separator: "\u{1E}")
@@ -225,6 +239,7 @@ final class AppModel {
         let api = APIClient(baseURL: url, session: makeSession(), token: { store.token })
         let made = SyncEngine(container: container, api: api)
         made.onSynced = { [weak self] in self?.syncFinished() }
+        made.queue.onBlocksChanged = { [weak self] in self?.rebuildAlerts() }
         made.queue.onApplied = { [weak self] action, result in
             self?.capture.actionApplied(type: action.type, result: result)
         }
@@ -242,6 +257,10 @@ final class AppModel {
         let mealStore = meals
         made.onMeals = { payload in mealStore.serverUpdate(payload) }
         meals.perform = { [weak made] draft in made?.perform(draft) }
+        made.queue.onRefused = { draft, later in
+            routineStore.refused(draft, later: later)
+            mealStore.refused(draft, later: later)
+        }
         let weekStore = week
         made.onWeek = { payload in weekStore.serverUpdate(payload) }
         week.perform = { [weak made] draft in made?.perform(draft) }

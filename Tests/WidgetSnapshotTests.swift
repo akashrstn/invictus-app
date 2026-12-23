@@ -88,7 +88,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNil(WidgetSnapshotStore.read(from: folder.appendingPathComponent("missing.json")))
     }
 
-    func testBlocksToItemsSkipFinishedAndOtherDays() {
+    func testBlocksToItemsSkipFinishedAndKeepTomorrow() throws {
         let blocks = [
             Block(id: "1", day: "2027-01-12", startAt: "2027-01-12T07:00:00Z", endAt: "2027-01-12T07:30:00Z",
                   title: "Porridge", kind: "health", linkType: "recipe", state: "done"),
@@ -100,9 +100,18 @@ final class WidgetSnapshotTests: XCTestCase {
             Block(id: "5", day: "2027-01-13", startAt: "2027-01-13T08:00:00Z", endAt: "2027-01-13T09:00:00Z",
                   title: "Tomorrow", kind: "life"),
         ]
-        let items = WidgetSync.items(from: blocks, day: "2027-01-12")
-        XCTAssertEqual(items.map { $0.title }, ["Module A: read chapter 2"])
+        let items = WidgetSync.items(from: blocks)
+        XCTAssertEqual(items.map { $0.title }, ["Module A: read chapter 2", "Tomorrow"])
         XCTAssertEqual(items.first?.areaHex, "#E3175B")
         XCTAssertEqual(items.first?.firstStep, "Open the book at page 31")
+
+        // Written this evening and never again: tomorrow morning is still right.
+        let evening = try XCTUnwrap(ISOTime.parse("2027-01-12T21:00:00Z"))
+        let morning = try XCTUnwrap(ISOTime.parse("2027-01-13T08:10:00Z"))
+        let snapshot = WidgetSnapshot.make(items: items, at: evening)
+        XCTAssertNil(snapshot.current)
+        XCTAssertEqual(snapshot.next?.title, "Tomorrow")
+        XCTAssertEqual(snapshot.later?.map { $0.title }, ["Tomorrow"], "today's past blocks are left out")
+        XCTAssertEqual(snapshot.shown(at: morning).now?.title, "Tomorrow")
     }
 }
