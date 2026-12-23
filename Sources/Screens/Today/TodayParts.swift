@@ -587,6 +587,7 @@ struct NightEntryRow: View {
 
 /// No blocks for today.
 struct PlanningStub: View {
+    let onPlan: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -595,17 +596,33 @@ struct PlanningStub: View {
             Text("No plan for today yet")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
-            Text("Tap + to add something with a time, or plan tomorrow.")
+            Text("Put the first thing on it, from your boards or your to-dos.")
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Plan today", action: onPlan)
+                .buttonStyle(PillButtonStyle())
+                .padding(.top, Tokens.Space.s2)
+                .accessibilityIdentifier("today.plan")
         }
         .padding(Tokens.Space.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper2))
         .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous)
             .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.planning")
+    }
+}
+
+/// Captures the server could not sort on its own wait here at any hour.
+struct ReviewRow: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        ChoiceRow(title: count == 1 ? "1 thing to sort" : "\(count) things to sort", value: "", symbol: "tray",
+                  id: "today.review", action: action)
     }
 }
 
@@ -644,9 +661,13 @@ struct DueSection: View {
                             Text(deadline.title)
                                 .scaledFont(Tokens.Text.md, weight: .semibold)
                                 .foregroundStyle(palette.ink)
-                            Text(TimelineLayout.dueLabel(deadline.due, today: today))
-                                .scaledFont(Tokens.Text.sm)
-                                .foregroundStyle(palette.muted)
+                            if deadline.due < today && !deadline.ticked {
+                                WarningChip(text: TimelineLayout.dueLabel(deadline.due, today: today))
+                            } else {
+                                Text(TimelineLayout.dueLabel(deadline.due, today: today))
+                                    .scaledFont(Tokens.Text.sm)
+                                    .foregroundStyle(palette.muted)
+                            }
                         }
                         Spacer(minLength: 0)
                     }

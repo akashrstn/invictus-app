@@ -68,16 +68,20 @@ extension AppModel {
         engine?.addToDay(title: title, area: area, start: start, minutes: minutes)
     }
 
-    /// A to-do already on the list, onto a day at a time.
-    func place(taskId: String, start: Date, minutes: Int) {
-        engine?.perform(.placeTask(taskId, blockId: UUID().uuidString.lowercased(), day: DayKey.key(for: start),
-                                   start: start, minutes: minutes))
+    /// A to-do already on the list, onto a day at a time. Answers with its block's id.
+    @discardableResult
+    func place(taskId: String, start: Date, minutes: Int) -> String {
+        let blockId = UUID().uuidString.lowercased()
+        engine?.perform(.placeTask(taskId, blockId: blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
+        return blockId
     }
 
-    /// A board's next chunk, onto a day at a time.
-    func place(chunk: NightChunk, start: Date, minutes: Int) {
-        engine?.perform(.placeChunk(chunk, blockId: UUID().uuidString.lowercased(), day: DayKey.key(for: start),
-                                    start: start, minutes: minutes))
+    /// A board's next chunk, onto a day at a time. Answers with its block's id.
+    @discardableResult
+    func place(chunk: NightChunk, start: Date, minutes: Int) -> String {
+        let blockId = UUID().uuidString.lowercased()
+        engine?.perform(.placeChunk(chunk, blockId: blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
+        return blockId
     }
 }
 

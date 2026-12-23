@@ -41,6 +41,11 @@ struct ActionDraft {
              "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
         ]])
     }
+    /// Puts back every row an earlier action wrote. The server names a change by its audit id, which
+    /// starts with the action's id. `block_id` is for the phone, which takes that block off the day.
+    static func undoAction(_ actionId: String, blockId: String) -> ActionDraft {
+        ActionDraft(type: "undo", data: ["audit_id": actionId + "#undo", "block_id": blockId])
+    }
 
     /// A day's times. A field not named is left as it was; a nil time goes back to the usual one.
     enum DayTimeField: String {
@@ -141,7 +146,7 @@ struct ActionDraft {
     }
 
     static func removePick(_ id: String) -> ActionDraft { ActionDraft(type: "remove_pick", data: ["pick_id": id]) }
-    /// "Send to Claude": the server renders the day's inbox file.
+    /// Plan tomorrow is done: the server marks the day planned and places picks that have no block yet.
     static func sendInbox(day: String) -> ActionDraft { ActionDraft(type: "send_inbox", data: ["day": day]) }
     /// "Not tonight", with a reason of 3 characters or more.
     static func skipPlan(day: String, reason: String) -> ActionDraft {
@@ -196,6 +201,9 @@ final class ActionQueue {
     @ObservationIgnored private var endedHere = Set<String>()
     @ObservationIgnored private var nextOrder = 0
     @ObservationIgnored private var isFlushing = false
+    /// To-dos put on a day since the app opened, by block id: the ids of the place_task and of
+    /// every move after it, so `unplace` can take them back in order.
+    @ObservationIgnored private var placings: [String: [String]] = [:]
 
     init(context: ModelContext, api: APIClient, now: @escaping () -> Date = { AppClock.now() }) {
         self.context = context
@@ -244,6 +252,7 @@ final class ActionQueue {
         if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
         try context.save()
         pendingCount += 1
+        trackPlacing(action)
         return action
     }
 
@@ -251,6 +260,29 @@ final class ActionQueue {
     /// from the laptop. True once for each time.
     func takeEndedHere(_ blockId: String) -> Bool {
         endedHere.remove(blockId) != nil
+    }
+
+    /// The server undoes a change only while the row is as that change left it, so anything but a
+    /// move (a start, a tick, a replan) ends the trail.
+    private func trackPlacing(_ action: QueuedAction) {
+        if action.targetKind == QueuedAction.targetReplan { placings = [:] }
+        guard let block = action.targetId else { return }
+        switch action.type {
+        case "place_task": placings[block] = [action.id]
+        case "move_block": placings[block]?.append(action.id)
+        default: if action.targetKind == QueuedAction.targetBlock { placings[block] = nil }
+        }
+    }
+
+    /// Takes a to-do off the day it was put on and leaves it on the list, by undoing what was done
+    /// to it, last first ("not needed" would leave it tied to its old time, on no list). False, and
+    /// nothing queued, when it was not placed since the app opened or has been started or ticked.
+    func unplace(_ blockId: String) -> Bool {
+        guard let trail = placings.removeValue(forKey: blockId) else { return false }
+        for id in trail.reversed() {
+            guard (try? enqueue(.undoAction(id, blockId: blockId))) != nil else { return false }
+        }
+        return true
     }
 
     /// Works out which cached row the action changes and what it sets there.
@@ -300,7 +332,7 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetPick
             action.targetId = data["pick_id"] as? String
             action.optimisticValue = "removed"
-        case "missed_tomorrow":
+        case "missed_tomorrow", "undo":
             action.targetKind = QueuedAction.targetBlock
             action.targetId = data["block_id"] as? String
             action.optimisticValue = Block.stateNotNeeded
@@ -665,6 +697,8 @@ final class ActionQueue {
                     }
                     context.delete(action)
                 case "dropped":
+                    // The server never did it, so there is nothing of it to undo.
+                    if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
                     if QueuedAction.orderedTargets.contains(action.targetKind) {
                         try revertDroppedOrderedAction(action)
                     } else {
@@ -771,7 +805,7 @@ final class ActionQueue {
         case "send_inbox": what = "Sending the inbox"
         case "skip_plan": what = "Not tonight"
         case "add_capture": what = "A capture"
-        case "undo_capture": what = "An undo"
+        case "undo_capture", "undo": what = "An undo"
         case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
         default: what = "A change"
         }

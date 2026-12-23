@@ -87,6 +87,12 @@ final class TimelineLayoutTests: XCTestCase {
         let nightBefore = ISOTime.parse("2027-01-11T22:00:00Z")!
         XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: nightBefore, freeFrom: blocks[0].start).map(\.id),
                        ["a", "b", "c", "gap-d", "d"])
+        // The day before, planning this one: free from waking at 08:00, and no Now line.
+        let evening = ISOTime.parse("2027-01-11T21:00:00Z")!
+        let eight = ISOTime.parse("2027-01-12T08:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: evening, freeFrom: eight, freeUntil: eleven).map(\.id),
+                       ["gap-a", "a", "b", "c", "gap-d", "d", "gap-last"])
+        XCTAssertEqual(AgendaList<EmptyView>.rows([], now: evening, freeFrom: eight, freeUntil: eleven).map(\.id), ["gap-last"])
     }
 
     @MainActor

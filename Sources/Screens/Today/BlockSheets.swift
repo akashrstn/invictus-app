@@ -67,12 +67,14 @@ struct ChoiceRow: View {
     }
 }
 
-/// Another time for a block: the next free time, tomorrow, or a time he picks (which lands on the
+/// Another time for a block: the next free time, the day after, or a time he picks (which lands on the
 /// nearest free time if something is there).
 struct RescheduleSheet: View {
     let title: String
     let minutes: Int
     let nextFree: Date?
+    /// The day after the block's own: "Tomorrow" from Today, the weekday from Plan tomorrow.
+    let nextDay: String
     /// Where a picked time really lands.
     let landing: (Date) -> Date?
     let onMove: (Date) -> Void
@@ -84,11 +86,12 @@ struct RescheduleSheet: View {
     @State private var picked: Date
     @Environment(\.colorScheme) private var scheme
 
-    init(title: String, minutes: Int, start: Date, nextFree: Date?, landing: @escaping (Date) -> Date?,
-         onMove: @escaping (Date) -> Void, onTomorrow: (() -> Void)?) {
+    init(title: String, minutes: Int, start: Date, nextFree: Date?, nextDay: String = "Tomorrow",
+         landing: @escaping (Date) -> Date?, onMove: @escaping (Date) -> Void, onTomorrow: (() -> Void)?) {
         self.title = title
         self.minutes = minutes
         self.nextFree = nextFree
+        self.nextDay = nextDay
         self.landing = landing
         self.onMove = onMove
         self.onTomorrow = onTomorrow
@@ -109,7 +112,7 @@ struct RescheduleSheet: View {
                 if let nextFree { onMove(nextFree) }
             }
             if let onTomorrow {
-                ChoiceRow(title: "Tomorrow", value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
+                ChoiceRow(title: nextDay, value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
             }
             HStack {
                 Text("Pick a time")
@@ -123,7 +126,7 @@ struct RescheduleSheet: View {
             }
             .padding(.horizontal, Tokens.Space.s4)
             .frame(minHeight: Tokens.Size.tabbar)
-            Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left today") {
+            Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left that day") {
                 if let lands { onMove(lands) }
             }
             .buttonStyle(PillButtonStyle())

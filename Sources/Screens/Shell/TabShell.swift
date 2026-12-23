@@ -32,6 +32,7 @@ struct TabShell: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: AppTab
+    @State private var visited: Set<AppTab> = []
     @State private var tabBar = TabBarState()
     @State private var showingCapture = false
     /// The 22:00 lock's current screen (Sources/Lock).
@@ -70,7 +71,7 @@ struct TabShell: View {
 
             // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
             if let toast = model.capture.toast {
-                ToastLine(text: toast.line, id: "capture.toast", actionTitle: "Undo") {
+                ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
                     model.capture.undo(toast)
                 }
                 .padding(.horizontal, Tokens.Space.s4)
@@ -140,12 +141,15 @@ struct TabShell: View {
         )
     }
 
-    /// All three screens stay built, so a tab switch only shows another one: no rebuild, no fade.
+    /// A screen is built the first time it is shown, so the app opens on one, and stays built after
+    /// that: going back only shows it again, with no rebuild and no fade.
     private var screen: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
                 let shown = tab == selection
-                tabScreen(tab)
+                Group {
+                    if shown || visited.contains(tab) { tabScreen(tab) }
+                }
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)
@@ -155,6 +159,7 @@ struct TabShell: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Duration.micro), value: selection)
+        .onChange(of: selection, initial: true) { _, tab in visited.insert(tab) }
     }
 
     @ViewBuilder

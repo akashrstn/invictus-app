@@ -127,8 +127,8 @@ struct BlockCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
         // A finished block fades its fill, not its text, so the title still reads (7:1 or more).
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill))
-        .opacity(block.isFinished ? 0.75 : 1)
+        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill)
+            .opacity(block.isFinished ? 0.75 : 1))
         .animation(Motion.state(reduceMotion), value: expanded)
     }
 

@@ -1,126 +1,116 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
-/// The night screen's four steps, one open at a time (design pick 7C).
-enum NightStep: Int, CaseIterable, Identifiable {
-    case review, chunks, extras, inbox
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .review: return "Today in review"
-        case .chunks: return "Next chunks"
-        case .extras: return "Meals, gym and wishes"
-        case .inbox: return "Review and send"
-        }
-    }
-
-    var key: String {
-        switch self {
-        case .review: return "review"
-        case .chunks: return "chunks"
-        case .extras: return "extras"
-        case .inbox: return "inbox"
-        }
-    }
-}
-
-/// Planning tomorrow, at night. Reads the `night` object of the last sync (cached in SyncState)
-/// and the picks for its day, and sends picks as actions:
-/// 1. today in review: done, not needed, carried;
-/// 2. the next chunk of each board as blocks: picked ones in their area colour with a tick,
-///    the rest neutral with a length chip; tapping one opens the place-a-chunk sheet;
-/// 3. meals from the recipe names, the gym split for tomorrow, typed wishes;
-/// 4. the review inbox and "Send to Claude".
-/// An accepted plan for the day shows "Tomorrow is planned"; a refused one shows its reasons.
+/// Plan tomorrow: the day after the one he has open, planned here and nowhere else. On top is that
+/// day as it already stands (routines and fixed events too): blocks drag, swipe and move as on
+/// Today, and a free slot can be tapped to fill. Below wait the next chunk of each board and the
+/// open to-dos: one tap puts one in the first free time, its clock picks another. Everything goes
+/// onto the day as he taps, so there is nothing to send at the end. Today in review, the meals and
+/// gym, and the ideas inbox are folded under that.
 /// The lock gate shows it as `NightView()`; Today opens it with a close button.
 struct NightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isSnapshot) private var isSnapshot
-    @Query private var syncStates: [SyncState]
-    @Query private var picks: [Pick]
     @Query private var blocks: [Block]
+    @Query private var tasks: [PlannerTask]
+    @Query private var picks: [Pick]
+    @Query private var settings: [Setting]
+    @Query private var dayRows: [DaySetting]
+    @Query private var syncStates: [SyncState]
 
-    @State private var open: NightStep
-    @State private var placing: NightChunk?
-    @State private var wish: String
-    @State private var toast: String?
-    @State private var toastToken = 0
+    @State private var open: Set<NightFold>
+    /// The block whose other time he is choosing.
+    @State private var rescheduleId: String?
+    /// The free slot he tapped.
+    @State private var slot: NightSlot?
+    /// The waiting row whose clock he tapped.
+    @State private var timing: NightRow?
+    @State private var showingAllTasks = false
+    @State private var sentPicks = false
 
+    private let openDay: String?
     private let onClose: (() -> Void)?
 
-    init(step: NightStep = .review, wish: String = "", onClose: (() -> Void)? = nil) {
-        _open = State(initialValue: step)
-        _wish = State(initialValue: wish)
+    /// `openDay` is the day Today shows; nil works it out from the setting and the clock.
+    init(openDay: String? = nil, open: Set<NightFold> = [], onClose: (() -> Void)? = nil) {
+        self.openDay = openDay
         self.onClose = onClose
+        _open = State(initialValue: open)
     }
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
-    private var night: NightPayload { NightPayload.fromCache(syncStates.first?.nightJSON) }
+    /// The engine holds the decoded night; the cache stands in where there is no engine.
+    private var night: NightPayload { model.engine?.night ?? NightPayload.fromCache(syncStates.first?.nightJSON) }
 
-    /// The day being planned: the server's, or tomorrow when it has sent none.
-    private var day: String {
-        let night = self.night
-        return night.hasDay ? night.day : DayKey.key(DayKey.key(for: Date()), addingDays: 1)
+    private var today: String {
+        let now = AppClock.now()
+        return openDay ?? OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
+                                        wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
     }
 
-    private var dayPicks: [Pick] {
-        let day = self.day
-        return picks.filter { $0.day == day && $0.isActive }.sorted { $0.id < $1.id }
-    }
+    /// The day being planned.
+    private var target: String { OpenDay.following(today, now: AppClock.now()) }
+
+    private var times: DayTimes { DayTimes(rows: dayRows, settings: settings) }
+
+    // MARK: - Page
 
     var body: some View {
-        let night = self.night
         ScreenScroll {
-            VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+            VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 header
-                if night.plan.isAccepted && night.day == day {
-                    PlannedCard(onClose: onClose)
-                } else {
-                    if night.plan.isRefused {
-                        RefusedCard(reasons: night.plan.reasons)
-                    }
-                    ForEach(NightStep.allCases) { step in
-                        stepCard(step, night: night)
-                    }
+                DayTimesCard(day: target)
+                OverflowRow(day: target, now: AppClock.now())
+                NightStatus()
+                if let special = night.specialDate(on: target)?.title, !special.isEmpty {
+                    BannerCard(text: special)
                 }
+                dayList
+                waiting
+                folds
+                if onClose == nil { doneButton }
             }
             .padding(Tokens.Space.s4)
             .padding(.top, Tokens.Space.s3)
-            .padding(.bottom, 120)
+            // Under the lock the + floats over the foot of the page.
+            .padding(.bottom, onClose == nil ? 120 : Tokens.Space.s4)
         }
         .background(palette.paper.ignoresSafeArea())
         // Paper over the status bar, so the page does not scroll under the clock (testers, 5 Dec).
         .overlay(alignment: .top) {
             palette.paper.ignoresSafeArea(edges: .top).frame(height: 0)
         }
-        .overlay(alignment: .bottom) {
-            if let toast {
-                ToastLine(text: toast, id: "night.toast")
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.bottom, Tokens.Space.s6)
-                    .transition(.opacity)
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if onClose != nil { foot }
         }
-        .sheet(item: $placing) { chunk in
-            PlaceChunkSheet(chunk: chunk, day: day,
-                            busy: NightSlots.busy(day: day, blocks: blocks, picks: dayPicks, chunks: night.chunks,
-                                                 events: night.events),
-                            onPlace: { slot in
-                                place(chunk, slot: slot)
-                                placing = nil
-                            },
-                            onCancel: { placing = nil })
+        .animation(Motion.state(reduceMotion), value: model.undo.toast)
+        .task { sendWaitingPicks() }
+        .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
+            rescheduleSheet
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $slot) { slot in
+            FillSlotSheet(start: slot.start, end: slot.end, onClose: { self.slot = nil })
+                .environment(model)
+                .modelContainer(model.container)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: $timing) { row in
+            NightTimeSheet(row: row,
+                           openings: { NightPlan.openings(minutes: $0, window: window, busy: busy()) },
+                           landing: { landing(near: $0, length: TimeInterval($1 * 60)) },
+                           onPlace: { start, minutes in
+                               timing = nil
+                               place(row, at: start, minutes: minutes)
+                           })
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
-
-    // MARK: - Header
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
@@ -128,11 +118,13 @@ struct NightView: View {
                 Text("Plan tomorrow")
                     .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen.night")
-                Text(TodayView.title(dayKey: day))
+                Text(TodayView.title(dayKey: target))
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("night.day")
             }
             Spacer(minLength: 0)
@@ -151,520 +143,358 @@ struct NightView: View {
         }
     }
 
-    // MARK: - Steps
-
-    private func stepCard(_ step: NightStep, night: NightPayload) -> some View {
-        let isOpen = open == step
-        return VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Button {
-                withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
-                    open = step
+    /// Always in reach. The shell's own undo line is behind this screen when Today opened it, so
+    /// the line shows here.
+    private var foot: some View {
+        VStack(spacing: Tokens.Space.s2) {
+            if let toast = model.undo.toast {
+                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
+                    Haptics.play(.undo)
+                    model.undo.undo()
                 }
-            } label: {
-                HStack(spacing: Tokens.Space.s3) {
-                    Text("\(step.rawValue + 1)")
-                        .scaledFont(Tokens.Text.sm, weight: .bold, digits: true)
-                        .foregroundStyle(isOpen ? palette.buttonInk : palette.ink)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(isOpen ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(step.title)
-                            .scaledDisplay(Tokens.Text.lg, weight: .bold, digits: false)
-                            .foregroundStyle(palette.ink)
-                        if !isOpen {
-                            Text(summary(step, night: night))
-                                .scaledFont(Tokens.Text.sm)
-                                .foregroundStyle(palette.muted)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: isOpen ? "chevron.up" : "chevron.down")
-                        .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(palette.muted)
-                }
-                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-                .contentShape(Rectangle())
+                .id(toast.id)
+                .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("night.step.\(step.key)")
-            .accessibilityValue(isOpen ? "open" : "closed")
-
-            if isOpen {
-                switch step {
-                case .review: reviewStep(night.review)
-                case .chunks: chunksStep(night.chunks)
-                case .extras: extrasStep(night)
-                case .inbox: inboxStep(night)
-                }
-                if step != .inbox, let next = NightStep(rawValue: step.rawValue + 1) {
-                    Button("Next") {
-                        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
-                            open = next
-                        }
-                    }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("night.next.\(step.key)")
-                }
-            }
+            doneButton
         }
-        .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.vertical, Tokens.Space.s2)
+        .background(palette.paper.ignoresSafeArea(edges: .bottom))
     }
 
-    private func summary(_ step: NightStep, night: NightPayload) -> String {
-        switch step {
-        case .review:
-            return "\(night.review.done.count) done, \(night.review.notNeeded.count) not needed, \(night.review.carried.count) carried"
-        case .chunks:
-            let count = dayPicks.filter { $0.type == Pick.typeChunk }.count
-            return count == 1 ? "1 chunk picked" : "\(count) chunks picked"
-        case .extras:
-            let meals = dayPicks.filter { $0.type == Pick.typeMeal }.count
-            let gym = dayPicks.contains { $0.type == Pick.typeGym } ? "gym picked" : "no gym"
-            let wishes = dayPicks.filter { $0.type == Pick.typeWish }.count
-            return "\(meals) \(meals == 1 ? "meal" : "meals"), \(gym), \(wishes) \(wishes == 1 ? "wish" : "wishes")"
-        case .inbox:
-            let picks = dayPicks.count == 1 ? "1 pick" : "\(dayPicks.count) picks"
-            let waiting = night.reviewItems.count
-            return waiting == 0 ? picks : "\(waiting) to review, " + picks
-        }
+    private var doneButton: some View {
+        Button("Done planning", action: finish)
+            .buttonStyle(PillButtonStyle())
+            .accessibilityIdentifier("night.done")
     }
 
-    // MARK: 1. Review
+    // MARK: - The day
 
-    private func reviewStep(_ review: NightReview) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            reviewGroup("Done", items: review.done, id: "done", symbol: "checkmark.circle.fill")
-            reviewGroup("Not needed", items: review.notNeeded, id: "notneeded", symbol: "minus.circle")
-            reviewGroup("Carried to tomorrow", items: review.carried, id: "carried", symbol: "arrow.turn.down.right")
-        }
+    private var window: NightPlan.Window {
+        NightPlan.window(day: target, wake: times.wake(target), sleep: times.sleep(target), now: AppClock.now())
     }
 
-    private func reviewGroup(_ title: String, items: [NightItem], id: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-            Text(title)
-                .scaledFont(Tokens.Text.sm, weight: .bold)
-                .foregroundStyle(palette.muted)
-                .accessibilityIdentifier("night.review.\(id)")
-            if items.isEmpty {
-                Text("Nothing")
-                    .scaledFont(Tokens.Text.md)
-                    .foregroundStyle(palette.muted)
-            }
-            ForEach(items) { item in
-                HStack(spacing: Tokens.Space.s2) {
-                    Image(systemName: symbol)
-                        .foregroundStyle(palette.ink)
-                        .accessibilityHidden(true)
-                    Text(item.title)
-                        .scaledFont(Tokens.Text.md)
-                        .foregroundStyle(palette.ink)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 28)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("night.review.\(id).\(item.id)")
+    private var dayList: some View {
+        let hours = window
+        let day = dayBlocks()
+        return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            NightHeading(text: "The day so far", id: "night.day.heading")
+            AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end, moves: moves) { block in
+                // Tapping a block offers another time: nothing on it can be started or ticked yet.
+                BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
+                          onToggle: { if canMove(block) { rescheduleId = block.id } })
             }
         }
     }
 
-    // MARK: 2. Chunks
-
-    private func chunksStep(_ chunks: [NightChunk]) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            if chunks.isEmpty {
-                Text("No chunks to do on any board")
-                    .scaledFont(Tokens.Text.md)
-                    .foregroundStyle(palette.muted)
-            }
-            ForEach(chunks) { chunk in
-                let pick = chunkPick(chunk)
-                NightChunkBlock(chunk: chunk, pick: pick) {
-                    if let pick {
-                        model.engine?.perform(.removePick(pick.id))
-                    } else {
-                        placing = chunk
-                    }
-                }
-            }
-            Text("Tap a chunk to place it in tomorrow; tap a picked one to take it off.")
-                .scaledFont(Tokens.Text.sm)
-                .foregroundStyle(palette.muted)
+    /// The day's blocks, without what he took off, and any event the day does not hold yet.
+    private func dayBlocks() -> [Block] {
+        let held = blocks.filter { $0.day == target && $0.state != Block.stateNotNeeded && $0.start != nil && $0.end != nil }
+        let events = missingEvents(held).map { event in
+            Block(id: event.id, day: target, startAt: ISOTime.string(from: event.start), endAt: ISOTime.string(from: event.end),
+                  title: event.title, kind: "fixed")
+        }
+        return (held + events).sorted { lhs, rhs in
+            let left = lhs.start ?? Date.distantFuture, right = rhs.start ?? Date.distantFuture
+            return left == right ? lhs.id < rhs.id : left < right
         }
     }
 
-    private func chunkPick(_ chunk: NightChunk) -> Pick? {
-        dayPicks.first { $0.type == Pick.typeChunk && $0.ref == chunk.id }
+    private func missingEvents(_ held: [Block]) -> [NightPlan.Event] {
+        let night = self.night
+        // The server sends the events of one day: the clock's tomorrow.
+        guard night.day == target else { return [] }
+        let fixed = held.filter { $0.kind == "fixed" }.compactMap { block -> (title: String, start: Date)? in
+            block.start.map { (title: block.title, start: $0) }
+        }
+        return NightPlan.missingEvents(night.events.map { (title: $0.title, start: $0.start, end: $0.end) }, day: target, held: fixed)
     }
 
-    private func place(_ chunk: NightChunk, slot: Int?) {
-        let draft = ActionDraft.addPick(id: UUID().uuidString.lowercased(), day: day, type: Pick.typeChunk,
-                                        ref: chunk.id, slotStart: slot.map { NightSlots.clock($0) },
-                                        slotMin: slot == nil ? nil : chunk.min)
-        model.engine?.perform(draft)
+    /// The time already taken, read fresh from the store so quick taps never land on each other.
+    private func busy(except id: String? = nil) -> [DayMoves.Span] {
+        let all = (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks
+        let held = all.filter { $0.day == target && $0.state != Block.stateNotNeeded }
+        let spans = held.filter { $0.id != id }.compactMap { block -> DayMoves.Span? in
+            guard let start = block.start, let end = block.end else { return nil }
+            return (start, end)
+        }
+        return spans + missingEvents(held).map { ($0.start, $0.end) }
     }
 
-    // MARK: 3. Meals, gym, wishes
+    private func canMove(_ block: Block) -> Bool { block.state == Block.statePlanned && block.kind != "fixed" }
+    private func canRemove(_ block: Block) -> Bool { !block.isFinished && block.kind != "fixed" }
 
-    private func extrasStep(_ night: NightPayload) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                sectionLabel("Meals", id: "night.meals")
-                // N12: with a meal plan for the day, its meals and Swap; else the recipe picks.
-                if !model.meals.meals(on: night.day).isEmpty {
-                    MealPlanSection(day: night.day, meals: model.meals)
-                } else {
-                if night.meals.isEmpty { emptyLine("No recipes") }
-                ForEach(night.meals, id: \.self) { meal in
-                    let pick = dayPicks.first { $0.type == Pick.typeMeal && $0.ref == meal }
-                    choiceRow(meal, picked: pick != nil, round: false, id: "night.meal.\(meal)") {
-                        if let pick {
-                            model.engine?.perform(.removePick(pick.id))
-                        } else {
-                            add(type: Pick.typeMeal, ref: meal)
-                        }
-                    }
-                }
-                }
+    private var moves: AgendaMoves {
+        AgendaMoves(
+            canMove: { canMove($0) },
+            canRemove: { canRemove($0) },
+            landing: { block, near in landing(block, near: near) },
+            move: { block, start in move(block, to: start) },
+            reschedule: { rescheduleId = $0.id },
+            remove: { remove($0) },
+            fill: { slot = NightSlot(start: $0, end: $1) }
+        )
+    }
+
+    /// Where something lands near a moment he chose himself: anywhere free on that day, before he
+    /// wakes too.
+    private func landing(near: Date, length: TimeInterval, except id: String? = nil) -> Date? {
+        let now = AppClock.now()
+        return DayMoves.landing(near: near, length: length, busy: busy(except: id), earliest: QuickWhen.earliest(on: target, now: now),
+                                latest: QuickWhen.end(of: target, after: now))
+    }
+
+    private func landing(_ block: Block, near: Date) -> Date? {
+        guard let start = block.start, let end = block.end else { return nil }
+        return landing(near: near, length: end.timeIntervalSince(start), except: block.id)
+    }
+
+    private func move(_ block: Block, to start: Date) {
+        guard let engine = model.engine, let from = block.start, let end = block.end, start != from else { return }
+        let id = block.id, title = block.title
+        withAnimation(Motion.state(reduceMotion)) {
+            engine.perform(.moveBlock(id, start: start, end: start.addingTimeInterval(end.timeIntervalSince(from))))
+        }
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))") {
+            engine.perform(.moveBlock(id, start: from, end: end))
+        }
+    }
+
+    private func remove(_ block: Block) {
+        guard let engine = model.engine, let start = block.start, let end = block.end else { return }
+        let id = block.id, title = block.title
+        let taskId = tasks.first { $0.title == block.link && $0.list == PlannerTaskList.todo.rawValue }?.id
+        let minutes = Int(end.timeIntervalSince(start) / 60)
+        let listed = withAnimation(Motion.state(reduceMotion)) { takeOff(id, engine: engine) }
+        model.undo.show("\(title) taken off the day") {
+            if listed, let taskId {
+                model.place(taskId: taskId, start: start, minutes: minutes)
+            } else {
+                BlockActions(engine: engine).notDone(id)
             }
-            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                sectionLabel("Gym tomorrow", id: "night.gym")
-                if night.gymSplits.isEmpty { emptyLine("No splits") }
-                ForEach(night.gymSplits) { split in
-                    let current = dayPicks.filter { $0.type == Pick.typeGym }
-                    let picked = current.contains { $0.ref == split.id }
-                    choiceRow(split.name, picked: picked, round: true, id: "night.gym.\(split.id)") {
-                        // One split a day: picking another takes the old one off.
-                        for old in current { model.engine?.perform(.removePick(old.id)) }
-                        if !picked { add(type: Pick.typeGym, ref: split.id) }
-                    }
-                }
-            }
+        }
+    }
+
+    /// True when it was a to-do and is back on the list; anything else is marked not needed.
+    @discardableResult
+    private func takeOff(_ blockId: String, engine: SyncEngine) -> Bool {
+        if engine.queue.unplace(blockId) {
+            Task { await engine.syncNow() }
+            return true
+        }
+        BlockActions(engine: engine).notNeeded(blockId)
+        return false
+    }
+
+    /// Off this day and onto the one after it.
+    private func moveToNextDay(_ block: Block) {
+        guard let engine = model.engine else { return }
+        let title = block.title
+        withAnimation(Motion.state(reduceMotion)) {
+            engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
+        }
+        model.undo.show("\(title) moved to \(dayAfter)")
+    }
+
+    private var dayAfter: String { TodayView.weekday(dayKey: DayKey.key(target, addingDays: 1)) }
+
+    @ViewBuilder
+    private var rescheduleSheet: some View {
+        if let id = rescheduleId, let block = blocks.first(where: { $0.id == id }), let start = block.start, let end = block.end {
+            // Later than it is now, so "next" always moves it.
+            let next = DayMoves.nextFree(length: end.timeIntervalSince(start), from: start.addingTimeInterval(DayMoves.step),
+                                         busy: busy(except: id), latest: window.end)
+            RescheduleSheet(title: block.title, minutes: Int(end.timeIntervalSince(start) / 60), start: start, nextFree: next,
+                            nextDay: dayAfter,
+                            landing: { landing(block, near: $0) },
+                            onMove: { move(block, to: $0); rescheduleId = nil },
+                            onTomorrow: { moveToNextDay(block); rescheduleId = nil })
+        }
+    }
+
+    // MARK: - What waits to be placed
+
+    private static let tasksShown = 6
+
+    private var waiting: some View {
+        let chunks = chunkRows, todos = taskRows
+        let shown = showingAllTasks ? todos : Array(todos.prefix(NightView.tasksShown))
+        return VStack(alignment: .leading, spacing: Tokens.Space.s5) {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                sectionLabel("Wishes", id: "night.wishes")
-                ForEach(dayPicks.filter { $0.type == Pick.typeWish }) { pick in
-                    HStack(spacing: Tokens.Space.s2) {
-                        Text(pick.text ?? pick.title ?? "")
-                            .scaledFont(Tokens.Text.md)
-                            .foregroundStyle(palette.ink)
-                            .accessibilityIdentifier("night.wish.\(pick.id)")
-                        Spacer(minLength: 0)
-                        Button {
-                            model.engine?.perform(.removePick(pick.id))
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                                .foregroundStyle(palette.muted)
-                                .frame(width: Tokens.Size.target, height: Tokens.Size.target)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove")
-                        .accessibilityIdentifier("night.wish.\(pick.id).remove")
-                    }
+                NightHeading(text: "Next on your boards", id: "night.chunks")
+                if chunks.isEmpty {
+                    NightNote(text: "Nothing waiting on your boards.")
+                } else {
+                    NightNote(text: "Tap to put it in the first free time. The clock picks another time.")
                 }
-                HStack(spacing: Tokens.Space.s2) {
-                    Group {
-                        if isSnapshot {
-                            Text(wish.isEmpty ? "Something you'd like tomorrow" : wish)
-                                .foregroundStyle(wish.isEmpty ? palette.muted : palette.ink)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            TextField("Something you'd like tomorrow", text: $wish)
-                                .submitLabel(.done)
-                                .onSubmit(addWish)
-                                .accessibilityIdentifier("night.wish.field")
-                        }
+                ForEach(chunks) { rowView($0) }
+            }
+            if !todos.isEmpty {
+                VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                    NightHeading(text: "To-dos", id: "night.tasks")
+                    ForEach(shown) { rowView($0) }
+                    if todos.count > shown.count {
+                        Button("Show all \(todos.count)") { showingAllTasks = true }
+                            .buttonStyle(PillButtonStyle(primary: false))
+                            .accessibilityIdentifier("night.tasks.all")
                     }
-                    .scaledFont(Tokens.Text.md)
-                    .padding(.horizontal, Tokens.Space.s3)
-                    .frame(minHeight: Tokens.Size.control)
-                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
-                    // The whole 48-point box takes the tap, not only the word (testers, 4 Dec).
-                    Button(action: addWish) {
-                        Text("Add")
-                            .scaledFont(Tokens.Text.md, weight: .semibold)
-                            .foregroundStyle(palette.ink)
-                            .frame(minWidth: Tokens.Size.control, minHeight: Tokens.Size.control)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(trimmedWish.isEmpty)
-                    .opacity(trimmedWish.isEmpty ? Tokens.Alpha.disabled : 1)
-                    .accessibilityIdentifier("night.wish.add")
                 }
             }
         }
     }
 
-    private var trimmedWish: String { wish.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func addWish() {
-        let text = trimmedWish
-        guard !text.isEmpty else { return }
-        add(type: Pick.typeWish, text: text)
-        wish = ""
+    private func rowView(_ row: NightRow) -> some View {
+        NightWaitingRow(row: row, onPlace: { place(row) }, onTime: { timing = row })
+            .transition(.opacity)
     }
 
-    private func add(type: String, ref: String? = nil, text: String? = nil) {
-        model.engine?.perform(.addPick(id: UUID().uuidString.lowercased(), day: day, type: type, ref: ref, text: text))
+    /// Blocks still to do from the open day on: what they hold is not offered again. One missed
+    /// before that holds nothing.
+    private var ahead: [Block] {
+        let from = today
+        return blocks.filter { !$0.isFinished && $0.day >= from }
     }
 
-    private func sectionLabel(_ text: String, id: String) -> some View {
-        Text(text)
-            .scaledFont(Tokens.Text.sm, weight: .bold)
-            .foregroundStyle(palette.muted)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier(id)
+    /// In the server's order.
+    private var chunkRows: [NightRow] {
+        let placed = Set(ahead.compactMap(\.chunkId))
+        return night.chunks.filter { !placed.contains($0.id) }.map { NightRow(chunk: $0) }
     }
 
-    private func emptyLine(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(Tokens.Text.md)
-            .foregroundStyle(palette.muted)
+    private var taskRows: [NightRow] {
+        let clockDay = DayKey.key(for: AppClock.now())
+        let placed = Set(ahead.compactMap(\.link))
+        let open = tasks.filter { PlannerTaskRules.isListed($0) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
+        let todos = open.map { NightPlan.ToDo(id: $0.id, title: $0.title, due: $0.dueDay, rank: $0.sortRank) }
+        return NightPlan.waiting(todos, placedTitles: placed, day: target).map { NightRow(todo: $0, today: clockDay) }
     }
 
-    private func choiceRow(_ title: String, picked: Bool, round: Bool, id: String,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Tokens.Space.s3) {
-                ZStack {
-                    if round {
-                        Circle().stroke(palette.ink, lineWidth: 2)
-                        if picked { Circle().fill(palette.ink).padding(5) }
-                    } else {
-                        RoundedRectangle(cornerRadius: 6).stroke(palette.ink, lineWidth: 2)
-                        if picked {
-                            RoundedRectangle(cornerRadius: 6).fill(palette.ink)
-                            Image(systemName: "checkmark")
-                                .scaledFont(11, weight: .bold)
-                                .foregroundStyle(palette.paper)
-                        }
-                    }
-                }
-                .frame(width: 22, height: 22)
-                Text(title)
-                    .font(.system(size: Tokens.Text.md, weight: picked ? .semibold : .regular))
-                    .foregroundStyle(palette.ink)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-            .contentShape(Rectangle())
+    /// Puts it on the day there and then: at the time he chose, else in the first free time.
+    private func place(_ row: NightRow, at chosen: Date? = nil, minutes: Int? = nil) {
+        guard let engine = model.engine else { return }
+        // A second tap can reach the row as it fades out.
+        guard chunkRows.contains(where: { $0.id == row.id }) || taskRows.contains(where: { $0.id == row.id }) else { return }
+        let length = minutes ?? row.minutes
+        guard let start = chosen ?? NightPlan.firstStart(minutes: length, window: window, busy: busy()) else {
+            Haptics.play(.error)
+            model.undo.show("No \(TimelineLayout.durationText(minutes: length)) free. The clock lets you pick a shorter time.")
+            return
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-        .accessibilityValue(picked ? "picked" : "not picked")
-    }
-
-    // MARK: 4. Inbox and send
-
-    /// One line per pick, in the order a plan reads: chunks by time, meals, gym, wishes.
-    private func inboxLines(_ night: NightPayload) -> [NightItem] {
-        func order(_ pick: Pick) -> (Int, String) {
-            switch pick.type {
-            case Pick.typeChunk: return (0, pick.slotStart ?? "99:99")
-            case Pick.typeMeal: return (1, pick.ref ?? "")
-            case Pick.typeGym: return (2, "")
-            default: return (3, pick.text ?? "")
+        let blockId: String = withAnimation(Motion.state(reduceMotion)) {
+            switch row.source {
+            case .chunk(let chunk): return model.place(chunk: chunk, start: start, minutes: length)
+            case .task(let id): return model.place(taskId: id, start: start, minutes: length)
             }
         }
-        return dayPicks.sorted { order($0) < order($1) }.map { pick in
-            let title: String
-            switch pick.type {
-            case Pick.typeChunk:
-                let name = night.chunks.first { $0.id == pick.ref }?.title ?? pick.ref ?? "Chunk"
-                title = pick.slotStart.map { "\(name) at \($0)" } ?? "\(name), any time"
-            case Pick.typeMeal:
-                title = "Meal: " + (pick.ref ?? "")
-            case Pick.typeGym:
-                title = "Gym: " + (night.gymSplits.first { $0.id == pick.ref }?.name ?? pick.ref ?? "")
-            default:
-                title = "Wish: " + (pick.text ?? pick.title ?? "")
-            }
-            return NightItem(id: pick.id, title: title)
-        }
+        Haptics.play(.drop)
+        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))") { takeOff(blockId, engine: engine) }
     }
 
-    private func inboxStep(_ night: NightPayload) -> some View {
-        let lines = inboxLines(night)
-        return VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            // N6 / N8 task 4: captures, chunk drafts and tasks waiting for a decision.
-            ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
-            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                sectionLabel("The inbox Claude will read", id: "night.inbox")
-                if lines.isEmpty { emptyLine("Nothing picked yet") }
-                ForEach(lines) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                        Text("·")
-                            .foregroundStyle(palette.muted)
-                        Text(line.title)
-                            .scaledFont(Tokens.Text.md)
-                            .foregroundStyle(palette.ink)
-                        Spacer(minLength: 0)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("night.inbox.\(line.id)")
-                }
-                Text(ClaudeHandoff.inboxPath(day: day)
-                     + (night.plan.inboxVersion > 0 ? ", version \(night.plan.inboxVersion)" : ""))
-                    .font(.system(size: Tokens.Text.xs).monospaced())
-                    .foregroundStyle(palette.muted)
-                    .accessibilityIdentifier("night.inbox.path")
-            }
-            Button("Send to Claude", action: send)
-                .buttonStyle(PillButtonStyle())
-                .accessibilityIdentifier("night.send")
-        }
-    }
+    // MARK: - Folded
 
-    private func send() {
-        let day = self.day
-        model.engine?.perform(.sendInbox(day: day))
-        ClaudeHandoff.send(day: day) { opened in
-            show(ClaudeHandoff.toastText(opened: opened))
-        }
-    }
-
-    private func show(_ text: String) {
-        toastToken += 1
-        let token = toastToken
-        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
-            toast = text
-        }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            if toastToken == token {
-                withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
-                    toast = nil
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Pieces
-
-/// A chunk as a block. Picked: its area colour with a tick (and its slot). Not picked: neutral,
-/// with a length chip. 45 minutes or longer shows the first step.
-struct NightChunkBlock: View {
-    let chunk: NightChunk
-    let pick: Pick?
-    let action: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        let picked = pick != nil
-        let fill = picked ? chunk.area.fill(palette) : palette.neutral
-        let ink = picked ? chunk.area.ink(palette) : palette.ink
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                    if picked {
-                        Image(systemName: "checkmark.circle.fill")
-                            .accessibilityHidden(true)
-                    }
-                    Text(chunk.title)
-                        .scaledFont(Tokens.Text.md, weight: .semibold)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    if let slot = pick?.slotStart {
-                        Text(slot)
-                            .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
-                    } else if !picked {
-                        Text("\(chunk.min) min")
-                            .scaledFont(Tokens.Text.xs, weight: .bold, digits: true)
-                            .padding(.horizontal, Tokens.Space.s2)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(palette.paper2))
-                    }
-                }
-                if TimelineLayout.showsStep(minutes: chunk.min), !chunk.first.isEmpty {
-                    Text(chunk.first)
-                        .scaledFont(Tokens.Text.sm, weight: .semibold)
-                        .lineLimit(1)
-                        .opacity(0.85)
-                }
-                Text(chunk.board)
-                    .scaledFont(Tokens.Text.xs, weight: .medium)
-                    .opacity(0.7)
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, Tokens.Space.s3)
-            .padding(.vertical, Tokens.Space.s2 + 3)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill))
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(chunk.title)
-        .accessibilityValue(picked ? "picked" : "not picked")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("night.chunk.\(chunk.id)")
-    }
-}
-
-/// An accepted plan: the night screen lifts.
-struct PlannedCard: View {
-    var onClose: (() -> Void)?
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
+    @ViewBuilder
+    private var folds: some View {
+        let night = self.night
+        let review = NightPlan.review(past)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Image(systemName: "moon.stars.fill")
-                .scaledFont(28)
-                .foregroundStyle(palette.ink)
-                .accessibilityHidden(true)
-            Text("Tomorrow is planned")
-                .scaledDisplay(Tokens.Text.xl, digits: false)
-                .foregroundStyle(palette.ink)
-                .accessibilityIdentifier("night.planned")
-            Text("Claude's plan was accepted. It shows on Today in the morning.")
-                .scaledFont(Tokens.Text.md)
-                .foregroundStyle(palette.muted)
-            if let onClose {
-                Button("Done", action: onClose)
-                    .buttonStyle(PillButtonStyle())
-                    .accessibilityIdentifier("night.planned.done")
+            fold(.review, summary: "\(review.done.count) done, \(review.left.count) left over") {
+                NightReviewList(done: review.done, left: review.left, onDone: tick, onCarry: carry)
+            }
+            if hasExtras(night) {
+                fold(.extras, summary: gymSummary(night)) {
+                    NightExtras(day: target, splits: night.gymSplits, picked: gymPicks, onPick: pickSplit)
+                }
+            }
+            fold(.inbox, summary: night.reviewItems.isEmpty ? "Nothing needs you" : "\(night.reviewItems.count) to sort") {
+                ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
             }
         }
-        .padding(Tokens.Space.s5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper2))
     }
-}
 
-/// A refused plan: the reasons, outlined in the warning colour (never filled).
-struct RefusedCard: View {
-    let reasons: [String]
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            WarningChip(text: "The plan came back refused")
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("night.refused")
-            ForEach(Array(reasons.enumerated()), id: \.offset) { item in
-                Text(item.element)
-                    .scaledFont(Tokens.Text.md)
-                    .foregroundStyle(palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("night.refused.\(item.offset)")
+    private func fold<Content: View>(_ fold: NightFold, summary: String, @ViewBuilder content: () -> Content) -> some View {
+        NightFoldCard(fold: fold, summary: summary, isOpen: open.contains(fold), onToggle: {
+            withAnimation(Motion.state(reduceMotion)) {
+                if open.contains(fold) { open.remove(fold) } else { open.insert(fold) }
             }
-            Text("Change the picks if needed and send again.")
-                .scaledFont(Tokens.Text.sm)
-                .foregroundStyle(palette.muted)
+        }, content: content)
+    }
+
+    /// The open day's blocks, for the review.
+    private var past: [NightPlan.Past] {
+        let routines = model.routines.payload
+        return blocks.filter { $0.day == today }.sorted { $0.startAt == $1.startAt ? $0.id < $1.id : $0.startAt < $1.startAt }
+            .map { block in
+                NightPlan.Past(id: block.id, title: block.title, state: block.state, kind: block.kind,
+                               hasChunk: block.chunkId != nil,
+                               comesBack: block.linkType == "recipe" || isRoutine(block, routines))
+            }
+    }
+
+    /// A real routine, not a to-do (which is also placed as a routine block).
+    private func isRoutine(_ block: Block, _ routines: RoutinesPayload) -> Bool {
+        block.linkType == "routine" && routines.routine(named: block.link, title: block.title)?.isRoutine == true
+    }
+
+    private func tick(_ item: NightPlan.Past) {
+        guard let engine = model.engine else { return }
+        BlockActions(engine: engine).done(item.id)
+        Haptics.play(.done)
+        if let block = blocks.first(where: { $0.id == item.id }), block.linkType == "recipe" {
+            model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title)
         }
-        .padding(Tokens.Space.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-            .stroke(Tokens.warning, lineWidth: 1.5))
+    }
+
+    private func carry(_ item: NightPlan.Past) {
+        guard let engine = model.engine else { return }
+        withAnimation(Motion.state(reduceMotion)) {
+            engine.perform(.missedTomorrow(item.id, newBlockId: UUID().uuidString.lowercased()))
+        }
+        Haptics.play(.drop)
+        model.undo.show("\(item.title) carried over to \(TodayView.weekday(dayKey: target))")
+    }
+
+    private func hasExtras(_ night: NightPayload) -> Bool {
+        !night.gymSplits.isEmpty || !model.meals.meals(on: target).isEmpty
+    }
+
+    private var gymPicks: [Pick] {
+        picks.filter { $0.day == target && $0.isActive && $0.type == Pick.typeGym }
+    }
+
+    private func gymSummary(_ night: NightPayload) -> String {
+        guard let ref = gymPicks.first?.ref else { return "No gym picked" }
+        return night.gymSplits.first { $0.id == ref }?.name ?? "Gym picked"
+    }
+
+    /// One split a day: picking another takes the old one off. The Gym tab reads the pick.
+    private func pickSplit(_ split: NightSplit) {
+        let current = gymPicks
+        for old in current { model.engine?.perform(.removePick(old.id)) }
+        if current.contains(where: { $0.ref == split.id }) { return }
+        model.engine?.perform(.addPick(id: UUID().uuidString.lowercased(), day: target, type: Pick.typeGym, ref: split.id))
+    }
+
+    // MARK: - What the server still needs
+
+    /// Picks made in an older build or the week review have no block yet: placed as the screen
+    /// opens, so he plans around them.
+    private func sendWaitingPicks() {
+        guard !sentPicks, let engine = model.engine else { return }
+        let day = target
+        let waiting = picks.filter { $0.day == day && $0.isActive }.map { (id: $0.id, type: $0.type) }
+        let sent = settings.contains { $0.key == "inbox_sent:" + day }
+        guard NightPlan.hasWaitingPicks(waiting, blockIds: Set(blocks.map(\.id)), sent: sent) else { return }
+        sentPicks = true
+        engine.perform(.sendInbox(day: day))
+    }
+
+    /// Placing anything marks the day planned on the server. A day he leaves as it is (only its
+    /// routines), or where he took back what marked it, is marked here, so nothing asks him to
+    /// plan it again.
+    private func finish() {
+        let day = target, night = self.night
+        if !(night.day == day && night.plan.isAccepted) { model.engine?.perform(.sendInbox(day: day)) }
+        onClose?()
     }
 }
 

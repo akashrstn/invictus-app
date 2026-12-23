@@ -15,12 +15,14 @@ struct TodayView: View {
     @Query private var plannerTasks: [PlannerTask]
     @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
+    @Query private var dayRows: [DaySetting]
 
     @State private var showingYou = false
     @State private var showingSearch = false
     @Environment(\.lockBanner) private var lockBanner
     @State private var showingSmallTasks = false
     @State private var showingNight = false
+    @State private var showingReview = false
     /// The routine block opened to its steps (N11).
     @State private var routineBlockId: String?
     /// Blocks tapped open or shut, against what is open by default.
@@ -74,7 +76,8 @@ struct TodayView: View {
 
     /// The day on show: the clock's, or the one he opened early.
     private func openDay(_ now: Date) -> String {
-        OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value, now: now)
+        OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
+                      wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
     }
 
     private var currentNow: Date { fixedNow ?? AppClock.now() }
@@ -108,6 +111,12 @@ struct TodayView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingReview) {
+            reviewSheet
+                .environment(model)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showingReplan) {
             replanSheet
                 .presentationDetents([.large])
@@ -138,8 +147,13 @@ struct TodayView: View {
             model.focus.replanRequested = false
             openReplan()
         }
+        .onChange(of: model.planTomorrowRequested, initial: true) { _, requested in
+            guard requested else { return }
+            model.planTomorrowRequested = false
+            showingNight = true
+        }
         .fullScreenCover(isPresented: $showingNight) {
-            NightView(onClose: { showingNight = false })
+            NightView(openDay: openDay(currentNow), onClose: { showingNight = false })
                 .environment(model)
                 .modelContainer(model.container)
         }
@@ -176,6 +190,7 @@ struct TodayView: View {
                 if offersNewDay {
                     NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is planned") { startNewDay(nextDay) }
                 }
+                TodayTimes(day: dayKey, now: now)
                 if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
                 }
@@ -184,6 +199,7 @@ struct TodayView: View {
                               urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })
                 }
+                OverflowRow(day: dayKey, now: now)
                 if nightFirst && !offersNewDay {
                     NightEntryRow { showingNight = true }
                 }
@@ -220,6 +236,10 @@ struct TodayView: View {
                             timeline(shown, dayKey: dayKey, now: now, onNow: onNow, featured: summary.featuredId)
                         }
                     }
+                }
+                let toSort = model.engine?.night.reviewItems.count ?? 0
+                if toSort > 0 {
+                    ReviewRow(count: toSort) { showingReview = true }
                 }
                 if !due.isEmpty {
                     DueSection(deadlines: due, today: dayKey) { deadline in
@@ -272,11 +292,15 @@ struct TodayView: View {
                 .transition(.opacity)
             }
         case .dayDone:
-            QuietCard(title: "That's today done",
+            // Not "done" beside a list of what he missed.
+            QuietCard(title: summary.missed.isEmpty ? "That's today done" : "Nothing else today",
                       detail: TodayView.dayDoneDetail(tomorrowPlanned: tomorrowPlanned),
                       identifier: "today.dayDone")
         case .noPlan:
-            PlanningStub()
+            PlanningStub {
+                let hour = now.addingTimeInterval(3600)
+                slot = Slot(start: DayMoves.roundedUp(now.addingTimeInterval(60)), end: max(dayEnd(openDay(now)) ?? hour, hour))
+            }
         }
     }
 
@@ -345,9 +369,10 @@ struct TodayView: View {
         let (current, firstOpen) = TimelineLayout.marks(items, onNow: onNow, now: now)
         let timed = today.filter { block in items.contains { $0.id == block.id } }
         // Tomorrow opened tonight: the night before its first block is not free time to fill.
-        let freeFrom = dayKey > DayKey.key(for: now) ? timed.first?.start : nil
+        let early = dayKey > DayKey.key(for: now)
+        let freeFrom = early ? DayTimes(rows: dayRows, settings: settings).wakeDate(dayKey) ?? timed.first?.start : nil
         return AgendaList(blocks: timed, now: now, hiddenId: onNow, freeFrom: freeFrom,
-                          freeUntil: DayKey.date(day: dayKey, hour: 23, minute: 0), moves: moves(dayKey: dayKey)) { block in
+                          freeUntil: dayEnd(dayKey), moves: moves(dayKey: dayKey)) { block in
             let role: BlockCard.Role = block.id == current ? .current : (block.id == firstOpen ? .firstOpen : .plain)
             let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
                                         tapped: toggled.contains(block.id), featured: block.id == featured)
@@ -379,8 +404,13 @@ struct TodayView: View {
             // Start and Open timer both open the focus timer (Start also marks the block started).
             start: { id in model.startTimer(blockId: id) },
             done: { id in
-                actions.done(id)
-                Haptics.play(.done)
+                // The timer on it stops with it.
+                if model.focus.timer?.blockId == id {
+                    model.focus.done()
+                } else {
+                    actions.done(id)
+                    Haptics.play(.done)
+                }
                 if let b = blocks.first(where: { $0.id == id }), b.linkType == "recipe" {
                     model.meals.ateFromBlock(day: b.day, recipe: b.link, title: b.title)
                 }
@@ -434,6 +464,10 @@ struct TodayView: View {
         let planner = replanPlanner
         var choices = planner.suggestedChoices()
         for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
+        if choices.isEmpty {
+            model.undo.show("Nothing was missed. Swipe a block right to move it")
+            return
+        }
         replanChoices = choices
         showingReplan = true
     }
@@ -481,6 +515,21 @@ struct TodayView: View {
                 toggled.insert(id)
             }
         }
+    }
+
+    /// When his day ends: the sleep time, or 23:00.
+    private func dayEnd(_ day: String) -> Date? {
+        DayTimes(rows: dayRows, settings: settings).sleepDate(day) ?? DayKey.date(day: day, hour: 23, minute: 0)
+    }
+
+    private var reviewSheet: some View {
+        let night = model.engine?.night ?? .empty
+        return ScrollView {
+            ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
+                .padding(Tokens.Space.s4)
+                .padding(.top, Tokens.Space.s4)
+        }
+        .background(palette.paper.ignoresSafeArea())
     }
 
     // MARK: - Moving blocks
@@ -687,12 +736,18 @@ struct TodayView: View {
     }
 
     private func startNewDay(_ day: String) {
+        let before = openDay(currentNow)
         Haptics.play(.start)
         withAnimation(Motion.screen(reduceMotion)) {
             model.engine?.perform(.setSetting(key: OpenDay.settingKey, value: day))
             justFinished = []
             toggled = []
             showingEarlier = false
+        }
+        // The server takes the clock's own day back, but no earlier one.
+        guard before >= DayKey.key(for: currentNow) else { return }
+        model.undo.show("\(TodayView.weekday(dayKey: day)) is open") {
+            model.engine?.perform(.setSetting(key: OpenDay.settingKey, value: before))
         }
     }
 

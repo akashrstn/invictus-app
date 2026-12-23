@@ -46,6 +46,10 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
         assertTabBarHidden(in: app, "the tab bar is hidden while locked")
+        // The same Plan tomorrow as from Today, without a way to close it.
+        XCTAssertTrue(app.staticTexts["screen.night"].exists)
+        XCTAssertTrue(app.buttons["night.done"].exists)
+        XCTAssertFalse(app.buttons["night.close"].exists)
 
         let notTonight = app.buttons["lock.notTonight"]
         XCTAssertTrue(notTonight.waitForExistence(timeout: 5))

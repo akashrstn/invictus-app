@@ -12,7 +12,7 @@ enum Snapshot {
     static let size = CGSize(width: 393, height: 852)
 
     @discardableResult
-    static func write<V: View>(_ view: V, name: String) -> [UIImage] {
+    static func write<V: View>(_ view: V, name: String, size: CGSize = Snapshot.size) -> [UIImage] {
         var images: [UIImage] = []
         let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 }
         for (scheme, suffix) in [(ColorScheme.light, "light"), (ColorScheme.dark, "dark")] {
@@ -40,9 +40,9 @@ final class SnapshotTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// A store filled from the fixture server (in-process, no network), and a model on it.
-    private func filledModel(plannerTasks: Bool = false) async throws -> AppModel {
+    private func filledModel(plannerTasks: Bool = false, tomorrow: Bool = false) async throws -> AppModel {
         let container = try makeContainer(inMemory: true)
-        let server = FixtureServer(supportsPlannerTasks: plannerTasks)
+        let server = FixtureServer(supportsPlannerTasks: plannerTasks, tomorrow: tomorrow)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: container, api: api)
@@ -54,11 +54,11 @@ final class SnapshotTests: XCTestCase {
                         signatureClock: SignatureClock(expiry: Date().addingTimeInterval(1.5 * day)))
     }
 
-    private func assertRendered(_ images: [UIImage], file: StaticString = #filePath, line: UInt = #line) {
+    private func assertRendered(_ images: [UIImage], size: CGSize = Snapshot.size, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(images.count, 2, "light and dark", file: file, line: line)
         for image in images {
-            XCTAssertEqual(image.size.width, Snapshot.size.width, file: file, line: line)
-            XCTAssertEqual(image.size.height, Snapshot.size.height, file: file, line: line)
+            XCTAssertEqual(image.size.width, size.width, file: file, line: line)
+            XCTAssertEqual(image.size.height, size.height, file: file, line: line)
         }
     }
 
@@ -192,73 +192,41 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "settings-calm"))
     }
 
-    // MARK: - Night 4
+    // MARK: - Plan tomorrow
 
-    /// Puts a changed night into the cache, as a sync would.
-    private func setNight(_ model: AppModel, _ change: (inout NightPayload) -> Void) throws {
-        let context = model.container.mainContext
-        let state = try SyncState.current(in: context)
-        var night = NightPayload.fromCache(state.nightJSON)
-        change(&night)
-        state.nightJSON = night.cacheData()
-        try context.save()
+    /// The screen drawn whole: taller than a phone, as a snapshot does not scroll.
+    private func writeNight(_ model: AppModel, open: Set<NightFold> = [], height: CGFloat, name: String,
+                            textSize: DynamicTypeSize = .large) {
+        let size = CGSize(width: Snapshot.size.width, height: height)
+        let view = NightView(open: open, onClose: {})
+            .environment(model)
+            .modelContainer(model.container)
+            .dynamicTypeSize(textSize)
+        assertRendered(Snapshot.write(view, name: name, size: size), size: size)
     }
 
-    private func night(_ model: AppModel, step: NightStep, wish: String = "") -> some View {
-        NightView(step: step, wish: wish, onClose: {}).environment(model).modelContainer(model.container)
-    }
-
-    func testNightReview() async throws {
-        let model = try await filledModel()
+    /// Tomorrow holds only its routines and the 14:00 lab: the free slots, and what waits below.
+    func testNightPlan() async throws {
+        let model = try await filledModel(plannerTasks: true, tomorrow: true)
         XCTAssertTrue(NightPayload.fromCache(try SyncState.current(in: model.container.mainContext).nightJSON).hasDay)
-        assertRendered(Snapshot.write(night(model, step: .review), name: "night-1-review"))
+        writeNight(model, height: 1500, name: "night-plan")
     }
 
-    /// Module A's chunk is picked (placed at 10:00, area colour and tick); the others neutral with a length chip.
-    func testNightChunks() async throws {
-        let model = try await filledModel()
-        assertRendered(Snapshot.write(night(model, step: .chunks), name: "night-2-chunks"))
+    /// Nothing on tomorrow yet: the server's event shows all the same.
+    func testNightEmptyDay() async throws {
+        writeNight(try await filledModel(), height: 1300, name: "night-empty")
     }
 
-    func testNightMealsGymWishes() async throws {
-        let model = try await filledModel()
-        assertRendered(Snapshot.write(night(model, step: .extras, wish: "A long walk"), name: "night-3-extras"))
+    /// Review, meals and gym, and the ideas inbox, all open.
+    func testNightFolds() async throws {
+        let model = try await filledModel(tomorrow: true)
+        writeNight(model, open: Set(NightFold.allCases), height: 4200, name: "night-folds")
     }
 
-    func testNightInbox() async throws {
-        let model = try await filledModel()
-        assertRendered(Snapshot.write(night(model, step: .inbox), name: "night-4-inbox"))
-    }
-
-    func testNightRefused() async throws {
-        let model = try await filledModel()
-        try setNight(model) { night in
-            night.plan = NightPlanStatus(state: "refused", reasons: FixtureServer.refusedReasons, inboxVersion: 1)
-        }
-        assertRendered(Snapshot.write(night(model, step: .inbox), name: "night-refused"))
-    }
-
-    func testNightPlanned() async throws {
-        let model = try await filledModel()
-        try setNight(model) { night in
-            night.plan = NightPlanStatus(state: "accepted", reasons: [], inboxVersion: 1)
-        }
-        assertRendered(Snapshot.write(night(model, step: .review), name: "night-planned"))
-    }
-
-    /// Place a chunk: Module A's placed chunk at 10:00 to 11:30, the 14:00 lab, the gaps around
-    /// them, and the 30 minute chunk outlined "Here" at 08:00.
-    func testPlaceChunkSheet() async throws {
-        let model = try await filledModel()
-        let context = model.container.mainContext
-        let night = NightPayload.fromCache(try SyncState.current(in: context).nightJSON)
-        let chunk = try XCTUnwrap(night.chunks.first { $0.id == "cmodb-01" })
-        let picks = try context.fetch(FetchDescriptor<Pick>())
-        let busy = NightSlots.busy(day: night.day, blocks: [], picks: picks, chunks: night.chunks,
-                                   events: night.events)
-        XCTAssertEqual(busy.count, 2)
-        let view = PlaceChunkSheet(chunk: chunk, day: night.day, busy: busy, chosen: 8 * 60)
-        assertRendered(Snapshot.write(view, name: "night-place-chunk"))
+    /// The largest text: rows grow with their titles and never lie over each other.
+    func testNightLargestText() async throws {
+        let model = try await filledModel(plannerTasks: true, tomorrow: true)
+        writeNight(model, height: 4200, name: "night-largest-text", textSize: .accessibility5)
     }
 
     // MARK: - Stage 2 previews (N4 task 13)

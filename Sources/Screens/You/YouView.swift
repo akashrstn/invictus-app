@@ -79,7 +79,6 @@ struct YouPage: View {
 
     private var rows: some View {
         VStack(spacing: Tokens.Space.s2) {
-            // MARK: Usual wake and sleep times go here, as the first row.
             ChoiceRow(title: "Settings", value: refreshSoon ? "Refresh soon" : "", symbol: "gearshape",
                       id: "gear", action: onSettings)
         }

@@ -17,6 +17,7 @@ struct CaptureSheet: View {
     @Query private var blocks: [Block]
     @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
+    @Query private var dayRows: [DaySetting]
 
     @State private var kind: CaptureKind = .thought
     @State private var draft = WhenDraft(now: AppClock.now())
@@ -128,11 +129,16 @@ struct CaptureSheet: View {
 
     /// The day he has open, as on Today: "today" and "tomorrow" are counted from it.
     private var openDay: String {
-        OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value, now: AppClock.now())
+        let now = AppClock.now()
+        return OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
+                             wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
     }
 
-    /// When his morning starts on a day. No wake times on the phone yet, so 09:00.
-    private let morning: QuickWhen.Morning = QuickWhen.noMorning
+    /// When his morning starts on a day. 09:00 where no wake time is known.
+    private var morning: QuickWhen.Morning {
+        let book = DayTimes(rows: dayRows, settings: settings)
+        return { book.wake($0) }
+    }
 
     /// Where the task would land, in words, and whether Add can put it there.
     private struct Landing {
