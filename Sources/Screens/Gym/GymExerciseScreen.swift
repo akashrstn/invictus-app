@@ -95,8 +95,9 @@ struct GymExerciseScreen: View {
     let slot: GymSlot
     @Binding var route: GymRoute
     @State private var range: GymChartRange = .weeks12
-    /// Set when he answered the suggestion here, so it does not ask again.
-    @State private var answered = false
+    /// The exercises whose suggestion he answered here, so they do not ask again. By name: the other
+    /// one of a pick-one has a question of its own.
+    @State private var answered: Set<String> = []
 
     var body: some View {
         let gym = model.gym
@@ -149,9 +150,9 @@ struct GymExerciseScreen: View {
 
                 GymProgressChart(points: ex.trend, accent: accent, range: $range)
 
-                if let suggestion = ex.suggestion, !answered {
+                if let suggestion = ex.suggestion, !answered.contains(name) {
                     GymSuggestionCard(ex: ex, slot: slot, suggestion: suggestion, accent: accent) { weight in
-                        answered = true
+                        answered.insert(name)
                         if let weight {
                             gym.acceptTarget(exercise: name, weight: weight, reps: suggestion.reps)
                         } else {

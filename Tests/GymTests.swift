@@ -224,6 +224,88 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(again.loggedSets("Cable curl", split: "Pull").map(\.reps), [8])
     }
 
+    // MARK: - A choice is only a choice (bug hunt, 23 Dec)
+
+    func testChoosingANameNeverStartsOrEndsASession() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        var sent: [ActionDraft] = []
+        gym.perform = { sent.append($0) }
+        let slot = try split(payload, "Push").slots[1]
+
+        // At home, nothing running.
+        gym.swap(slot: slot, to: "Dumbbell incline press", split: "Push")
+        XCTAssertEqual(gym.chosen(slot), "Dumbbell incline press")
+        XCTAssertNil(gym.session)
+        XCTAssertEqual(sent.map(\.type), [])
+
+        // In the middle of Pull, looking at Push.
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        let pull = try XCTUnwrap(gym.session?.id)
+        gym.swap(slot: slot, to: "Machine incline press", split: "Push")
+        gym.swap(slot: slot, to: "Dumbbell incline press", split: "Push")
+        XCTAssertEqual(gym.session?.id, pull)
+        XCTAssertTrue(gym.isRunning)
+        XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set"], "Pull's own, nothing of Push")
+
+        // The first set on Push starts it, and the choice goes along once.
+        gym.log(exercise: "Dumbbell incline press", setNo: 1, reps: 8, weight: 20, split: "Push")
+        gym.log(exercise: "Dumbbell incline press", setNo: 2, reps: 8, weight: 20, split: "Push")
+        let push = try XCTUnwrap(gym.session?.id)
+        XCTAssertEqual(sent.dropFirst(2).map(\.type),
+                       ["end_gym_session", "start_gym_session", "log_set", "swap_exercise", "log_set"])
+        XCTAssertEqual(sent[5].data["session_id"] as? String, push)
+        XCTAssertEqual(sent[5].data["slot"] as? String, slot.key)
+        XCTAssertEqual(sent[5].data["exercise"] as? String, "Dumbbell incline press")
+        XCTAssertEqual(gym.chosen(slot), "Dumbbell incline press")
+    }
+
+    func testTappingTheChosenNameDoesNothing() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        var sent: [ActionDraft] = []
+        gym.perform = { sent.append($0) }
+        let slot = try split(payload, "Push").slots[1]
+        gym.swap(slot: slot, to: gym.chosen(slot), split: "Push")
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        gym.swap(slot: slot, to: gym.chosen(slot), split: "Push")
+        XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set"])
+        // With a session there, the other name is sent at once.
+        gym.swap(slot: slot, to: "Dumbbell incline press", split: "Push")
+        XCTAssertEqual(sent.last?.type, "swap_exercise")
+    }
+
+    func testAWaitingChoiceSurvivesARelaunchAndEndsWithItsDay() throws {
+        let container = try makeContainer(inMemory: true)
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-12T12:00:00Z"))
+        let payload = try fixturePayload()
+        let slot = try split(payload, "Push").slots[1]
+        let gym = GymStore(container: container, now: { clock.now })
+        gym.serverUpdate(payload)
+        gym.swap(slot: slot, to: "Dumbbell incline press", split: "Push")
+        let again = GymStore(container: container, now: { clock.now })
+        XCTAssertEqual(again.chosen(slot), "Dumbbell incline press")
+
+        XCTAssertEqual(again.today, "2027-01-12")
+        clock.now = clock.now.addingTimeInterval(24 * 3600)
+        XCTAssertEqual(again.today, "2027-01-13", "the Gym tab forgets the split he picked when this changes")
+        XCTAssertEqual(again.chosen(slot), "Machine incline press")
+        var sent: [String] = []
+        again.perform = { sent.append($0.type) }
+        again.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        XCTAssertEqual(sent, ["start_gym_session", "log_set"])
+    }
+
+    /// Saved by the version before: no choices in it.
+    func testAStateSavedBeforeChoicesCouldWaitStillReads() throws {
+        let saved = try JSONDecoder().decode(LocalGymState.self, from: Data(#"{"earlier":[]}"#.utf8))
+        XCTAssertNil(saved.waiting)
+        XCTAssertEqual(saved.earlier, [])
+    }
+
     // MARK: - Two splits in one day (testers, 5 Dec: saved sets vanished after switching split)
 
     func testSetsStayWhenAnotherSplitIsLogged() throws {

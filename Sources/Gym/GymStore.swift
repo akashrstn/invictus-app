@@ -27,6 +27,17 @@ struct LocalGymSession: Codable, Equatable {
 struct LocalGymState: Codable, Equatable {
     var current: LocalGymSession?
     var earlier: [LocalGymSession]
+    /// Optional for a state saved before choices could wait.
+    var waiting: [WaitingGymChoice]? = nil
+}
+
+/// A name picked for a pick-one exercise on a split with no session yet. Looking at a day starts
+/// nothing: the server hears of the choice once the first set is logged there.
+struct WaitingGymChoice: Codable, Equatable {
+    var split: String
+    var slot: String
+    var exercise: String
+    var day: String
 }
 
 struct LocalGymSet: Codable, Equatable, Identifiable {
@@ -48,6 +59,8 @@ final class GymStore {
     /// Today's sessions that another one replaced (he logged a second split), oldest first. Their
     /// sets still show on their own split until the day ends.
     private(set) var earlier: [LocalGymSession] = []
+    /// Choices made with no session on their split, at most one a slot.
+    private var waiting: [WaitingGymChoice] = []
     private var openDaySetting: String?
     private var wakeTimes: [String: String] = [:]
 
@@ -66,10 +79,12 @@ final class GymStore {
         self.payload = GymPayload.fromCache(state?.gymJSON)
         var current: LocalGymSession?
         var past: [LocalGymSession] = []
+        var choices: [WaitingGymChoice] = []
         if let data = state?.gymLocalJSON {
             if let saved = try? JSONDecoder().decode(LocalGymState.self, from: data) {
                 current = saved.current
                 past = saved.earlier
+                choices = saved.waiting ?? []
             } else {
                 // Saved before earlier sessions were kept: the one session alone.
                 current = try? JSONDecoder().decode(LocalGymSession.self, from: data)
@@ -77,6 +92,7 @@ final class GymStore {
         }
         self.local = current
         self.earlier = past
+        self.waiting = choices
         readOpenDay()
     }
 
@@ -87,8 +103,9 @@ final class GymStore {
         if payload != fresh { payload = fresh }
         readOpenDay()
         let today = self.today
-        if earlier.contains(where: { $0.day != today }) {
+        if earlier.contains(where: { $0.day != today }) || waiting.contains(where: { $0.day != today }) {
             earlier.removeAll { $0.day != today }
+            waiting.removeAll { $0.day != today }
             save()
         }
         endLeftRunning()
@@ -170,6 +187,10 @@ final class GymStore {
     // showing each time it is read, so a count over a split's slots reads it once, not twice a slot.
 
     private func chosen(_ slot: GymSlot, in sessions: [LocalGymSession]) -> String {
+        // Newer than any session's: a choice sent to a session takes the waiting one away.
+        if let pick = waiting.first(where: { $0.slot == slot.key }), pick.day == today, slot.options.contains(pick.exercise) {
+            return pick.exercise
+        }
         for past in sessions.reversed() {
             if let pick = past.choices[slot.key], slot.options.contains(pick) { return pick }
         }
@@ -229,6 +250,10 @@ final class GymStore {
         keep(current)
         perform?(.logSet(id: row.id, sessionId: current.id, exercise: exercise, setNo: setNo, reps: reps,
                          weight: weight, targetReps: target?.reps, targetWeight: target?.weight))
+        // What he picked on this split before there was a session to tell.
+        for pick in waiting where pick.split == split && pick.day == today {
+            choose(pick.exercise, slot: pick.slot, in: current.id, split: split)
+        }
     }
 
     /// Clears the tick on a set, in whichever of today's sessions on `split` holds it.
@@ -242,13 +267,26 @@ final class GymStore {
         }
     }
 
-    /// Picks the exercise for a pick-one slot.
+    /// Picks the exercise for a pick-one slot. Only a choice: it never starts a session, nor ends the
+    /// one running on another split.
     func swap(slot: GymSlot, to exercise: String, split: String) {
-        guard slot.options.contains(exercise) else { return }
-        var current = sessionToWrite(split: split)
-        current.choices[slot.key] = exercise
+        guard slot.options.contains(exercise), chosen(slot) != exercise else { return }
+        if let current = sessionToday(on: split) {
+            choose(exercise, slot: slot.key, in: current.id, split: split)
+        } else {
+            readOpenDay()
+            waiting.removeAll { $0.slot == slot.key }
+            waiting.append(WaitingGymChoice(split: split, slot: slot.key, exercise: exercise, day: today))
+            save()
+        }
+    }
+
+    private func choose(_ exercise: String, slot: String, in sessionId: String, split: String) {
+        guard var current = shownSessions.first(where: { $0.id == sessionId }) else { return }
+        waiting.removeAll { $0.slot == slot }
+        current.choices[slot] = exercise
         keep(current)
-        perform?(.swapExercise(sessionId: current.id, slot: slot.key, exercise: exercise))
+        perform?(.swapExercise(sessionId: sessionId, slot: slot, exercise: exercise))
     }
 
     /// Ends the running session.
@@ -277,10 +315,14 @@ final class GymStore {
     /// Today's session on `split`: the one running, else the last one finished (a set corrected
     /// after Finish belongs to it, not to a second session), else a new one.
     private func sessionToWrite(split: String) -> LocalGymSession {
-        let mine = shownSessions.filter { $0.split == split }
-        if let found = mine.last(where: { $0.isRunning }) ?? mine.last { return found }
+        if let found = sessionToday(on: split) { return found }
         start(split: split)
         return local!
+    }
+
+    private func sessionToday(on split: String) -> LocalGymSession? {
+        let mine = shownSessions.filter { $0.split == split }
+        return mine.last(where: { $0.isRunning }) ?? mine.last
     }
 
     /// Saves a changed session where it is held: the one showing, or one of today's earlier ones.
@@ -305,7 +347,7 @@ final class GymStore {
 
     /// The day he has open, which the server files a session under: not the clock's day once he
     /// pressed Start new day, or while yesterday stays open until his wake time.
-    private var today: String {
+    var today: String {
         let moment = now()
         return OpenDay.shown(setting: openDaySetting, wake: wakeTimes[DayKey.key(for: moment)], now: moment)
     }
@@ -347,10 +389,10 @@ final class GymStore {
 
     private func save() {
         guard let context, let state = try? SyncState.current(in: context) else { return }
-        if local == nil && earlier.isEmpty {
+        if local == nil && earlier.isEmpty && waiting.isEmpty {
             state.gymLocalJSON = nil
         } else {
-            state.gymLocalJSON = try? JSONEncoder().encode(LocalGymState(current: local, earlier: earlier))
+            state.gymLocalJSON = try? JSONEncoder().encode(LocalGymState(current: local, earlier: earlier, waiting: waiting))
         }
         try? context.save()
     }
