@@ -18,10 +18,11 @@ extension ActionDraft.DayTimeField: Identifiable {
 }
 
 /// When he gets up and goes to bed on a day, each a tap away from changing. Two large tiles until he
-/// has set one, then a single row. Nothing on a server that does not know day times.
+/// has set one, then a single row (always one with `small`, on Today). Nothing on a server that does not know day times.
 struct DayTimesCard: View {
     let day: String
     let now: Date
+    private let small: Bool
 
     @Query private var rows: [DaySetting]
     @Query private var settings: [Setting]
@@ -30,16 +31,17 @@ struct DayTimesCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(day: String, now: Date = AppClock.now()) {
+    init(day: String, now: Date = AppClock.now(), small: Bool = false) {
         self.day = day
         self.now = now
+        self.small = small
     }
 
     var body: some View {
         let book = DayTimes(rows: rows, settings: settings)
         if book.isSupported {
             Group {
-                if book.isSet(day) { compact(book) } else { full(book) }
+                if small || book.isSet(day) { compact(book) } else { full(book) }
             }
             .animation(Motion.state(reduceMotion), value: book)
             .modifier(EditsDayTime(day: day, now: now, book: book, editing: $editing))
@@ -449,7 +451,7 @@ struct TodayTimes: View {
         if DayTimes.asksInMorning(day: day, now: now, answered: answered) {
             MorningTimesCard(day: day, now: now)
         } else {
-            DayTimesCard(day: day, now: now)
+            DayTimesCard(day: day, now: now, small: true)
         }
     }
 }
