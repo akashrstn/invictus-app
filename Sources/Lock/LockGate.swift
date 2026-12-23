@@ -49,6 +49,8 @@ struct LockGate<Content: View>: View {
     @Query private var queued: [QueuedAction]
     @Query private var caches: [LockCache]
     @Query private var picks: [Pick]
+    @Query private var settings: [Setting]
+    @Query private var dayRows: [DaySetting]
 
     private let state: LockState
     private let content: Content
@@ -85,7 +87,7 @@ struct LockGate<Content: View>: View {
     }
 
     private func decideRoute(now: Date) -> Route {
-        let today = DayKey.key(for: now)
+        let today = OpenDay.shown(settings: settings, days: dayRows, now: now)
         let target = DayKey.key(today, addingDays: 1)
         let snapshot = caches.first?.snapshot
         var local = LockLocal()
@@ -99,7 +101,7 @@ struct LockGate<Content: View>: View {
             inputs = LockInputsDeriver.overlay(forced, target: target, snapshot: snapshot, local: local)
         } else {
             inputs = LockInputsDeriver.derive(now: now, blockDays: Set(blocks.map(\.day)),
-                                              snapshot: snapshot, local: local)
+                                              snapshot: snapshot, local: local, openDay: today)
         }
         let decided = LockDecider.decide(now: now, inputs: inputs).screen
         let on = NightLockSwitch.isOn(override: model.options.nightLock)

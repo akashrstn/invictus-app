@@ -18,6 +18,13 @@ enum OpenDay {
         return clock
     }
 
+    /// The same, from what the phone has cached.
+    static func shown(settings: [Setting], days: [DaySetting], now: Date) -> String {
+        let clock = DayKey.key(for: now)
+        return shown(setting: settings.first { $0.key == settingKey }?.value,
+                     wake: days.first { $0.day == clock }?.wakeTime, now: now)
+    }
+
     /// The day the button opens: the one after the shown day, or the clock's day if that is later.
     static func following(_ shown: String, now: Date) -> String {
         max(DayKey.key(shown, addingDays: 1), DayKey.key(for: now))
