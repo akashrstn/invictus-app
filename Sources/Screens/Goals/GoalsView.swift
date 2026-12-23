@@ -1,51 +1,27 @@
 import SwiftUI
 
-/// The Goals tab (6 Dec 2026, from his screenshot): Today and Week, one row per goal with its
-/// colour dot, a progress bar, the time done and "% of target", and a tick once the target is hit.
+/// The goals on the You page: today's and the week's, one row per goal with its colour dot, a
+/// progress bar, the time done and "% of target", and a tick once the target is hit.
 /// Targets live in the planner (set on the laptop's Goals screen since the 17 Dec cut-over; the
 /// Goals note before it); time comes from the server, which counts
-/// only timers, done blocks and gym sessions. Cached, so it shows with no signal.
+/// only timers, done blocks and gym sessions. Cached, so it shows with no signal. YouView fetches.
 struct GoalsView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        GoalsPage(store: model.goals)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.paper.ignoresSafeArea())
-            // Each sync (and the first at launch) asks for fresh minutes, at most once a minute.
-            .task(id: model.lastSyncedAt) { await model.goals.refresh() }
-    }
-}
-
-struct GoalsPage: View {
     let store: GoalsStore
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        ScreenScroll {
-            VStack(alignment: .leading, spacing: Tokens.Space.s6) {
-                Text("Goals")
-                    .scaledDisplay(Tokens.Text.xxxl, digits: false)
-                    .foregroundStyle(palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("screen.goals")
-                if let payload = store.payload {
-                    content(payload, palette: palette)
-                } else {
-                    Text(store.lastFailed ? "Could not reach the server. Goals show after the next sync."
-                                          : "Goals show after the first sync.")
-                        .scaledFont(Tokens.Text.md)
-                        .foregroundStyle(palette.muted)
-                        .accessibilityIdentifier("goals.empty")
-                }
+        VStack(alignment: .leading, spacing: Tokens.Space.s6) {
+            if let payload = store.payload {
+                content(payload, palette: palette)
+            } else {
+                Text(store.lastFailed ? "Could not reach the server. Goals show after the next sync."
+                                      : "Goals show after the first sync.")
+                    .scaledFont(Tokens.Text.md)
+                    .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("goals.empty")
             }
-            .padding(Tokens.Space.s4)
-            .padding(.top, Tokens.Space.s5)
-            .padding(.bottom, 160)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -57,9 +33,9 @@ struct GoalsPage: View {
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("goals.noNote")
         }
-        GoalsSection(id: "today", title: "Today", trailing: GoalsFormat.day(payload.today.day),
+        GoalsSection(id: "today", title: "Goals today", trailing: GoalsFormat.day(payload.today.day),
                      goals: payload.today.goals, empty: "No daily goals yet. Add them on the laptop planner.")
-        GoalsSection(id: "week", title: "Week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
+        GoalsSection(id: "week", title: "Goals this week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
                      goals: payload.week.goals, empty: "No weekly goals yet. Add them on the laptop planner.")
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if !payload.unread.isEmpty {
@@ -87,7 +63,7 @@ struct GoalsPage: View {
     }
 }
 
-/// "Today" or "Week" with its date on the right and a hairline under it, then the goals in one
+/// "Goals today" or "Goals this week" with its date on the right and a hairline under it, then the goals in one
 /// card: a soft outer tray and the paper card inside it, corners kept concentric.
 struct GoalsSection: View {
     let id: String

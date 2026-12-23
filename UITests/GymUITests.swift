@@ -60,7 +60,7 @@ final class GymUITests: XCTestCase {
         let title = app.staticTexts["screen.gym.log"]
         let moved = expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)
         wait(for: [moved], timeout: 5)
-        press(app.buttons["gym.back"], in: app)
+        press(app.buttons["gym.log.back"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
@@ -97,7 +97,7 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         press(app.buttons["gym.saveSet"], in: app)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)], timeout: 5)
-        press(app.buttons["gym.back"], in: app)
+        press(app.buttons["gym.log.back"], in: app)
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
         press(app.buttons["gym.back"], in: app)
 
@@ -111,6 +111,34 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
+    }
+
+    /// A swipe from the left edge goes back one screen at a time; a short one stays.
+    func testSwipeFromTheEdgeGoesBack() {
+        let app = launch()
+        press(app.buttons["gym.next.start"], in: app)
+        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 5))
+        press(app.buttons["gym.set.1"], in: app)
+        let log = app.staticTexts["screen.gym.log"]
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
+
+        swipeFromEdge(app, to: 0.15)
+        XCTAssertTrue(log.exists)
+
+        swipeFromEdge(app, to: 0.9)
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForExistence(timeout: 5))
+        XCTAssertTrue(log.waitForNonExistence(timeout: 5))
+
+        swipeFromEdge(app, to: 0.9)
+        XCTAssertTrue(app.staticTexts["gym.next.name"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForNonExistence(timeout: 5))
+    }
+
+    private func swipeFromEdge(_ app: XCUIApplication, to x: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.45))
+        // Held at the end, so only the distance counts.
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
     func testUseTheSuggestedTarget() {

@@ -1,6 +1,6 @@
 import XCTest
 
-/// The focus timer from the open block: Start shows it (the tab bar hides, the + stays),
+/// The focus timer from the block on now (Module A at 08:20): Start shows it (the tab bar hides, the + stays),
 /// +25 min adds 25 minutes, Done closes it and the block shows done on Today.
 final class FocusTimerUITests: XCTestCase {
     override func setUp() {
@@ -9,13 +9,18 @@ final class FocusTimerUITests: XCTestCase {
 
     func testStartExtendAndDone() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
         app.launch()
 
-        // The first block not done is open with Start: "block.<id>.start".
+        // The big card has Start: "block.<id>.start".
         let start = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.start'")).firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         let blockId = String(start.identifier.dropFirst("block.".count).dropLast(".start".count))
+        // The block on now is on the card alone, not in the list as well.
+        if app.buttons["block." + blockId].exists {
+            print("screen missing: \(blockId) is on the card and in the list\n\(app.debugDescription)")
+        }
+        XCTAssertFalse(app.buttons["block." + blockId].exists)
         TodayUITests.scrollTo(start, in: app)
         start.tap()
 

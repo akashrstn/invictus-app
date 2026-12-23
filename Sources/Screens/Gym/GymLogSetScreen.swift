@@ -24,7 +24,7 @@ struct GymLogSetScreen: View {
         let position = (split.slots.firstIndex(of: slot) ?? 0) + 1
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack {
-                GymBackButton(title: name) { route = .exercise(slot: slot.key) }
+                GymBackButton(title: name, identifier: "gym.log.back") { route = .exercise(slot: slot.key) }
                 Spacer()
                 Text("\(position) of \(split.slots.count)")
                     .font(.system(size: Tokens.Text.sm))
@@ -97,6 +97,7 @@ struct GymLogSetScreen: View {
                 Button("Save set") {
                     let target = gym.target(for: slot, exercise: name)
                     gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
+                    Haptics.play(.done)
                     route = setNo < planned ? .log(slot: slot.key, setNo: setNo + 1) : .exercise(slot: slot.key)
                 }
                 .buttonStyle(GymAccentButtonStyle(accent: accent))

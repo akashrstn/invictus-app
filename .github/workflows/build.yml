@@ -40,7 +40,8 @@ jobs:
     # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
     # 75 was too tight by 6 Dec: with 54 UI tests a green run reached the archive at 72 min and
     # was cut off there (run 47683580642), and a busy day stretches the UI tests further.
-    timeout-minutes: 100
+    # 23 Dec: 88 min went on tests alone, before the archive.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -116,9 +117,11 @@ jobs:
           echo "unit tests: xcodebuild exit $st"
           show < build/test.log || true
           echo "---- end of the unit test log ----"; tail -n 40 build/test.log | clean
-          [ "$st" = 0 ] || { echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; exit 1; }
+          # A unit test that fails still fails this step, at the end: the UI tests run first, so one
+          # run shows everything that is broken.
+          [ "$st" = 0 ] || { echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; }
           # UI tests: one more try only when the runner itself failed to start (not on a failing test).
-          echo "unit tests passed; UI tests next"
+          echo "UI tests next"
           for try in 1 2; do
             if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
                 -only-testing:InvictusUITests -resultBundlePath build/UI-$try.xcresult \
@@ -132,6 +135,7 @@ jobs:
             grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
             context build/uitest.log; exit 1
           done
+          [ "$st" = 0 ] || { echo "a unit test failed, see above"; exit 1; }
 
       # Performance and screenshots on the fixture day (UITests/PerfUITests, EvidenceUITests).
       # Same simulator, Debug build and fixture data every run, so runs compare. Never fails the job.

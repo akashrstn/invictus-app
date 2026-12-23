@@ -1,5 +1,7 @@
+import Combine
 import SwiftUI
 import SwiftData
+import UIKit
 import UserNotifications
 
 @main
@@ -20,6 +22,8 @@ struct InvictusApp: App {
             AppStore.wipe()
             Keychain.delete()
             UserDefaults.standard.removeObject(forKey: FocusTimerController.defaultsKey)
+            UserDefaults.standard.removeObject(forKey: DayTimesKeys.morningAnswered)
+            UserDefaults.standard.removeObject(forKey: DayTimesKeys.kept)
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)
@@ -32,6 +36,7 @@ struct InvictusApp: App {
         if options.isUnitTestHost { return }
         let responder = NotificationResponder.shared
         responder.onStartTimer = { [weak model] blockId in model?.startTimer(blockId: blockId) }
+        responder.onOpenNight = { [weak model] in model?.requestPlanTomorrow() }
         UNUserNotificationCenter.current().delegate = responder
     }
 
@@ -64,6 +69,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.scenePhaseChanged(phase)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.clockChanged()
         }
     }
 }

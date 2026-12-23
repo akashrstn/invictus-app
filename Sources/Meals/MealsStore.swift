@@ -28,10 +28,27 @@ final class MealsStore {
     /// A fresh object from a sync. A local change the server now shows is dropped; one it does
     /// not show yet stays (its action is still queued).
     func serverUpdate(_ fresh: MealsPayload) {
-        payload = fresh
+        if payload != fresh { payload = fresh }
+        // Nothing local to settle (the usual sync): no map is assigned, so no screen redraws.
+        if localSwaps.isEmpty && localStates.isEmpty { return }
         let all = fresh.days.flatMap(\.meals)
-        localSwaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
-        localStates = localStates.filter { id, state in all.first { $0.id == id }?.state != state }
+        let swaps = localSwaps.filter { id, recipe in all.first { $0.id == id }?.recipe != recipe }
+        if swaps != localSwaps { localSwaps = swaps }
+        let states = localStates.filter { id, state in all.first { $0.id == id }?.state != state }
+        if states != localStates { localStates = states }
+    }
+
+    /// The server refused a swap or a mark: it comes off, so the meal shows what the server has.
+    /// A later one of the same kind still queued for the meal keeps its place.
+    func refused(_ draft: ActionDraft, later: [ActionDraft]) {
+        guard let id = draft.data["id"] as? String else { return }
+        let marks = ["ate", "skip_meal"]
+        let sameMeal = later.filter { $0.data["id"] as? String == id }.map(\.type)
+        if draft.type == "swap_meal" {
+            if !sameMeal.contains("swap_meal") { localSwaps[id] = nil }
+        } else if marks.contains(draft.type) {
+            if !sameMeal.contains(where: { marks.contains($0) }) { localStates[id] = nil }
+        }
     }
 
     /// A meal with this phone's changes on top.

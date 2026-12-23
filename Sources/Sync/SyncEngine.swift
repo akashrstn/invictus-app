@@ -13,6 +13,9 @@ final class SyncEngine {
 
     /// True after a request got no answer; false again after one that did.
     private(set) var isOffline = false
+    /// True after the server answered but the sync failed (an error status, or an answer that could
+    /// not be read), so the day on screen may be old. False again after the next good sync.
+    private(set) var syncFailed = false
     private(set) var lastSyncedAt: Date?
     /// True after a 401: the phone has to be paired again.
     private(set) var needsPairing = false
@@ -30,7 +33,7 @@ final class SyncEngine {
 
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
-    private let container: ModelContainer
+    let container: ModelContainer
     /// The API, also used directly for reads that are not synced (N7: the audit log; N16: search
     /// and the Stuck list, online only).
     let api: APIClient
@@ -64,7 +67,7 @@ final class SyncEngine {
     // MARK: - Sync
 
     /// Flushes the queue, then pulls changes. Never throws: the outcome is in `isOffline`,
-    /// `needsPairing`, `lastSyncedAt` and `notice`.
+    /// `syncFailed`, `needsPairing`, `lastSyncedAt` and `notice`.
     /// `full` asks for everything (since 0): rows the phone has that the server does not send are
     /// dropped, which clears anything an earlier sync left behind.
     func syncNow(force: Bool = false, full: Bool = false) async {
@@ -94,12 +97,19 @@ final class SyncEngine {
     @ObservationIgnored private var pendingForce = false
     @ObservationIgnored private var pendingFull = false
     @ObservationIgnored private var checkedPlannerTasks = false
+    @ObservationIgnored private var checkedDayTimes = false
+    // Each payload as it was last written to SyncState: an equal one is not encoded again.
+    @ObservationIgnored private var nightWritten = Written<NightPayload>()
+    @ObservationIgnored private var gymWritten = Written<GymPayload>()
+    @ObservationIgnored private var routinesWritten = Written<RoutinesPayload>()
+    @ObservationIgnored private var mealsWritten = Written<MealsPayload>()
+    @ObservationIgnored private var weekWritten = Written<WeekPayload>()
 
     private func syncOnce(force: Bool, full: Bool) async {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)
-            var response = try await api.sync(since: full ? 0 : state.marker)
+            var response = try await api.sync(since: full ? 0 : state.marker, database: state.databaseId)
             if state.plannerTasksEnabled != true, response.full != true {
                 if response.changed?.tasks != nil || response.gone?.tasks != nil {
                     // A delta can advertise tasks, but the phone still needs the complete list.
@@ -110,16 +120,26 @@ final class SyncEngine {
                     response = probe
                 }
             }
+            if state.dayTimesLoaded != true, response.full != true, !checkedDayTimes,
+               response.settings?[DayTimes.usualWakeKey] != nil {
+                // This phone synced before it knew day times: a change-only answer leaves out the ones
+                // already set (on the laptop), so it asks for everything once.
+                response = try await api.sync(since: 0)
+                checkedDayTimes = true
+            }
             try apply(response)
             checkedPlannerTasks = true
             isOffline = false
+            syncFailed = false
             needsPairing = false
             onSynced?()
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true
             case .some(.unauthorised): needsPairing = true
-            default: break
+            default:
+                isOffline = false
+                syncFailed = true
             }
         }
     }
@@ -152,14 +172,33 @@ final class SyncEngine {
     }
 
     /// Writes a sync answer into the cache and saves the new marker.
+    /// It runs on the main actor after every tap, so it does only what the answer asks for: a
+    /// table with no rows in the delta and none gone is not read, and a value is written only when
+    /// it differs (an equal write still marks the row changed, which saves it again and redraws
+    /// every list that shows its table).
+    /// All of it or none: the queued changes come off the cache first, so a failure half way would leave
+    /// his ticks gone from the screen.
     func apply(_ response: SyncResponse) throws {
+        if context.hasChanges { try context.save() }
+        do {
+            try write(response)
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// For tests: runs before the answer is saved, and may throw.
+    @ObservationIgnored var beforeSave: (() throws -> Void)?
+
+    private func write(_ response: SyncResponse) throws {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
-        try queue.rewindPlannerTaskEdits()
+        try queue.rewindOptimistic()
 
         // Blocks
-        do {
+        if SyncEngine.touches(changed?.blocks, gone?.blocks, full: full) {
             let rows = changed?.blocks ?? []
             var cached: [String: Block] = [:]
             for item in try context.fetch(FetchDescriptor<Block>()) { cached[item.id] = item }
@@ -176,14 +215,16 @@ final class SyncEngine {
                     cached[row.id] = item
                 }
             }
+            // A block placed on the phone and still queued is not on the server yet: it stays.
+            let mine = try queue.queuedTargetIds(kind: QueuedAction.targetNewBlock, createdOnly: true)
             let remove = full ? Set(cached.keys).subtracting(incoming) : Set((gone?.blocks ?? []).map { $0.text })
-            for id in remove {
+            for id in remove.subtracting(mine) {
                 if let item = cached[id] { context.delete(item) }
             }
         }
 
         // Small tasks
-        do {
+        if SyncEngine.touches(changed?.smallTasks, gone?.smallTasks, full: full) {
             let rows = changed?.smallTasks ?? []
             var cached: [String: SmallTask] = [:]
             for item in try context.fetch(FetchDescriptor<SmallTask>()) { cached[item.id] = item }
@@ -198,14 +239,14 @@ final class SyncEngine {
                     context.insert(item)
                     cached[row.id] = item
                 }
-                item.title = row.title ?? item.title
-                item.area = row.area ?? item.area
-                item.module = row.module
-                item.createdDay = row.createdDay ?? item.createdDay
-                item.state = row.state ?? item.state
-                item.carriedDays = row.carriedDays ?? item.carriedDays
-                item.source = row.source
-                item.changedAt = row.changedAt
+                SyncEngine.set(item, \.title, row.title ?? item.title)
+                SyncEngine.set(item, \.area, row.area ?? item.area)
+                SyncEngine.set(item, \.module, row.module)
+                SyncEngine.set(item, \.createdDay, row.createdDay ?? item.createdDay)
+                SyncEngine.set(item, \.state, row.state ?? item.state)
+                SyncEngine.set(item, \.carriedDays, row.carriedDays ?? item.carriedDays)
+                SyncEngine.set(item, \.source, row.source)
+                SyncEngine.set(item, \.changedAt, row.changedAt)
             }
             // A task made on the phone and still queued is not on the server yet: it stays.
             let mine = try queue.queuedTargetIds(kind: QueuedAction.targetSmallTask, createdOnly: true)
@@ -219,8 +260,37 @@ final class SyncEngine {
             try applyPlannerTasks(changed?.tasks, gone: gone?.tasks ?? [], full: full)
         }
 
+        // Wake and sleep times by day. An older server sends no key, and the cache stays.
+        if changed?.daySettings != nil || gone?.daySettings != nil {
+            var cached: [String: DaySetting] = [:]
+            for item in try context.fetch(FetchDescriptor<DaySetting>()) { cached[item.day] = item }
+            let rows = changed?.daySettings ?? []
+            for row in rows {
+                let item: DaySetting
+                if let found = cached[row.day] {
+                    item = found
+                } else {
+                    item = DaySetting(day: row.day)
+                    context.insert(item)
+                    cached[row.day] = item
+                }
+                item.wakeTime = row.wakeTime
+                item.sleepTime = row.sleepTime
+                item.changedAt = row.changedAt
+                item.version = row.version
+            }
+            var remove = Set((gone?.daySettings ?? []).map(\.text))
+            if full, changed?.daySettings != nil { remove.formUnion(Set(cached.keys).subtracting(rows.map(\.day))) }
+            // Emptied, not deleted: an empty row means the usual times, and a queued change may be
+            // about to go back on top of it.
+            for day in remove {
+                cached[day]?.wakeTime = nil
+                cached[day]?.sleepTime = nil
+            }
+        }
+
         // Inbox picks
-        do {
+        if SyncEngine.touches(changed?.inboxPicks, gone?.inboxPicks, full: full) {
             let rows = changed?.inboxPicks ?? []
             var cached: [String: Pick] = [:]
             for item in try context.fetch(FetchDescriptor<Pick>()) { cached[item.id] = item }
@@ -235,17 +305,17 @@ final class SyncEngine {
                     context.insert(item)
                     cached[row.id] = item
                 }
-                item.day = row.day
-                item.title = row.title
-                item.area = row.area
-                item.state = row.state
-                item.changedAt = row.changedAt
-                item.type = row.type
-                item.ref = row.ref
-                item.text = row.text
-                item.removedAt = row.removedAt
-                item.slotStart = row.slotStart
-                item.slotMin = row.slotMin
+                SyncEngine.set(item, \.day, row.day)
+                SyncEngine.set(item, \.title, row.title)
+                SyncEngine.set(item, \.area, row.area)
+                SyncEngine.set(item, \.state, row.state)
+                SyncEngine.set(item, \.changedAt, row.changedAt)
+                SyncEngine.set(item, \.type, row.type)
+                SyncEngine.set(item, \.ref, row.ref)
+                SyncEngine.set(item, \.text, row.text)
+                SyncEngine.set(item, \.removedAt, row.removedAt)
+                SyncEngine.set(item, \.slotStart, row.slotStart)
+                SyncEngine.set(item, \.slotMin, row.slotMin)
             }
             // A pick made on the phone and still queued is not on the server yet: it stays.
             let mine = try queue.queuedTargetIds(kind: QueuedAction.targetPick, createdOnly: true)
@@ -255,8 +325,9 @@ final class SyncEngine {
             }
         }
 
-        // Settings
-        do {
+        var settingsFromServer = Set<String>()
+        // Settings: the top-level object is written into this table too.
+        if SyncEngine.touches(changed?.settings, gone?.settings, full: full) || response.settings?.isEmpty == false {
             let rows = changed?.settings ?? []
             var cached: [String: Setting] = [:]
             for item in try context.fetch(FetchDescriptor<Setting>()) { cached[item.key] = item }
@@ -265,8 +336,8 @@ final class SyncEngine {
                 incoming.insert(row.key)
                 let value = row.value?.text ?? ""
                 if let item = cached[row.key] {
-                    item.value = value
-                    item.changedAt = row.changedAt
+                    SyncEngine.set(item, \.value, value)
+                    SyncEngine.set(item, \.changedAt, row.changedAt)
                 } else {
                     let item = Setting(key: row.key, value: value, changedAt: row.changedAt)
                     context.insert(item)
@@ -283,9 +354,10 @@ final class SyncEngine {
                     cached[key] = nil
                 }
             }
-            for (key, value) in top where !mine.contains(key) {
+            settingsFromServer = incoming.union(top.keys)
+            for (key, value) in top {
                 if let item = cached[key] {
-                    item.value = value.text
+                    SyncEngine.set(item, \.value, value.text)
                 } else {
                     let item = Setting(key: key, value: value.text)
                     context.insert(item)
@@ -295,7 +367,7 @@ final class SyncEngine {
         }
 
         // Deadlines: the optional feed holds the whole list when it is there.
-        do {
+        if response.deadlines != nil || SyncEngine.touches(changed?.deadlineTicks, gone?.deadlineTicks, full: false) {
             var cached: [String: Deadline] = [:]
             for item in try context.fetch(FetchDescriptor<Deadline>()) { cached[item.key] = item }
             if let rows = response.deadlines {
@@ -303,9 +375,9 @@ final class SyncEngine {
                 for row in rows {
                     incoming.insert(row.key)
                     if let item = cached[row.key] {
-                        item.title = row.title
-                        item.due = row.due
-                        item.ticked = row.ticked
+                        SyncEngine.set(item, \.title, row.title)
+                        SyncEngine.set(item, \.due, row.due)
+                        SyncEngine.set(item, \.ticked, row.ticked)
                     } else {
                         let item = Deadline(key: row.key, title: row.title, due: row.due, ticked: row.ticked)
                         context.insert(item)
@@ -321,10 +393,10 @@ final class SyncEngine {
             } else {
                 // No list (an older server): ticks still move the deadlines already cached.
                 for tick in changed?.deadlineTicks ?? [] {
-                    cached[tick.deadlineKey]?.ticked = tick.isTicked
+                    if let item = cached[tick.deadlineKey] { SyncEngine.set(item, \.ticked, tick.isTicked) }
                 }
                 for key in (gone?.deadlineTicks ?? []).map({ $0.text }) {
-                    cached[key]?.ticked = false
+                    if let item = cached[key] { SyncEngine.set(item, \.ticked, false) }
                 }
             }
         }
@@ -334,40 +406,60 @@ final class SyncEngine {
             try LockCache.store(lock, in: context, at: moment)
         }
         let state = try SyncState.current(in: context)
-        if changed?.tasks != nil || gone?.tasks != nil { state.plannerTasksEnabled = true }
-        state.marker = response.marker
+        if changed?.tasks != nil || gone?.tasks != nil { SyncEngine.set(state, \.plannerTasksEnabled, true) }
+        if full, changed?.daySettings != nil { SyncEngine.set(state, \.dayTimesLoaded, true) }
+        SyncEngine.set(state, \.marker, response.marker)
+        SyncEngine.set(state, \.databaseId, response.database)
         state.lastSyncedAt = moment
-        state.serverURL = api.baseURL.absoluteString
+        SyncEngine.set(state, \.serverURL, api.baseURL.absoluteString)
         // The night screen's data: missing means empty (an older server).
         let nightNow = response.night ?? .empty
-        state.nightJSON = nightNow.cacheData()
-        night = nightNow
+        if !nightWritten.holds(nightNow, in: state.nightJSON) {
+            state.nightJSON = nightNow.cacheData()
+            nightWritten = Written(payload: nightNow, data: state.nightJSON)
+        }
         // The gym object: kept as it was when the server sends none (an older server).
         if let gym = response.gym {
-            state.gymJSON = gym.cacheData()
-            onGym?(gym)
+            if !gymWritten.holds(gym, in: state.gymJSON) {
+                state.gymJSON = gym.cacheData()
+                gymWritten = Written(payload: gym, data: state.gymJSON)
+            }
         }
         // The routines object: kept as it was when the server sends none (an older server).
         if let routines = response.routines {
-            state.routinesJSON = routines.cacheData()
-            onRoutines?(routines)
+            if !routinesWritten.holds(routines, in: state.routinesJSON) {
+                state.routinesJSON = routines.cacheData()
+                routinesWritten = Written(payload: routines, data: state.routinesJSON)
+            }
         }
         if let meals = response.meals {
-            state.mealsJSON = meals.cacheData()
-            onMeals?(meals)
+            if !mealsWritten.holds(meals, in: state.mealsJSON) {
+                state.mealsJSON = meals.cacheData()
+                mealsWritten = Written(payload: meals, data: state.mealsJSON)
+            }
         }
         // The week object (N9): kept as it was when the server sends none (an older server).
         if let week = response.week {
-            state.weekJSON = week.cacheData()
-            onWeek?(week)
+            if !weekWritten.holds(week, in: state.weekJSON) {
+                state.weekJSON = week.cacheData()
+                weekWritten = Written(payload: week, data: state.weekJSON)
+            }
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
-        try queue.reapplyOptimistic()
+        try beforeSave?()
+        try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
         try context.save()
         lastSyncedAt = moment
+        // Only now: a store that saves something of its own must not save half an answer.
+        if night != nightNow { night = nightNow }
+        if let gym = response.gym { onGym?(gym) }
+        if let routines = response.routines { onRoutines?(routines) }
+        if let meals = response.meals { onMeals?(meals) }
+        if let week = response.week { onWeek?(week) }
     }
 
     private func applyPlannerTasks(_ rows: [PlannerTaskRow]?, gone: [LooseText], full: Bool) throws {
+        guard SyncEngine.touches(rows, gone, full: full) else { return }
         var cached: [String: PlannerTask] = [:]
         for task in try context.fetch(FetchDescriptor<PlannerTask>()) { cached[task.id] = task }
         for row in rows ?? [] {
@@ -379,17 +471,17 @@ final class SyncEngine {
                 context.insert(task)
                 cached[row.id] = task
             }
-            task.list = row.list
-            task.title = row.title
-            task.area = row.area
-            task.module = row.module
-            task.dueDay = row.dueDay
-            task.doneAt = row.doneAt
-            task.anchor = row.anchor
-            task.sortRank = row.sortRank
-            task.version = row.version
-            task.changedAt = row.changedAt
-            task.deletedAt = row.deletedAt
+            SyncEngine.set(task, \.list, row.list)
+            SyncEngine.set(task, \.title, row.title)
+            SyncEngine.set(task, \.area, row.area)
+            SyncEngine.set(task, \.module, row.module)
+            SyncEngine.set(task, \.dueDay, row.dueDay)
+            SyncEngine.set(task, \.doneAt, row.doneAt)
+            SyncEngine.set(task, \.anchor, row.anchor)
+            SyncEngine.set(task, \.sortRank, row.sortRank)
+            SyncEngine.set(task, \.version, row.version)
+            SyncEngine.set(task, \.changedAt, row.changedAt)
+            SyncEngine.set(task, \.deletedAt, row.deletedAt)
         }
         var remove = Set(gone.map(\.text))
         if full, let rows {
@@ -402,18 +494,42 @@ final class SyncEngine {
     }
 
     private static func fill(_ item: Block, from row: BlockRow) {
-        item.planId = row.planId ?? item.planId
-        item.day = row.day ?? item.day
-        item.startAt = row.startAt ?? item.startAt
-        item.endAt = row.endAt ?? item.endAt
-        item.title = row.title ?? item.title
-        item.kind = row.kind ?? item.kind
-        item.chunkId = row.chunkId
-        item.linkType = row.linkType ?? "none"
-        item.link = row.link
-        item.state = row.state ?? item.state
-        item.firstStep = row.firstStep
-        item.changedAt = row.changedAt
+        set(item, \.planId, row.planId ?? item.planId)
+        set(item, \.day, row.day ?? item.day)
+        set(item, \.startAt, row.startAt ?? item.startAt)
+        set(item, \.endAt, row.endAt ?? item.endAt)
+        set(item, \.title, row.title ?? item.title)
+        set(item, \.kind, row.kind ?? item.kind)
+        set(item, \.chunkId, row.chunkId)
+        set(item, \.linkType, row.linkType ?? "none")
+        set(item, \.link, row.link)
+        set(item, \.state, row.state ?? item.state)
+        set(item, \.firstStep, row.firstStep)
+        set(item, \.changedAt, row.changedAt)
+    }
+
+    /// Writes a value only when it differs from the one the row holds.
+    private static func set<Row: AnyObject, Value: Equatable>(_ row: Row, _ path: ReferenceWritableKeyPath<Row, Value>,
+                                                              _ value: Value) {
+        if row[keyPath: path] != value { row[keyPath: path] = value }
+    }
+
+    /// Whether an answer has anything for a table: rows that changed, ids that went, or a full
+    /// sync (which drops every row it does not name, so the table has to be read).
+    private static func touches<Row, Id>(_ rows: [Row]?, _ gone: [Id]?, full: Bool) -> Bool {
+        full || rows?.isEmpty == false || gone?.isEmpty == false
+    }
+
+    /// A payload as it was last written to SyncState, with the bytes written. The cache holds a
+    /// payload when both still match: bytes another writer replaced (GymStore's accepted target)
+    /// do not, so the server's object goes over them as before.
+    private struct Written<Payload: Equatable> {
+        var payload: Payload?
+        var data: Data?
+
+        func holds(_ fresh: Payload, in cached: Data?) -> Bool {
+            payload == fresh && data == cached
+        }
     }
 
     // MARK: - Triggers

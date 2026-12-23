@@ -45,6 +45,10 @@ final class EvidenceUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j3-back-\(scheme)")
             }
+            app.buttons["you"].tap()
+            _ = app.descendants(matching: .any)["goals.row.today.0"].waitForExistence(timeout: 10)
+            Thread.sleep(forTimeInterval: 1.0)
+            shot("you-\(scheme)")
             app.terminate()
         }
     }

@@ -174,11 +174,12 @@ final class FocusTimerController {
 
     private func finish(outcome: String, then: (String?) -> Void) {
         guard let state = timer else { return }
-        actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome))
-        then(state.blockId)
+        // First: what follows rebuilds the alerts, which would put the end of this timer back.
         timer = nil
         isPresented = false
         save()
+        actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome))
+        then(state.blockId)
         endActivity()
         cancelEnd()
     }

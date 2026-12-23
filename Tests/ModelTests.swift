@@ -18,7 +18,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testSchemaListsEveryModel() {
-        XCTAssertEqual(AppSchema.models.count, 9)
+        XCTAssertEqual(AppSchema.models.count, 10)
     }
 
     func testSchemaLoadsFromAnEmptyStoreInMemory() throws {
@@ -46,6 +46,26 @@ final class ModelTests: XCTestCase {
         let reopened = try AppSchema.makeContainer(url: url)
         let deadlines = try all(Deadline.self, in: reopened.mainContext)
         XCTAssertEqual(deadlines.map(\.key), ["module-a-cw1"])
+    }
+
+    /// A store from the version before day times opens, keeps its rows and takes the new model.
+    func testAStoreWithoutDayTimesStillOpens() throws {
+        let url = try temporaryStoreURL()
+        do {
+            let schema = Schema(AppSchema.models.filter { $0 != DaySetting.self })
+            let old = try ModelContainer(for: schema, configurations: [
+                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none),
+            ])
+            old.mainContext.insert(Setting(key: "night_lock", value: "off"))
+            try old.mainContext.save()
+        }
+        // Held in a name: a context whose container is gone crashes.
+        let container = try AppSchema.makeContainer(url: url)
+        let context = container.mainContext
+        XCTAssertEqual(try all(Setting.self, in: context).map(\.key), ["night_lock"])
+        context.insert(DaySetting(day: "2027-01-12", wakeTime: "09:00"))
+        try context.save()
+        XCTAssertEqual(try all(DaySetting.self, in: context).first?.wakeTime, "09:00")
     }
 
     func testBlockInsertUpdateFetch() throws {
@@ -100,6 +120,72 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(ISOTime.parse(""))
         XCTAssertNil(ISOTime.parse("tomorrow"))
         XCTAssertEqual(ISOTime.string(from: expected), "2027-01-12T08:00:00Z")
+        // `at` keeps the milliseconds, so two taps in one second stay in order.
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: 1_799_740_800_250), "2027-01-12T08:00:00.250Z")
+        XCTAssertEqual(ISOTime.parse("2027-01-12T08:00:00.250Z"), expected.addingTimeInterval(0.25))
+    }
+
+    /// Every millisecond has its own text, in order, and reads back as itself.
+    func testISOTimeWithMilliseconds() throws {
+        let base: Int64 = 1_799_740_800_000
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base), "2027-01-12T08:00:00.000Z")
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base + 7), "2027-01-12T08:00:00.007Z")
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base + 1999), "2027-01-12T08:00:01.999Z")
+        for step in Int64(0)..<1000 {
+            let read = try XCTUnwrap(ISOTime.parse(ISOTime.string(fromMilliseconds: base + step)))
+            XCTAssertEqual(Int64((read.timeIntervalSince1970 * 1000).rounded()), base + step)
+        }
+    }
+
+    /// The mornings the clocks change, as the server's src/day.js: the day still turns at 04:00 on
+    /// the London clock, not 4 hours after midnight.
+    func testDayKeyWhenTheClocksChange() throws {
+        func key(_ text: String) throws -> String { DayKey.key(for: try XCTUnwrap(ISOTime.parse(text))) }
+        // Forward, 28 March 2027: 02:59Z is 03:59 BST, 03:00Z is 04:00 BST.
+        XCTAssertEqual(try key("2027-03-28T02:59:00Z"), "2027-03-27")
+        XCTAssertEqual(try key("2027-03-28T03:00:00Z"), "2027-03-28")
+        XCTAssertEqual(try key("2027-03-28T03:59:00Z"), "2027-03-28")
+        // The night after: 01:30 the day before does not exist.
+        XCTAssertEqual(try key("2027-03-29T00:30:00Z"), "2027-03-28")
+        // Back, 31 October 2027: 03:30Z is 03:30 GMT.
+        XCTAssertEqual(try key("2027-10-31T03:30:00Z"), "2027-10-30")
+        XCTAssertEqual(try key("2027-10-31T04:00:00Z"), "2027-10-31")
+    }
+
+    /// The digit reader and the formatters give the same moment for every form both can read.
+    func testQuickTimesMatchTheFormatters() throws {
+        let days = ["1970-01-01", "1999-12-31", "2000-02-29", "2024-02-29", "2026-03-01", "2026-12-23", "2027-01-12", "2100-02-28"]
+        let clocks = ["00:00:00", "04:05:06", "23:59:59"]
+        for day in days {
+            for clock in clocks {
+                for zone in ["Z", "+00:00", "+01:00", "-05:30", ".250Z", ".007+01:00"] {
+                    let text = "\(day)T\(clock)\(zone)"
+                    let quick = try XCTUnwrap(ISOTime.quick(text), text)
+                    let slow = try XCTUnwrap(ISOTime.slow(text), text)
+                    XCTAssertEqual(quick.timeIntervalSince(slow), 0, accuracy: 0.002, text)
+                }
+            }
+        }
+        for text in ["", "tomorrow", "2027-01-12", "2027-01-12T08:00Z", "2026-02-29T08:00:00Z", "2027-13-01T08:00:00Z",
+                     "2027-01-12T24:00:00Z", "2027-01-12T08:00:00.2Z", "2027-01-12T08:00:00+0100", "2027-01-12T08:00:00Zx",
+                     "２０２７-01-12T08:00:00Z"] {
+            XCTAssertNil(ISOTime.quick(text), text)
+        }
+    }
+
+    /// Printed for the record (CI log): what the digit reader saves on the usual server form.
+    func testQuickTimesAreFasterThanTheFormatters() {
+        let text = "2027-01-12T08:00:00Z"
+        func seconds(_ read: () -> Date?) -> Double {
+            let start = Date()
+            for _ in 0..<5000 { _ = read() }
+            return Date().timeIntervalSince(start)
+        }
+        _ = ISOTime.slow(text)
+        let slow = seconds { ISOTime.slow(text) }
+        let quick = seconds { ISOTime.parse(text) }
+        print("measured [ISOTime 5000 reads] formatters \(slow) s, quick \(quick) s")
+        XCTAssertLessThan(quick, slow)
     }
 
     func testBlockArea() {

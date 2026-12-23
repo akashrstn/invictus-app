@@ -1,18 +1,21 @@
 import XCTest
 
-/// Ticks a block with the server gone: `-fixtureOffline` lets the first sync through, then the
-/// fixture server stops answering. Done on the open block shows it done at once, from the queue.
+/// What he can do to a block on Today: Done with the server gone, and the touches (swipe either
+/// way, hold and drag, tap a free slot).
 final class BlockActionsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
+    /// `-fixtureOffline` lets the first sync through, then the fixture server stops answering. Done
+    /// shows the block done at once, from the queue. At 07:45 the block with Done is the next one,
+    /// which is on the big card and in the list (the one on now would be on the card alone).
     func testDoneOfflineShowsTheBlockDone() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureOffline"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureOffline", "-fixtureClock", "07:45"]
         app.launch()
 
-        // The open block (or the current one) has Done: "block.<id>.done".
+        // The next block's card has Done: "block.<id>.done".
         let done = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.done'")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 20))
         let identifier = done.identifier
@@ -27,5 +30,96 @@ final class BlockActionsUITests: XCTestCase {
         let shownDone = NSPredicate(format: "value == 'done'")
         expectation(for: shownDone, evaluatedWith: row)
         waitForExpectations(timeout: 10)
+    }
+
+    /// The gym block (17:00 to 18:00, free time from 15:45 before it), one touch after another in
+    /// one launch: each is undone, so the next starts from the same day. The free slot's label is
+    /// how the test reads the block's start, as its times are not read out on their own.
+    func testSwipeHoldAndFill() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-resetState", "-fixtureClock", "07:45"]
+        app.launch()
+
+        let gym = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
+        XCTAssertTrue(gym.waitForExistence(timeout: 30))
+        let slot = app.buttons["today.free.15:45"]
+        let untouched = "Free from 15:45 to 17:00"
+        XCTAssertTrue(slot.waitForExistence(timeout: 5))
+        XCTAssertEqual(slot.label, untouched)
+        TodayUITests.scrollTo(gym, in: app)
+
+        // Right: the reschedule sheet; "Next free time" moves it, Undo puts it back.
+        swipe(gym, from: 0.2, to: 0.8)
+        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 10))
+        let next = app.buttons["reschedule.next"]
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        expectToast("Gym: upper body moved to 17:05", in: app)
+        waitFor("exists == true AND label == 'Free from 15:45 to 17:05'", slot)
+        undo(in: app)
+        waitFor("exists == true AND label == '\(untouched)'", slot)
+
+        // Left: off the day; Undo brings it back.
+        TodayUITests.scrollTo(gym, in: app)
+        swipe(gym, from: 0.8, to: 0.2)
+        expectToast("Gym: upper body taken off the day", in: app)
+        waitFor("exists == false", gym)
+        undo(in: app)
+        XCTAssertTrue(gym.waitForExistence(timeout: 10))
+        waitFor("exists == true AND label == '\(untouched)'", slot)
+
+        // Held and dragged up into the free slot above it: an earlier time.
+        TodayUITests.scrollTo(gym, in: app)
+        let held = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        held.press(forDuration: 1.0, thenDragTo: held.withOffset(CGVector(dx: 0, dy: -40)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        if !app.staticTexts["undo.toast"].waitForExistence(timeout: 10) {
+            print("screen missing: the drag did nothing; card at \(gym.frame), slot \(slot.label)\n\(app.debugDescription)")
+        }
+        expectToast("Gym: upper body moved to 1", in: app)
+        waitFor("exists == false OR label != '\(untouched)'", slot)
+        undo(in: app)
+        waitFor("exists == true AND label == '\(untouched)'", slot)
+
+        // The free slot: something new goes in where it starts, 30 minutes long.
+        TodayUITests.scrollTo(slot, in: app)
+        slot.tap()
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
+        let text = app.textFields["fill.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Water the plants")
+        let add = app.buttons["fill.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let placed = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout: 15))
+        let rest = app.buttons["today.free.16:15"]
+        XCTAssertTrue(rest.waitForExistence(timeout: 5))
+        XCTAssertEqual(rest.label, "Free from 16:15 to 17:00")
+    }
+
+    /// Across a card, between two shares of its width. Pressed for less than the hold needs.
+    private func swipe(_ card: XCUIElement, from: CGFloat, to: CGFloat) {
+        card.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
+    }
+
+    private func expectToast(_ start: String, in app: XCUIApplication, line: UInt = #line) {
+        let toast = app.staticTexts["undo.toast"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 10), line: line)
+        XCTAssertTrue(toast.label.hasPrefix(start), toast.label, line: line)
+    }
+
+    private func undo(in app: XCUIApplication) {
+        app.buttons["undo.toast.action"].tap()
+        waitFor("exists == false", app.staticTexts["undo.toast"])
+    }
+
+    private func waitFor(_ format: String, _ element: XCUIElement, line: UInt = #line) {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 15), .completed, format, line: line)
     }
 }

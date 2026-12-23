@@ -33,7 +33,9 @@ struct NowProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowEntry>) -> Void) {
         let now = Date()
         let saved = WidgetSnapshotStore.read()
-        let moments = [now] + (saved?.changeDates(after: now) ?? [])
+        // At 04:00 "Tomorrow" stops being true, so the widget redraws then too.
+        let changes = saved.map { $0.changeDates(after: now) + WidgetDay.turns(after: now) } ?? []
+        let moments = [now] + Set(changes).sorted()
         let entries = moments.map { NowEntry(date: $0, snapshot: saved) }
         // The app reloads the timeline after each sync; this is a fallback.
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
@@ -81,7 +83,7 @@ struct NowWidgetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     nowCard(shown.now)
                     if let next = shown.next {
-                        Text("Next \(NowWidgetView.clock(next.start)) \(next.title)")
+                        Text("\(dayLabel(next) ?? "Next") \(NowWidgetView.clock(next.start)) \(next.title)")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(muted)
                             .lineLimit(1)
@@ -96,7 +98,8 @@ struct NowWidgetView: View {
         }
     }
 
-    /// The block on now, filled with its area colour; "Nothing on now" when between blocks.
+    /// The block on now, filled with its area colour; "Nothing on now" when between blocks. The small
+    /// widget has no other place to say that it does not know today.
     @ViewBuilder
     private func nowCard(_ item: WidgetSnapshot.Item?) -> some View {
         if let item {
@@ -122,7 +125,7 @@ struct NowWidgetView: View {
                 .fill(SharedColor.color(hex: item.areaHex)))
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing on now")
+                Text(family == .systemMedium || knowsToday ? "Nothing on now" : "Open Invictus to see your day")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer(minLength: 0)
@@ -142,9 +145,10 @@ struct NowWidgetView: View {
                     Circle()
                         .fill(SharedColor.color(hex: item.areaHex))
                         .frame(width: 8, height: 8)
-                    Text(NowWidgetView.clock(item.start))
+                    Text([dayLabel(item), NowWidgetView.clock(item.start)].compactMap { $0 }.joined(separator: " "))
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
+                        .lineLimit(1)
                         .foregroundStyle(muted)
                 }
                 Text(item.title)
@@ -158,7 +162,7 @@ struct NowWidgetView: View {
                         .lineLimit(2)
                 }
             } else {
-                Text("Nothing more today")
+                Text(knowsToday ? "Nothing more today" : "Open Invictus to see your day")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(ink)
             }
@@ -166,12 +170,25 @@ struct NowWidgetView: View {
         }
     }
 
+    /// Nil for a block later today, "Tomorrow", or the weekday for one further off.
+    private func dayLabel(_ item: WidgetSnapshot.Item) -> String? {
+        let days = WidgetDay.days(from: entry.date, to: item.start)
+        if days <= 0 { return nil }
+        return days == 1 ? "Tomorrow" : NowWidgetView.text(WidgetDay.start(of: item.start), format: "EEE")
+    }
+
+    private var knowsToday: Bool { entry.snapshot?.knowsDay(of: entry.date) ?? false }
+
     /// "08:00" in London time, as the app shows it.
     static func clock(_ date: Date) -> String {
+        text(date, format: "HH:mm")
+    }
+
+    private static func text(_ date: Date, format: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
-        formatter.dateFormat = "HH:mm"
+        formatter.dateFormat = format
         return formatter.string(from: date)
     }
 }

@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 enum AppTab: String, CaseIterable, Identifiable {
-    // Today sits second; Goals (6 Dec) sits between Today and Money.
-    case gym, today, goals, money
+    // Today sits in the middle. Goals live on the You page (23 Dec), not here.
+    case gym, today, money
 
     var id: String { rawValue }
 
@@ -11,7 +11,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .gym: return "Gym"
         case .today: return "Today"
-        case .goals: return "Goals"
         case .money: return "Money"
         }
     }
@@ -33,6 +32,7 @@ struct TabShell: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: AppTab
+    @State private var visited: Set<AppTab> = []
     @State private var tabBar = TabBarState()
     @State private var showingCapture = false
     /// The 22:00 lock's current screen (Sources/Lock).
@@ -71,12 +71,22 @@ struct TabShell: View {
 
             // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
             if let toast = model.capture.toast {
-                ToastLine(text: toast.line, id: "capture.toast", actionTitle: "Undo") {
+                ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
                     model.capture.undo(toast)
                 }
                 .padding(.horizontal, Tokens.Space.s4)
                 .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
                 .transition(.opacity)
+                .zIndex(4)
+            } else if let toast = model.undo.toast {
+                ToastLine(text: toast.line, id: "undo.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
+                    Haptics.play(.undo)
+                    model.undo.undo()
+                }
+                .id(toast.id)
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
                 .zIndex(4)
             }
 
@@ -100,6 +110,7 @@ struct TabShell: View {
             .zIndex(2)
         }
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
+        .animation(Motion.state(reduceMotion), value: model.undo.toast)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
@@ -107,7 +118,6 @@ struct TabShell: View {
         .environment(tabBar)
         .sheet(isPresented: $showingCapture) {
             CaptureSheet()
-                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
@@ -131,12 +141,16 @@ struct TabShell: View {
         )
     }
 
-    /// All four screens stay built, so a tab switch only shows another one: no rebuild, no fade.
+    /// A screen is built the first time it is shown, so the app opens on one, and stays built after
+    /// that: going back only shows it again, with no rebuild and no fade.
     private var screen: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
                 let shown = tab == selection
-                tabScreen(tab)
+                Group {
+                    if shown || visited.contains(tab) { tabScreen(tab) }
+                }
+                    .environment(\.isFrontScreen, shown && !model.focus.isShowing)
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)
@@ -146,6 +160,7 @@ struct TabShell: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Duration.micro), value: selection)
+        .onChange(of: selection, initial: true) { _, tab in visited.insert(tab) }
     }
 
     @ViewBuilder
@@ -153,7 +168,6 @@ struct TabShell: View {
         switch tab {
         case .gym: GymView()
         case .today: TodayView()
-        case .goals: GoalsView()
         case .money: MoneyView()
         }
     }

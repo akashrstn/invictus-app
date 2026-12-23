@@ -8,11 +8,18 @@ final class SyncState {
     @Attribute(.unique) var id: String
     /// The server's change marker from the last sync; sent back as `since`.
     var marker: Int
+    /// The id of the database that marker belongs to; sent back as `db`. Optional for older stores.
+    var databaseId: String?
     var lastSyncedAt: Date?
     var serverURL: String?
     var deviceId: String?
     /// True once a sync has advertised the planner task feed. Optional for older stores.
     var plannerTasksEnabled: Bool?
+    /// True once the whole `day_settings` list has come (DaySetting). Optional for older stores.
+    var dayTimesLoaded: Bool?
+    /// The newest time an action carried, by what it was about (ActionQueue), as JSON, so the order holds
+    /// across launches. Optional for older stores.
+    var actionTimesJSON: Data?
     /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
     /// so an older store migrates by itself.
     var nightJSON: Data?

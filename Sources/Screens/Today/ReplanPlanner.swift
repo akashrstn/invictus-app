@@ -255,11 +255,14 @@ extension ReplanPlanner.Item {
 }
 
 extension ReplanPlanner {
-    /// The planner for a day's cached blocks, keeping Now slots before midnight.
-    static func forDay(_ blocks: [Block], day: String, now: Date) -> ReplanPlanner {
+    /// The planner for a day's cached blocks. Now slots end by midnight, or by his bedtime when that is
+    /// later; once both have gone, by the day's own end at 04:00.
+    static func forDay(_ blocks: [Block], day: String, now: Date, bedtime: Date? = nil) -> ReplanPlanner {
         let items = blocks.filter { $0.day == day }.compactMap(Item.init)
         // Hours before 04:00 belong to the day key, so 00:00 is the midnight that ends it.
         let midnight = DayKey.date(day: day, hour: 0, minute: 0) ?? now.addingTimeInterval(24 * 3600)
-        return ReplanPlanner(items: items, now: now, latestEnd: max(midnight, now))
+        let end = QuickWhen.end(of: day, after: now)
+        let usual = min(max(midnight, bedtime ?? midnight), end)
+        return ReplanPlanner(items: items, now: now, latestEnd: max(now < usual ? usual : end, now))
     }
 }

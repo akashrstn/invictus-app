@@ -64,10 +64,6 @@ struct AuditRow: Decodable, Equatable, Identifiable {
     /// "Thu 3 Dec, 21:14" in London time.
     var when: String {
         guard let date = ISOTime.parse(at) else { return at }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.timeZone = TimeZone(identifier: "Europe/London")
-        f.dateFormat = "EEE d MMM, HH:mm"
-        return f.string(from: date)
+        return LondonFormat.dayAndTime.string(from: date)
     }
 }

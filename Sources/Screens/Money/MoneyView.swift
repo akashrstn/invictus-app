@@ -16,16 +16,18 @@ struct MoneyView: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         ZStack {
-            if showingAccounts, let payload = model.money.payload {
-                MoneyAccountsPage(payload: payload) {
+            let accounts = showingAccounts ? model.money.payload : nil
+            MoneyTimelinePage(store: model.money) {
+                withAnimation(Motion.screen(reduceMotion)) { showingAccounts = true }
+            }
+            .covered(accounts != nil)
+            if let accounts {
+                MoneyAccountsPage(payload: accounts) {
                     withAnimation(Motion.screen(reduceMotion)) { showingAccounts = false }
                 }
-                .transition(.opacity)
-            } else {
-                MoneyTimelinePage(store: model.money) {
-                    withAnimation(Motion.screen(reduceMotion)) { showingAccounts = true }
-                }
-                .transition(.opacity)
+                .pushedScreen(paper: palette.paper, isTop: true) { showingAccounts = false }
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -88,6 +88,29 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(store.meals(on: "2027-01-12")[2].state, "ate")
     }
 
+    func testARefusedSwapOrMarkShowsTheServersMealAgain() throws {
+        let payload = try decode()
+        let store = MealsStore(payload: payload)
+        var sent: [ActionDraft] = []
+        store.perform = { sent.append($0) }
+        let dinner = payload.meals(on: "2027-01-12")[2]
+        store.swap(dinner, to: "Fish pie")
+        store.ate(dinner)
+        store.refused(sent[0], later: [sent[1]])
+        XCTAssertEqual(store.meals(on: "2027-01-12")[2].recipe, dinner.recipe)
+        XCTAssertEqual(store.meals(on: "2027-01-12")[2].state, "ate", "the mark is another action")
+        store.refused(sent[1], later: [])
+        XCTAssertEqual(store.meals(on: "2027-01-12")[2].state, dinner.state)
+
+        // Ate it, then skipped: the refusal of the first leaves the second.
+        store.ate(dinner)
+        store.skip(dinner)
+        store.refused(sent[2], later: [sent[3]])
+        XCTAssertEqual(store.meals(on: "2027-01-12")[2].state, "skipped")
+        store.refused(sent[3], later: [])
+        XCTAssertTrue(store.localStates.isEmpty)
+    }
+
     func testAMealBlockFindsItsMealByRecipe() throws {
         let store = MealsStore(payload: try decode())
         var sent: [ActionDraft] = []

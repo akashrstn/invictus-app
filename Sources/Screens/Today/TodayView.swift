@@ -1,10 +1,10 @@
 import SwiftUI
 import SwiftData
 
-/// Today: one layout for the morning and the rest of the day. The date (with the gear), a
-/// banner on a special date, the timeline (a thin rail at true scale with a now marker, the
-/// day's blocks beside it), "Due" for the next 3 days, and a quiet line that opens Small tasks.
-/// With no blocks for today it shows the planning sheet stub instead of the timeline.
+/// Today: one layout for the morning and the rest of the day. The date (with the You button), a
+/// banner on a special date, the block on now as the one big card, the rest of the day as an
+/// agenda he can swipe, drag and fill, "Due" for the next 3 days, and a quiet line that opens the
+/// to-dos. The day is the one he has open (OpenDay), which can already be tomorrow.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -15,12 +15,14 @@ struct TodayView: View {
     @Query private var plannerTasks: [PlannerTask]
     @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
+    @Query private var dayRows: [DaySetting]
 
-    @State private var showingSettings = false
+    @State private var showingYou = false
     @State private var showingSearch = false
     @Environment(\.lockBanner) private var lockBanner
     @State private var showingSmallTasks = false
     @State private var showingNight = false
+    @State private var showingReview = false
     /// The routine block opened to its steps (N11).
     @State private var routineBlockId: String?
     /// Blocks tapped open or shut, against what is open by default.
@@ -35,6 +37,29 @@ struct TodayView: View {
     @State private var replanChoices: [String: ReplanChoice] = [:]
     /// "Moved 2 blocks" for a few seconds after he confirms.
     @State private var replannedLine: String?
+    /// The block whose other time he is choosing.
+    @State private var rescheduleId: String?
+    /// A block he ended late, with what comes after it in the way.
+    @State private var ranOver: RanOver?
+    /// The same, but ended on its Steps sheet: asked once that sheet has gone.
+    @State private var ranOverAfterSteps: String?
+    /// "Let me choose": the replan sheet opens once the question has gone.
+    @State private var replanAfterRanOver = false
+    /// The free slot he tapped.
+    @State private var slot: Slot?
+    /// Set once he has swiped or dragged a block, so the hint goes.
+    @AppStorage("today.moveHintSeen") private var moveHintSeen = false
+
+    struct RanOver: Identifiable {
+        let id: String
+        let title: String
+    }
+
+    struct Slot: Identifiable {
+        let start: Date
+        let end: Date
+        var id: Date { start }
+    }
 
     /// A fixed moment for snapshots; nil follows the clock.
     private let fixedNow: Date?
@@ -45,9 +70,17 @@ struct TodayView: View {
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
-    private var finishedById: [String: Bool] {
-        Dictionary(blocks.map { ($0.id, $0.isFinished) }, uniquingKeysWith: { first, _ in first })
+    private var stateById: [String: String] {
+        Dictionary(blocks.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
     }
+
+    /// The day on show: the clock's, or the one he opened early.
+    private func openDay(_ now: Date) -> String {
+        OpenDay.shown(setting: settings.first { $0.key == OpenDay.settingKey }?.value,
+                      wake: dayRows.first { $0.day == DayKey.key(for: now) }?.wakeTime, now: now)
+    }
+
+    private var currentNow: Date { fixedNow ?? AppClock.now() }
 
     var body: some View {
         Group {
@@ -60,8 +93,8 @@ struct TodayView: View {
             }
         }
         .background(palette.paper.ignoresSafeArea())
-        .sheet(isPresented: $showingSettings) {
-            SettingsScreen()
+        .sheet(isPresented: $showingYou) {
+            YouView(onClose: { showingYou = false })
                 .environment(model)
                 .presentationDragIndicator(.visible)
         }
@@ -72,9 +105,16 @@ struct TodayView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: Binding(get: { routineBlockId != nil }, set: { if !$0 { routineBlockId = nil } })) {
+        .sheet(isPresented: Binding(get: { routineBlockId != nil }, set: { if !$0 { routineBlockId = nil } }),
+               onDismiss: stepsClosed) {
             routineSheet
                 .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showingReview) {
+            reviewSheet
+                .environment(model)
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showingReplan) {
@@ -84,32 +124,65 @@ struct TodayView: View {
         }
         // A block he ticks off while Today is open stays in view (with its undo) rather than
         // folding away under Earlier at once; it folds the next time Today opens.
-        .onChange(of: finishedById) { old, new in
-            for (id, finished) in new where finished && old[id] == false { justFinished.insert(id) }
+        .onChange(of: stateById) { old, new in statesChanged(from: old, to: new) }
+        .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
+            rescheduleSheet
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $ranOver, onDismiss: ranOverClosed) { over in
+            ranOverSheet(over)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $slot) { slot in
+            FillSlotSheet(start: slot.start, end: slot.end, onClose: { self.slot = nil })
+                .environment(model)
+                .modelContainer(model.container)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .onChange(of: model.focus.replanRequested, initial: true) { _, requested in
             guard requested else { return }
             model.focus.replanRequested = false
             openReplan()
         }
-        .fullScreenCover(isPresented: $showingNight) {
-            NightView(onClose: { showingNight = false })
+        .onChange(of: model.planTomorrowRequested, initial: true) { _, requested in
+            guard requested else { return }
+            model.planTomorrowRequested = false
+            showingNight = true
+        }
+        .fullScreenCover(isPresented: $showingNight, onDismiss: stepsClosed) {
+            // With tomorrow opened early it is still tomorrow he plans, not the day after it.
+            NightView(openDay: min(openDay(currentNow), DayKey.key(for: currentNow)), onClose: { showingNight = false })
                 .environment(model)
                 .modelContainer(model.container)
         }
     }
 
     private func page(now: Date) -> some View {
-        let dayKey = DayKey.key(for: now)
+        let dayKey = openDay(now), clockDay = DayKey.key(for: now)
+        // The old day still on show because it is before his wake time: nothing on it can change now.
+        let isOver = dayKey < clockDay
         let today = todayBlocks(dayKey: dayKey)
         let summary = NowSummary.make(today, now: now)
-        let due = TimelineLayout.dueSoon(deadlines, today: dayKey)
+        let nextDay = OpenDay.following(dayKey, now: now)
+        let nextPlanned = isPlanned(nextDay)
+        let offersNewDay = OpenDay.canStartNew(shown: dayKey, now: now,
+                                               anythingLeft: TodayView.anythingLeft(summary),
+                                               nextIsPlanned: nextPlanned)
+        // Tomorrow is the day on show once he has opened it early; the one after waits.
+        let offersNight = !offersNewDay && dayKey <= clockDay && !isGettingFirstDay
+        let nightFirst = showsNightEntry(now: now)
+        // By the clock: opening tomorrow early makes nothing overdue.
+        let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
                     // N16: the search pull-down (Sources/Screens/Search/SearchPanel.swift).
-                    SearchPanel(onClose: { showingSearch = false })
+                    SearchPanel(onClose: { withAnimation(Motion.state(reduceMotion)) { showingSearch = false } })
+                        .transition(.opacity)
                 }
                 if let lockBanner {
                     // The lock's line for tonight (rows 4 and 5): part of the page, so it scrolls.
@@ -121,13 +194,20 @@ struct TodayView: View {
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
                 }
-                lead(summary, blocks: today, now: now)
-                if !summary.missed.isEmpty {
+                if offersNewDay {
+                    NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
+                }
+                TodayTimes(day: max(dayKey, clockDay), now: now)
+                if !(offersNewDay && !TodayView.anythingLeft(summary)) {
+                    lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
+                }
+                if !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
                               urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })
                 }
-                if showsNightEntry(now: now) {
+                if !isOver { OverflowRow(day: dayKey, now: now) }
+                if nightFirst && offersNight {
                     NightEntryRow { showingNight = true }
                 }
                 if !today.isEmpty {
@@ -139,30 +219,42 @@ struct TodayView: View {
                             DaySummaryRow(left: ahead.count, freeFrom: ahead.compactMap(\.end).max())
                                 .padding(.bottom, Tokens.Space.s1)
                         }
-                        // A fixed block's Now card has no buttons, so its card stays open below.
-                        let featured = summary.featuredId.flatMap { id in
-                            today.first { $0.id == id }?.kind == "fixed" ? nil : id
-                        }
-                        // Finished blocks already over fold into one line; Open all shows them.
-                        let earlier = today.filter {
-                            $0.isFinished && !justFinished.contains($0.id) && ($0.end.map { $0 <= now } ?? false)
-                        }
+                        // The block on now is the big card above, so it is not in the list as well.
+                        let onNow = summary.isCurrentLead ? summary.featuredId : nil
+                        // Finished blocks already over fold into one line, and so does what he took
+                        // off the day; Open all shows them.
+                        let earlier = today.filter { isEarlier($0, now: now) }
                         let folded = !earlier.isEmpty && !showingEarlier && openMode != .open
                         if !earlier.isEmpty {
-                            EarlierRow(titles: earlier.map(\.title), open: !folded) {
+                            EarlierRow(titles: earlier.filter { $0.state != Block.stateNotNeeded }.map(\.title),
+                                       skipped: earlier.filter { $0.state == Block.stateNotNeeded }.count, open: !folded) {
                                 withAnimation(Motion.state(reduceMotion)) { showingEarlier.toggle() }
                             }
                         }
                         let shown = folded ? today.filter { block in !earlier.contains { $0.id == block.id } } : today
                         if !shown.isEmpty {
-                            timeline(shown, dayKey: dayKey, now: now, featured: featured)
+                            if !moveHintSeen, shown.contains(where: { canMove($0) }) {
+                                Text("Swipe a block right to reschedule it, or left if it's not needed. Hold it to drag it.")
+                                    .scaledFont(Tokens.Text.sm)
+                                    .foregroundStyle(palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityHidden(true)
+                            }
+                            timeline(shown, dayKey: dayKey, now: now, onNow: onNow, featured: summary.featuredId)
                         }
                     }
                 }
+                let toSort = model.engine?.night.reviewItems.count ?? 0
+                if toSort > 0 {
+                    ReviewRow(count: toSort) { showingReview = true }
+                }
                 if !due.isEmpty {
-                    DueSection(deadlines: due, today: dayKey) { deadline in
+                    DueSection(deadlines: due, today: clockDay) { deadline in
                         model.engine?.perform(deadline.ticked ? .untickDeadline(deadline.key) : .tickDeadline(deadline.key))
                     }
+                }
+                if !nightFirst && offersNight {
+                    NightEntryRow { showingNight = true }
                 }
                 if let footer {
                     Button { showingSmallTasks = true } label: {
@@ -183,37 +275,48 @@ struct TodayView: View {
         }
         .refreshable {
             // Pulling down syncs and opens search, which stays open until its close button.
-            showingSearch = true
+            withAnimation(Motion.state(reduceMotion)) { showingSearch = true }
             await model.refresh()
         }
     }
 
     /// The Now card, or what stands in for it when nothing is on or next.
     @ViewBuilder
-    private func lead(_ summary: NowSummary, blocks: [Block], now: Date) -> some View {
+    private func lead(_ summary: NowSummary, blocks: [Block], now: Date, tomorrowPlanned: Bool) -> some View {
         switch summary.lead {
         case .current(let id), .next(let id):
             if let block = blocks.first(where: { $0.id == id }) {
                 let isCurrent = summary.lead == .current(id: id)
-                NowCard(block: block, isCurrent: isCurrent, now: now,
-                        onPrimary: { model.startTimer(blockId: block.id) },
-                        onDone: {
-                    model.focus.actions?.done(block.id)
-                    if block.linkType == "recipe" { model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title) }
-                },
-                        onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
-                        quiet: !isCurrent && !summary.missed.isEmpty)
-                    .id(block.id)
-                    .transition(.opacity)
+                SwipeCard(onRight: canMove(block) ? { rescheduleId = id } : nil,
+                          onLeft: canRemove(block) ? { remove(id) } : nil, radius: Tokens.Radius.sheet) {
+                    NowCard(block: block, isCurrent: isCurrent, now: now,
+                            onPrimary: { model.startTimer(blockId: block.id) },
+                            onDone: { blockActions().done(block.id) },
+                            onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
+                            quiet: !isCurrent && !summary.missed.isEmpty)
+                }
+                .id(block.id)
+                .transition(.opacity)
             }
         case .dayDone:
-            QuietCard(title: "That's today done",
-                      detail: TodayView.dayDoneDetail(now: now, tomorrowPlanned: blocks.contains { $0.day > summaryDay(now) }),
+            // Not "done" beside a list of what he missed.
+            QuietCard(title: summary.missed.isEmpty ? "That's today done" : "Nothing else today",
+                      detail: TodayView.dayDoneDetail(tomorrowPlanned: tomorrowPlanned),
                       identifier: "today.dayDone")
+        case .noPlan where isGettingFirstDay:
+            QuietCard(title: "Getting your day",
+                      detail: model.engine?.isOffline == true ? "The server can't be reached yet." : "One moment.",
+                      identifier: "today.first")
         case .noPlan:
-            PlanningStub()
+            PlanningStub {
+                let hour = now.addingTimeInterval(3600)
+                slot = Slot(start: DayMoves.roundedUp(now.addingTimeInterval(60)), end: max(dayEnd(openDay(now)) ?? hour, hour))
+            }
         }
     }
+
+    /// Paired, and the first sync has not come back: an empty day would be a guess.
+    private var isGettingFirstDay: Bool { model.engine.map { $0.lastSyncedAt == nil } ?? false }
 
     /// The quiet status line: a dropped change first, then a replan just made, then offline.
     @ViewBuilder
@@ -230,6 +333,10 @@ struct TodayView: View {
             StatusLine(text: waiting == 0 ? "Offline. Showing what the phone last had."
                        : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.",
                        symbol: "wifi.slash", identifier: "today.status")
+                .transition(.opacity)
+        } else if model.engine?.syncFailed == true {
+            StatusLine(text: "The server had a problem. Showing what the phone last had.",
+                       symbol: "exclamationmark.triangle", identifier: "today.syncFailed", warning: true)
                 .transition(.opacity)
         }
     }
@@ -265,11 +372,11 @@ struct TodayView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.today")
             Spacer(minLength: 0)
-            GearButton(warning: warning) { showingSettings = true }
+            YouButton(warning: warning) { showingYou = true }
         }
     }
 
-    private func timeline(_ today: [Block], dayKey: String, now: Date, featured: String?) -> some View {
+    private func timeline(_ today: [Block], dayKey: String, now: Date, onNow: String?, featured: String?) -> some View {
         // Read here, not inside the row closure, so Today redraws when the routines object lands
         // after the blocks (the Steps button on a meal or study block depends on it).
         let stepsPayload = model.routines.payload
@@ -277,16 +384,19 @@ struct TodayView: View {
             guard let start = block.start, let end = block.end else { return nil }
             return TimelineLayout.Item(id: block.id, start: start, end: end, finished: block.isFinished)
         }
-        let current = TimelineLayout.currentIndex(items, now: now).map { items[$0].id }
-        let firstOpen = TimelineLayout.firstOpenIndex(items, now: now).map { items[$0].id }
+        let (current, firstOpen) = TimelineLayout.marks(items, onNow: onNow, now: now)
         let timed = today.filter { block in items.contains { $0.id == block.id } }
-        return AgendaList(blocks: timed, now: now) { block in
+        // Tomorrow opened tonight: the night before its first block is not free time to fill.
+        let early = dayKey > DayKey.key(for: now)
+        let freeFrom = early ? DayTimes(rows: dayRows, settings: settings).wakeDate(dayKey) ?? timed.first?.start : nil
+        return AgendaList(blocks: timed, now: now, hiddenId: onNow, freeFrom: freeFrom,
+                          freeUntil: dayEnd(dayKey), moves: moves(dayKey: dayKey)) { block in
             let role: BlockCard.Role = block.id == current ? .current : (block.id == firstOpen ? .firstOpen : .plain)
             let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
                                         tapped: toggled.contains(block.id), featured: block.id == featured)
             BlockCard(block: block, height: 0, role: role, expanded: open,
                       now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
-                      actions: blockActions(dayKey: dayKey),
+                      actions: blockActions(),
                       onToggle: { toggle(block.id) })
         }
     }
@@ -297,7 +407,7 @@ struct TodayView: View {
     private var routineSheet: some View {
         if let id = routineBlockId, let block = blocks.first(where: { $0.id == id }) {
             // The block's own Done and Not done, so a meal's "Eat it" step marks it eaten too.
-            let actions = blockActions(dayKey: block.day)
+            let actions = blockActions()
             RoutineSheet(block: block, routines: model.routines,
                          onDone: { actions.done($0) }, onUndo: { actions.undo($0) },
                          onClose: { routineBlockId = nil })
@@ -305,28 +415,42 @@ struct TodayView: View {
     }
 
     /// The block buttons, through BlockActions on the engine's queue.
-    private func blockActions(dayKey: String) -> BlockCardActions {
+    private func blockActions() -> BlockCardActions {
         guard let engine = model.engine else { return BlockCardActions() }
         let actions = BlockActions(engine: engine)
         return BlockCardActions(
             // Start and Open timer both open the focus timer (Start also marks the block started).
             start: { id in model.startTimer(blockId: id) },
             done: { id in
-                actions.done(id)
-                if let b = blocks.first(where: { $0.id == id }), b.linkType == "recipe" {
-                    model.meals.ateFromBlock(day: b.day, recipe: b.link, title: b.title)
+                let block = blocks.first { $0.id == id }
+                withAnimation(Motion.state(reduceMotion)) {
+                    // The timer on it stops with it.
+                    if model.focus.timer?.blockId == id {
+                        model.focus.done()
+                    } else {
+                        actions.done(id)
+                        Haptics.play(.done)
+                    }
                 }
+                guard let block else { return }
+                if block.linkType == "recipe" {
+                    model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title)
+                }
+                model.undo.show("\(block.title) done") { notDone(id, actions) }
             },
             undo: { id in
-                let meal = blocks.first(where: { $0.id == id && $0.linkType == "recipe" && $0.state == Block.stateDone })
-                actions.notDone(id)
-                if let b = meal { model.meals.ateFromBlock(day: b.day, recipe: b.link, title: b.title, done: false) }
+                Haptics.play(.undo)
+                notDone(id, actions)
             },
-            notNeeded: { id in actions.notNeeded(id) },
-            replan: { openReplan() },
             openTimer: { id in model.startTimer(blockId: id) },
             openRoutine: { id in routineBlockId = id }
         )
+    }
+
+    private func notDone(_ id: String, _ actions: BlockActions) {
+        let meal = blocks.first { $0.id == id && $0.linkType == "recipe" && $0.state == Block.stateDone }
+        withAnimation(Motion.state(reduceMotion)) { actions.notDone(id) }
+        if let meal { model.meals.ateFromBlock(day: meal.day, recipe: meal.link, title: meal.title, done: false) }
     }
 
     /// How blocks open: `auto` opens the current and the next open block; `collapsed` only the
@@ -347,7 +471,7 @@ struct TodayView: View {
     }
 
     private func setOpenMode(_ mode: OpenMode) {
-        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
+        withAnimation(Motion.state(reduceMotion)) {
             openMode = mode
             toggled = []
         }
@@ -357,8 +481,13 @@ struct TodayView: View {
 
     /// The planner on today's cached blocks at the app's current time.
     private var replanPlanner: ReplanPlanner {
-        let now = fixedNow ?? AppClock.now()
-        return ReplanPlanner.forDay(blocks, day: DayKey.key(for: now), now: now)
+        let now = currentNow
+        return replanPlanner(at: now)
+    }
+
+    private func replanPlanner(at now: Date) -> ReplanPlanner {
+        let day = openDay(now)
+        return ReplanPlanner.forDay(blocks, day: day, now: now, bedtime: dayEnd(day))
     }
 
     /// Opens the sheet on the suggestion (Now where it fits, else Later or Keep), keeping his
@@ -367,6 +496,10 @@ struct TodayView: View {
         let planner = replanPlanner
         var choices = planner.suggestedChoices()
         for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
+        if choices.isEmpty {
+            model.undo.show("Nothing was missed. Swipe a block right to move it")
+            return
+        }
         replanChoices = choices
         showingReplan = true
     }
@@ -376,7 +509,7 @@ struct TodayView: View {
     private var replanSheet: some View {
         TimelineView(.everyMinute) { context in
             let now = fixedNow ?? AppClock.shifted(context.date)
-            let planner = ReplanPlanner.forDay(blocks, day: DayKey.key(for: now), now: now)
+            let planner = replanPlanner(at: now)
             ReplanSheet(
                 planner: planner,
                 choices: $replanChoices,
@@ -384,7 +517,7 @@ struct TodayView: View {
                 onConfirm: { _ in
                     // Worked out again at the moment of the tap, from the same choices.
                     let current = replanPlanner
-                    confirmReplan(current.preview(replanChoices), day: DayKey.key(for: current.now))
+                    confirmReplan(current.preview(replanChoices), day: openDay(current.now))
                 },
                 onCancel: { showingReplan = false })
         }
@@ -407,7 +540,7 @@ struct TodayView: View {
     }
 
     private func toggle(_ id: String) {
-        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
+        withAnimation(Motion.state(reduceMotion)) {
             if toggled.contains(id) {
                 toggled.remove(id)
             } else {
@@ -415,6 +548,265 @@ struct TodayView: View {
             }
         }
     }
+
+    /// When his day ends: the sleep time, or 23:00.
+    private func dayEnd(_ day: String) -> Date? {
+        DayTimes(rows: dayRows, settings: settings).sleepDate(day) ?? DayKey.date(day: day, hour: 23, minute: 0)
+    }
+
+    private var reviewSheet: some View {
+        let night = model.engine?.night ?? .empty
+        return ScrollView {
+            ReviewInboxSection(items: night.reviewItems, sorted: night.sorted)
+                .padding(Tokens.Space.s4)
+                .padding(.top, Tokens.Space.s4)
+        }
+        .background(palette.paper.ignoresSafeArea())
+    }
+
+    // MARK: - Moving blocks
+
+    /// Planned, not fixed, and on a day that is not over by the clock (the server moves nothing there).
+    private func canMove(_ block: Block) -> Bool {
+        block.state == Block.statePlanned && block.kind != "fixed" && block.day >= DayKey.key(for: currentNow)
+    }
+    private func canRemove(_ block: Block) -> Bool { !block.isFinished && block.kind != "fixed" }
+
+    private func moves(dayKey: String) -> AgendaMoves {
+        AgendaMoves(
+            canMove: { canMove($0) },
+            canRemove: { canRemove($0) },
+            landing: { block, near in landing(block, near: near) },
+            move: { block, start in move(block, to: start) },
+            reschedule: { rescheduleId = $0.id },
+            remove: { remove($0.id) },
+            fill: { slot = Slot(start: $0, end: $1) },
+            noRoom: { block in
+                Haptics.play(.error)
+                model.undo.show("There's no free time for \(block.title) that day")
+            }
+        )
+    }
+
+    /// Where a block lands near a moment on its own day, clear of everything else and not in the past.
+    private func landing(_ block: Block, near: Date) -> Date? {
+        guard let start = block.start, let end = block.end else { return nil }
+        let now = currentNow
+        return DayMoves.landing(near: near, length: end.timeIntervalSince(start),
+                                busy: QuickWhen.busy(blocks, day: block.day, except: block.id),
+                                earliest: QuickWhen.earliest(on: block.day, now: now),
+                                latest: QuickWhen.end(of: block.day, after: now))
+    }
+
+    private func move(_ block: Block, to start: Date) {
+        guard let engine = model.engine, let from = block.start, let end = block.end, start != from else { return }
+        let length = end.timeIntervalSince(from)
+        let id = block.id, title = block.title
+        moveHintSeen = true
+        withAnimation(Motion.state(reduceMotion)) {
+            engine.perform(.moveBlock(id, start: start, end: start.addingTimeInterval(length)))
+        }
+        // Its old time may have gone by now; the server takes no block into the past.
+        let undo: (() -> Void)? = from > currentNow ? {
+            guard AppClock.now() < from else { return }
+            engine.perform(.moveBlock(id, start: from, end: end))
+        } : nil
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", undo: undo)
+    }
+
+    private func moveToTomorrow(_ block: Block) {
+        guard let engine = model.engine else { return }
+        moveHintSeen = true
+        let title = block.title
+        withAnimation(Motion.state(reduceMotion)) {
+            engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
+        }
+        model.undo.show("\(title) moved to tomorrow")
+    }
+
+    /// By id, looked up fresh: it runs after the card has slid away, and a sync may have dropped the
+    /// block by then.
+    private func remove(_ id: String) {
+        guard let engine = model.engine,
+              let block = (try? model.container.mainContext.fetch(FetchDescriptor<Block>()))?.first(where: { $0.id == id })
+        else { return }
+        moveHintSeen = true
+        let actions = BlockActions(engine: engine)
+        let title = block.title, wasStarted = block.state == Block.stateStarted
+        withAnimation(Motion.state(reduceMotion)) {
+            // The timer on it stops with it.
+            if model.focus.timer?.blockId == id {
+                model.focus.notNeeded()
+            } else {
+                actions.notNeeded(id)
+            }
+        }
+        model.undo.show("\(title) taken off the day") {
+            if wasStarted {
+                actions.start(id)
+            } else {
+                actions.notDone(id)
+            }
+        }
+    }
+
+    /// A routine that is there again tomorrow by itself.
+    private func isDailyRoutine(_ block: Block) -> Bool {
+        guard block.linkType == "routine" else { return false }
+        return model.routines.payload.routine(named: block.link, title: block.title)?.isDaily ?? false
+    }
+
+    private func tomorrowAction(_ block: Block) -> (() -> Void)? {
+        if isDailyRoutine(block) { return nil }
+        return {
+            moveToTomorrow(block)
+            rescheduleId = nil
+        }
+    }
+
+    @ViewBuilder
+    private var rescheduleSheet: some View {
+        if let id = rescheduleId, let block = blocks.first(where: { $0.id == id }), let start = block.start, let end = block.end {
+            // By the minute, so "next" is never a time that has just gone.
+            TimelineView(.everyMinute) { context in
+                let now = fixedNow ?? AppClock.shifted(context.date)
+                // Later than it is now, so "next" always moves it.
+                let from = max(QuickWhen.earliest(on: block.day, now: now), start.addingTimeInterval(DayMoves.step))
+                let next = DayMoves.nextFree(length: end.timeIntervalSince(start), from: from,
+                                             busy: QuickWhen.busy(blocks, day: block.day, except: id),
+                                             latest: QuickWhen.end(of: block.day, after: now))
+                RescheduleSheet(title: block.title, minutes: Int(end.timeIntervalSince(start) / 60), start: start, nextFree: next,
+                                landing: { landing(block, near: $0) },
+                                onMove: { move(block, to: $0); rescheduleId = nil },
+                                onTomorrow: tomorrowAction(block))
+            }
+        }
+    }
+
+    // MARK: - A block that ran over
+
+    private func statesChanged(from old: [String: String], to new: [String: String]) {
+        for (id, state) in new where state == Block.stateDone || state == Block.stateNotNeeded {
+            guard let before = old[id], before != state else { continue }
+            if state == Block.stateDone, before != Block.stateNotNeeded { justFinished.insert(id) }
+            // Only a block he ended here: a tick from the laptop arrives long after the moment.
+            let here = model.engine?.queue.takeEndedHere(id) ?? false
+            if here, before == Block.stateStarted { askIfRanOver(id) }
+        }
+    }
+
+    /// He ended a started block: if it ran into what comes next, ask what to do with the rest.
+    private func askIfRanOver(_ id: String) {
+        // One sheet at a time.
+        if routineBlockId != nil || showingNight {
+            ranOverAfterSteps = id
+            return
+        }
+        let now = currentNow
+        guard let ended = blocks.first(where: { $0.id == id }), ended.isFinished,
+              let start = ended.start, let end = ended.end,
+              ended.day == openDay(now), end < now, now < end.addingTimeInterval(NowSummary.longestOverrun),
+              DayPush.ranInto(pushItems(day: ended.day), endedStart: start, now: now) else { return }
+        ranOver = RanOver(id: id, title: ended.title)
+    }
+
+    private func stepsClosed() {
+        guard let id = ranOverAfterSteps else { return }
+        ranOverAfterSteps = nil
+        askIfRanOver(id)
+    }
+
+    private func ranOverClosed() {
+        guard replanAfterRanOver else { return }
+        replanAfterRanOver = false
+        openReplan()
+    }
+
+    private func pushItems(day: String) -> [DayPush.Item] {
+        todayBlocks(dayKey: day).compactMap { block -> DayPush.Item? in
+            guard !block.isFinished, let from = block.start, let to = block.end else { return nil }
+            return DayPush.Item(id: block.id, title: block.title, start: from, end: to, movable: canMove(block))
+        }
+    }
+
+    /// The push after a block that ended, as it comes out at `now`.
+    private func dayPush(after id: String, reach: DayPush.Reach, now: Date) -> DayPush {
+        guard let ended = blocks.first(where: { $0.id == id }), let start = ended.start else {
+            return DayPush(minutes: 0, moves: [], unplaced: [])
+        }
+        return DayPush.make(pushItems(day: ended.day), endedStart: start, now: QuickWhen.earliest(on: ended.day, now: now),
+                            latest: QuickWhen.end(of: ended.day, after: now), reach: reach)
+    }
+
+    /// The sheet follows the clock while it is open.
+    private func ranOverSheet(_ over: RanOver) -> some View {
+        TimelineView(.everyMinute) { context in
+            let now = fixedNow ?? AppClock.shifted(context.date)
+            RanOverSheet(title: over.title,
+                         everything: dayPush(after: over.id, reach: .everything, now: now),
+                         overlaps: dayPush(after: over.id, reach: .overlapsOnly, now: now),
+                         onPush: { push(after: over.id, reach: $0) },
+                         onChoose: {
+                             replanAfterRanOver = true
+                             ranOver = nil
+                         },
+                         onLeave: { ranOver = nil })
+        }
+    }
+
+    private func push(after id: String, reach: DayPush.Reach) {
+        let push = dayPush(after: id, reach: reach, now: currentNow)
+        // It no longer fits: the sheet stays, and shows so within the minute.
+        guard let engine = model.engine, !push.moves.isEmpty, push.unplaced.isEmpty else {
+            Haptics.play(.error)
+            return
+        }
+        withAnimation(Motion.state(reduceMotion)) {
+            for move in push.sendOrder { _ = engine.enqueueOnly(.moveBlock(move.id, start: move.start, end: move.end)) }
+        }
+        Haptics.play(.drop)
+        Task { await engine.syncNow() }
+        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved")
+        ranOver = nil
+    }
+
+    private func startNewDay(_ day: String) {
+        let before = openDay(currentNow)
+        Haptics.play(.start)
+        withAnimation(Motion.screen(reduceMotion)) {
+            model.engine?.perform(.setSetting(key: OpenDay.settingKey, value: day))
+            justFinished = []
+            toggled = []
+            showingEarlier = false
+        }
+        // The server takes the clock's own day back, but no earlier one.
+        guard before >= DayKey.key(for: currentNow) else { return }
+        model.undo.show("\(TodayView.weekday(dayKey: day)) is open") {
+            model.engine?.perform(.setSetting(key: OpenDay.settingKey, value: before))
+        }
+    }
+
+    /// A day counts as planned once it holds something besides its routines and fixed events,
+    /// which the server puts there by itself.
+    private func isPlanned(_ day: String) -> Bool {
+        // He pressed Done planning, even with only its routines on it.
+        if let night = model.engine?.night, night.day == day, night.plan.isAccepted { return true }
+        let routines = model.routines.payload
+        return blocks.contains { block in
+            block.day == day && block.kind != "fixed" && block.state != Block.stateNotNeeded
+                && !(block.linkType == "routine" && routines.routine(named: block.link, title: block.title) != nil)
+        }
+    }
+
+    /// Folded under Earlier: over and finished, or taken off the day.
+    private func isEarlier(_ block: Block, now: Date) -> Bool {
+        if block.state == Block.stateNotNeeded { return true }
+        guard block.isFinished, !justFinished.contains(block.id), let end = block.end else { return false }
+        return end <= now
+    }
+
+    /// Something is on or still to start.
+    static func anythingLeft(_ summary: NowSummary) -> Bool { summary.featuredId != nil }
 
     // MARK: - Data
 
@@ -459,15 +851,11 @@ struct TodayView: View {
         return title
     }
 
-    /// "Plan tomorrow" on Today from 18:00 (or always on the fixture server so tests can reach
-    /// it). From 22:00 with the lock on, the lock shows the night screen itself.
+    /// "Plan tomorrow" is always there: above the day from 18:00 (and on the fixture server, so
+    /// tests find it in one place), below it before that.
     private func showsNightEntry(now: Date) -> Bool {
-        let setting = settings.first(where: { $0.key == NightLockSwitch.settingKey })?.value
-        let lockOn = NightLockSwitch.isOn(setting: setting, override: model.options.nightLock)
-        return TodayView.showsNightEntry(now: now, lockOn: lockOn, fixture: model.options.fixtureServer)
+        TodayView.showsNightEntry(now: now, fixture: model.options.fixtureServer)
     }
-
-    private func summaryDay(_ now: Date) -> String { DayKey.key(for: now) }
 
     /// Blocks not ticked off that have not ended yet. Missed blocks (ended, not done) are left out,
     /// so "N blocks left" and "Free from" never contradict "That's today done".
@@ -475,17 +863,13 @@ struct TodayView: View {
         today.filter { !$0.isFinished && ($0.end.map { $0 > now } ?? false) }
     }
 
-    /// The line under "That's today done": no "opens from 18:00" once it is past 18:00 or
-    /// tomorrow already has a plan.
-    static func dayDoneDetail(now: Date, tomorrowPlanned: Bool) -> String {
-        if tomorrowPlanned { return "Nothing left to start. Tomorrow is planned." }
-        let hour = DayKey.calendar.component(.hour, from: now)
-        if hour >= 18 || hour < 4 { return "Nothing left to start. Plan tomorrow below." }
-        return "Nothing left to start. Tomorrow's plan opens from 18:00."
+    /// The line under "That's today done".
+    static func dayDoneDetail(tomorrowPlanned: Bool) -> String {
+        tomorrowPlanned ? "Nothing left to start. Tomorrow is planned." : "Nothing left to start. Plan tomorrow below."
     }
 
-    /// With the lock on the row still shows from 18:00, so tomorrow can be planned before 22:00.
-    static func showsNightEntry(now: Date, lockOn: Bool, fixture: Bool) -> Bool {
+    /// Whether "Plan tomorrow" sits above the day.
+    static func showsNightEntry(now: Date, fixture: Bool) -> Bool {
         if fixture { return true }
         let hour = DayKey.calendar.component(.hour, from: now)
         return hour >= 18 || hour < 4
@@ -497,6 +881,11 @@ struct TodayView: View {
         return titleFormatter.string(from: noon)
     }
 
+    /// "Thursday" for a day key.
+    static func weekday(dayKey: String) -> String {
+        String(title(dayKey: dayKey).prefix { $0 != " " })
+    }
+
     private static let titleFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
@@ -506,8 +895,9 @@ struct TodayView: View {
     }()
 }
 
-/// The gear to Settings, with a crimson dot when the app's signature runs out soon.
-struct GearButton: View {
+/// The round button to You (goals and Settings), with a crimson dot when the app's signature runs
+/// out soon.
+struct YouButton: View {
     let warning: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -515,22 +905,26 @@ struct GearButton: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
-            Image(systemName: "gearshape")
-                .scaledFont(22, weight: .semibold)
+            Image(systemName: "person.fill")
+                .scaledFont(18, weight: .semibold)
+                // The circle keeps its size, so the symbol stops growing before it fills it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(palette.ink)
                 .frame(width: Tokens.Size.target, height: Tokens.Size.target)
+                .background(Circle().fill(palette.paper3))
                 .overlay(alignment: .topTrailing) {
                     if warning {
                         Circle()
                             .fill(Tokens.warning)
                             .frame(width: 10, height: 10)
-                            .offset(x: -6, y: 6)
+                            // Centred on the circle's edge.
+                            .offset(x: -1, y: 1)
                     }
                 }
-                .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(warning ? "Settings, the app needs refreshing soon" : "Settings")
-        .accessibilityIdentifier("gear")
+        .accessibilityLabel(warning ? "You, the app needs refreshing soon" : "You")
+        .accessibilityIdentifier("you")
     }
 }

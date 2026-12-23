@@ -128,6 +128,28 @@ enum NoteText {
     /// it cannot be read.
     static func inline(_ text: String?) -> AttributedString {
         let raw = text ?? ""
+        let key = raw as NSString
+        if let kept = parsed.object(forKey: key) { return kept.text }
+        let text = parse(raw)
+        parsed.setObject(Parsed(text), forKey: key)
+        return text
+    }
+
+    /// Text already read. The reader draws every block again whenever its screen changes (a tick,
+    /// the progress line), and reading markdown is the slow part. Emptied by the system when
+    /// memory is short.
+    private static let parsed: NSCache<NSString, Parsed> = {
+        let cache = NSCache<NSString, Parsed>()
+        cache.countLimit = 2000
+        return cache
+    }()
+
+    private final class Parsed {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+
+    private static func parse(_ raw: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
         return (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)

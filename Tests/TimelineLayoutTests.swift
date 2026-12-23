@@ -39,6 +39,21 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertNil(TimelineLayout.splitModuleCode("mech0026 lower case").code)
     }
 
+    func testABlockWaitingBehindOneThatRunsOverIsNotOnNow() {
+        let ten = ISOTime.parse("2027-01-12T10:00:00Z")!
+        func item(_ id: String, _ from: Int, _ to: Int) -> TimelineLayout.Item {
+            TimelineLayout.Item(id: id, start: ten.addingTimeInterval(Double(from) * 60), end: ten.addingTimeInterval(Double(to) * 60))
+        }
+        let items = [item("a", 0, 60), item("b", 60, 120), item("c", 120, 180)]
+        let now = ten.addingTimeInterval(70 * 60)
+        let over = TimelineLayout.marks(items, onNow: "a", now: now)
+        XCTAssertEqual(over.current, "a")
+        XCTAssertEqual(over.firstOpen, "b")
+        let usual = TimelineLayout.marks(items, onNow: nil, now: now)
+        XCTAssertEqual(usual.current, "b")
+        XCTAssertEqual(usual.firstOpen, "c")
+    }
+
     func testDurationText() {
         XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
         XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")
@@ -55,11 +70,45 @@ final class TimelineLayoutTests: XCTestCase {
                       block("c", "11:35", "12:00"), block("d", "13:15", "14:45")]
         let now = ISOTime.parse("2027-01-12T09:45:00Z")!
         let ids = AgendaList<EmptyView>.rows(blocks, now: now).map(\.id)
-        // 10 min before b is under 15: no free line, but Now goes there. 15 min before c: a line.
-        XCTAssertEqual(ids, ["a", "now", "b", "gap-c", "c", "gap-d", "d"])
+        // Under 45 minutes free is only space; Now still goes there. 75 minutes before d: a slot.
+        XCTAssertEqual(ids, ["a", "now", "b", "c", "gap-d", "d"])
+        // The block on the Now card is left out, but its time is still not free.
+        let inB = ISOTime.parse("2027-01-12T10:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: inB, hiddenId: "b").map(\.id), ["a", "now", "c", "gap-d", "d"])
+        // Free time after the last block, only when asked for and only when long enough.
+        let eleven = ISOTime.parse("2027-01-12T23:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: now, freeUntil: eleven).last?.id, "gap-last")
+        let quarterPastThree = ISOTime.parse("2027-01-12T15:15:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: now, freeUntil: quarterPastThree).last?.id, "d")
         // After the last block has started: no Now line at all.
         let late = ISOTime.parse("2027-01-12T14:00:00Z")!
         XCTAssertFalse(AgendaList<EmptyView>.rows(blocks, now: late).map(\.id).contains("now"))
+        // A day still ahead: its free time starts at its first block, and Now is not on it.
+        let nightBefore = ISOTime.parse("2027-01-11T22:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: nightBefore, freeFrom: blocks[0].start).map(\.id),
+                       ["a", "b", "c", "gap-d", "d"])
+        // The day before, planning this one: free from waking at 08:00, and no Now line.
+        let evening = ISOTime.parse("2027-01-11T21:00:00Z")!
+        let eight = ISOTime.parse("2027-01-12T08:00:00Z")!
+        XCTAssertEqual(AgendaList<EmptyView>.rows(blocks, now: evening, freeFrom: eight, freeUntil: eleven).map(\.id),
+                       ["gap-a", "a", "b", "c", "gap-d", "d", "gap-last"])
+        XCTAssertEqual(AgendaList<EmptyView>.rows([], now: evening, freeFrom: eight, freeUntil: eleven).map(\.id), ["gap-last"])
+    }
+
+    @MainActor
+    func testATimeTakenOffTheDayIsFree() {
+        func block(_ id: String, _ start: String, _ end: String, state: String = Block.statePlanned) -> Block {
+            Block(id: id, day: "2027-01-12", startAt: "2027-01-12T\(start):00Z", endAt: "2027-01-12T\(end):00Z",
+                  title: id, kind: "study", state: state)
+        }
+        let now = ISOTime.parse("2027-01-12T09:00:00Z")!
+        let off = [block("a", "09:00", "10:00"), block("b", "10:00", "11:00", state: Block.stateNotNeeded),
+                   block("c", "11:00", "12:00")]
+        // One slot over the whole hour, before the next real block and not before the one taken off.
+        XCTAssertEqual(AgendaList<EmptyView>.rows(off, now: now).map(\.id), ["a", "now", "b", "gap-c", "c"])
+        // A finished block did take its time.
+        let done = [off[0], block("b", "10:00", "11:00", state: Block.stateDone), off[2]]
+        XCTAssertEqual(AgendaList<EmptyView>.rows(done, now: now).map(\.id), ["a", "now", "b", "c"])
     }
 
     // MARK: - Slots
@@ -182,7 +231,7 @@ final class TimelineLayoutTests: XCTestCase {
 
     // MARK: - Due, and the foot line
 
-    func testDueListsTheNextThreeDaysOnly() {
+    func testDueListsTheNextThreeDaysAndWhatIsLate() {
         let deadlines = [
             Deadline(key: "later", title: "Module B quiz", due: "2027-01-16"),
             Deadline(key: "in-three", title: "Module C essay", due: "2027-01-15"),
@@ -191,10 +240,15 @@ final class TimelineLayoutTests: XCTestCase {
             Deadline(key: "ticked", title: "Module E reading", due: "2027-01-13", ticked: true),
         ]
         let due = TimelineLayout.dueSoon(deadlines, today: day)
-        XCTAssertEqual(due.map(\.key), ["today", "ticked", "in-three"])
+        // One not ticked stays after its day.
+        XCTAssertEqual(due.map(\.key), ["past", "today", "ticked", "in-three"])
+        deadlines[3].ticked = true
+        XCTAssertFalse(TimelineLayout.dueSoon(deadlines, today: day).map(\.key).contains("past"))
     }
 
     func testDueLabels() {
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-11", today: day), "Overdue by 1 day")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-05", today: day), "Overdue by 7 days")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-12", today: day), "Due today")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-13", today: day), "Due tomorrow")
         XCTAssertEqual(TimelineLayout.dueLabel("2027-01-15", today: day), "Due in 3 days")
@@ -240,13 +294,21 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertTrue(TodayView.blocksAhead([missed, done, ahead], now: late).isEmpty)
     }
 
-    func testDayDoneLineNeverPointsAtAPastSixPm() {
-        func at(_ hour: Int) -> Date {
-            DayKey.calendar.date(bySettingHour: hour, minute: 28, second: 0, of: Date())!
-        }
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(0), tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
-        XCTAssertEqual(TodayView.dayDoneDetail(now: at(14), tomorrowPlanned: false),
-                       "Nothing left to start. Tomorrow's plan opens from 18:00.")
+    func testDayDoneLineSaysWhetherTomorrowIsPlanned() {
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: true), "Nothing left to start. Tomorrow is planned.")
+        XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false), "Nothing left to start. Plan tomorrow below.")
+    }
+
+    func testSwipesCountByDistanceOrAFlickTheSameWay() {
+        XCTAssertEqual(SwipeRule.outcome(distance: 90, speed: 0, right: true, left: true), .right)
+        XCTAssertEqual(SwipeRule.outcome(distance: -90, speed: 0, right: true, left: true), .left)
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: 0, right: true, left: true), .none)
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: 900, right: true, left: true), .right)
+        // Pulled one way and thrown back: he changed his mind.
+        XCTAssertEqual(SwipeRule.outcome(distance: 40, speed: -900, right: true, left: true), .none)
+        // Nothing on that side.
+        XCTAssertEqual(SwipeRule.outcome(distance: 200, speed: 0, right: false, left: true), .none)
+        XCTAssertLessThan(SwipeRule.shown(100, right: false, left: true), 20)
+        XCTAssertEqual(SwipeRule.shown(-50, right: true, left: true), -50)
     }
 }
