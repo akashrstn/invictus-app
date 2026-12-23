@@ -58,13 +58,18 @@ final class AppModel {
     private let notifications: NotificationScheduler?
 
     init(container: ModelContainer, options: LaunchOptions, tokens: TokenStore,
-         signatureClock: SignatureClock? = SignatureClock.forBundle(.main)) {
+         signatureClock: SignatureClock? = SignatureClock.forBundle(.main),
+         notifications: NotificationScheduler? = nil) {
         self.container = container
         self.options = options
         self.tokens = tokens
         self.signatureClock = signatureClock
-        self.notifications = (options.fixtureServer || options.isUnitTestHost)
-            ? nil : NotificationScheduler(center: SystemNotificationCenter())
+        if let notifications {
+            self.notifications = notifications
+        } else {
+            self.notifications = (options.fixtureServer || options.isUnitTestHost)
+                ? nil : NotificationScheduler(center: SystemNotificationCenter())
+        }
         // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
         self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
                                           systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
@@ -166,11 +171,17 @@ final class AppModel {
         isActive = (phase == .active)
         if isActive {
             engine?.sceneBecameActive()
+            rebuildSchedule()
             // The share sheet or the capture intent may have left captures in the outbox.
             Task { await capture.drain() }
         } else {
             engine?.sceneBecameInactive()
         }
+    }
+
+    /// Midnight, another time zone, or the clock was set: the alerts were counted from the old time.
+    func clockChanged() {
+        rebuildSchedule()
     }
 
     /// Pull to refresh: a full sync, so the cache matches the server exactly.
@@ -243,6 +254,15 @@ final class AppModel {
         }
     }
 
+    /// The alerts and the widget again, also when nothing they show has changed: with no signal there is
+    /// no sync to do it, and the 7 days of alerts run from the last time. Not before the first sync:
+    /// that is when he is asked whether alerts are allowed.
+    private func rebuildSchedule() {
+        guard engine?.lastSyncedAt != nil else { return }
+        lastScheduleSignature = nil
+        refreshSchedule()
+    }
+
     /// After a sync, and when a block or a day's times are changed here (online or not): the pending
     /// notifications are rebuilt from the cached blocks (and the focus timer's end notification put
     /// back), and the widget gets its new blocks.
@@ -251,9 +271,11 @@ final class AppModel {
         let blocks = (try? context.fetch(FetchDescriptor<Block>())) ?? []
         // Most syncs (one after every tap) change nothing the notifications or the widget show.
         let night = engine?.night ?? .empty
-        let dayTimes = DayTimes(rows: (try? context.fetch(FetchDescriptor<DaySetting>())) ?? [],
-                                settings: (try? context.fetch(FetchDescriptor<Setting>())) ?? [])
-        let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first)
+        let dayRows = (try? context.fetch(FetchDescriptor<DaySetting>())) ?? []
+        let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
+        let dayTimes = DayTimes(rows: dayRows, settings: settings)
+        let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first,
+                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()))
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
                                                    known: known, dayTimes: dayTimes)
         if signature == lastScheduleSignature { return }
@@ -279,7 +301,8 @@ final class AppModel {
                                   dayTimes: DayTimes = DayTimes()) -> String {
         let today = DayKey.key(for: now)
         let wakes = (0...NotificationPlan.dailyDays).map { dayTimes.wake(DayKey.key(today, addingDays: $0)) ?? "" }
-        var parts = [today, known.through ?? ""] + wakes + known.plannedDays.sorted()
+        var parts = [today, known.through ?? "", known.openDay ?? ""] + wakes + known.plannedDays.sorted()
+        parts += known.skippedDays.sorted().map { "skip\u{1F}" + $0 }
         for b in blocks.sorted(by: { $0.id < $1.id }) {
             parts.append([b.id, b.day, b.startAt, b.endAt, b.state, b.title, b.kind, b.linkType, b.firstStep ?? ""].joined(separator: "\u{1F}"))
         }

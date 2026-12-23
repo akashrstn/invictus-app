@@ -30,8 +30,8 @@ final class SystemNotificationCenter: NotificationCenterClient {
     }
 }
 
-/// Replaces every pending notification with the current plan. Runs after each successful sync, and
-/// when a block or a day's times are changed on the phone.
+/// Replaces every pending notification with the current plan. Runs after each successful sync, when
+/// a block or a day's times are changed on the phone, and when the app comes to the front.
 @MainActor
 final class NotificationScheduler {
     private let center: NotificationCenterClient

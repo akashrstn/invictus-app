@@ -563,11 +563,13 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         try engine.queue.enqueue(.setSetting(key: "offset", value: "1"))
         XCTAssertEqual(calls, 1, "a setting changes no block")
+        try engine.queue.enqueue(.setSetting(key: OpenDay.settingKey, value: server.fixture.todayKey))
+        XCTAssertEqual(calls, 2, "which day is open decides what still gets an alert")
 
         server.fixture.goOnline()
         server.refusedTypes = ["tick_block"]
         try await engine.queue.flush(force: true)
-        XCTAssertEqual(calls, 2, "the refused tick was undone")
+        XCTAssertEqual(calls, 3, "the refused tick was undone")
     }
 
     func testAStopForSomethingAlreadyOverIsNotNews() {

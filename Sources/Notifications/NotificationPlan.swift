@@ -27,18 +27,29 @@ struct PlanKnowledge: Equatable {
     var plannedDays: Set<String> = []
     /// The last day the server has told the phone about; nothing is known of the days after it.
     var through: String? = nil
+    /// Days he said he would not plan the night before ("Not tonight"): settled, so not asked about.
+    var skippedDays: Set<String> = []
+    /// The day he has open (OpenDay). Blocks of days before it are over.
+    var openDay: String? = nil
 
-    init(plannedDays: Set<String> = [], through: String? = nil) {
+    init(plannedDays: Set<String> = [], through: String? = nil, skippedDays: Set<String> = [], openDay: String? = nil) {
         self.plannedDays = plannedDays
         self.through = through
+        self.skippedDays = skippedDays
+        self.openDay = openDay
     }
 
     /// From the last sync's night and lock objects.
-    init(night: NightPayload, lock: LockCache?) {
+    init(night: NightPayload, lock: LockCache?, openDay: String? = nil) {
+        self.openDay = openDay
         if night.hasDay && night.plan.isAccepted { plannedDays.insert(night.day) }
         if let lock {
             if lock.planForToday, let day = lock.serverToday { plannedDays.insert(day) }
-            if lock.planForTargetDay, let day = lock.serverTargetDay { plannedDays.insert(day) }
+            // With a day opened early the server always says yes here: that night is over. It is not a
+            // plan for the day after.
+            if lock.planForTargetDay, !lock.openedEarly, let day = lock.serverTargetDay { plannedDays.insert(day) }
+            if lock.skipLogged, let day = lock.serverTargetDay { skippedDays.insert(day) }
+            if let day = lock.localSkipDay { skippedDays.insert(day) }
         }
         through = night.hasDay ? night.day : lock?.serverTargetDay
     }
@@ -46,11 +57,12 @@ struct PlanKnowledge: Equatable {
 
 /// Works out which notifications should be pending: one 5 minutes before each planned block, the
 /// morning and evening ones for the next 7 days, one an hour before each bedtime he set, and a
-/// silent one at 00:00 on each special date ahead. iOS keeps at most 64 pending, so the morning,
-/// evening and bedtime ones are always kept, then the nearest special dates (at most
+/// silent one at 00:00 on each special date ahead. After those 7 days one more says that they have
+/// stopped. iOS keeps at most 64 pending, so the morning, evening and bedtime ones are always kept, then the nearest special dates (at most
 /// `specialLimit`), and the nearest blocks fill the rest.
 enum NotificationPlan {
-    static let limit = 64
+    /// One less than iOS keeps: the last place is for the end of a focus timer.
+    static let limit = 63
     static let lead: TimeInterval = 5 * 60
     static let blockCategory = "BLOCK"
     static let startTimerAction = "START_TIMER"
@@ -58,6 +70,7 @@ enum NotificationPlan {
     static let morningId = "daily-morning-"
     static let eveningId = "daily-evening-"
     static let dailyDays = 7
+    static let lastId = "alerts-end"
     static let specialLimit = 8
     /// `opens` for the evening and bedtime ones: Plan tomorrow.
     static let opensNight = "night"
@@ -69,7 +82,7 @@ enum NotificationPlan {
         let daily = dailyNotifications(blocks: blocks, now: now, known: known, dayTimes: dayTimes)
 
         var upcoming: [(start: Date, block: Block)] = []
-        for block in blocks where block.state == Block.statePlanned {
+        for block in blocks where block.state == Block.statePlanned && block.day >= (known.openDay ?? "") {
             guard let start = block.start, start.timeIntervalSince(now) > lead else { continue }
             upcoming.append((start: start, block: block))
         }
@@ -89,7 +102,8 @@ enum NotificationPlan {
                                 when: .at(nudge.at), category: nil, blockId: nil, opens: opensNight)
         }
 
-        let room = max(0, limit - daily.count - specials.count - bedtimes.count)
+        let last = [lastNotification(now: now)].compactMap { $0 }
+        let room = max(0, limit - daily.count - last.count - specials.count - bedtimes.count)
         let forBlocks = upcoming.prefix(room).map { item -> PlannedNotification in
             let step = (item.block.firstStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let body = step.isEmpty ? "Starts at " + clockText(item.start, calendar: calendar) : step
@@ -97,7 +111,7 @@ enum NotificationPlan {
                                        when: .at(item.start.addingTimeInterval(-lead)),
                                        category: blockCategory, blockId: item.block.id)
         }
-        return daily + bedtimes + specials + forBlocks
+        return daily + last + bedtimes + specials + forBlocks
     }
 
     /// The morning and evening ones in the next 7 days, each once: a repeating one would go on
@@ -121,6 +135,18 @@ enum NotificationPlan {
         return items
     }
 
+    /// The phone was not opened for the whole window: at the first noon after it, one that says why it
+    /// has gone quiet. Each rebuild moves it on.
+    private static func lastNotification(now: Date) -> PlannedNotification? {
+        let end = now.addingTimeInterval(TimeInterval(dailyDays) * 86_400)
+        let day = DayKey.key(for: end)
+        let noons = [0, 1].compactMap { DayKey.date(day: DayKey.key(day, addingDays: $0), hour: 12, minute: 0) }
+        guard let noon = noons.first(where: { $0 > end }) else { return nil }
+        return PlannedNotification(id: lastId, title: "Daily alerts have stopped",
+                                   body: "Open Invictus to start them again.",
+                                   when: .at(noon), category: nil, blockId: nil)
+    }
+
     /// At the day's wake time (06:00 when there is none), or when the first block starts if that is
     /// sooner. None on a day the phone knows to be empty.
     private static func morningNotification(day: String, blocks: [Block], known: PlanKnowledge,
@@ -129,10 +155,11 @@ enum NotificationPlan {
                 ?? DayKey.date(day: day, hour: 6, minute: 0) else { return nil }
         let first = blocks.filter { $0.state != Block.stateNotNeeded }.compactMap { $0.start }.min()
         let body: String
-        if first != nil {
-            body = isPlanned(day: day, blocks: blocks, known: known)
-                ? "Your day is ready." : "Today is not planned yet. Open Invictus to plan it."
-        } else if blocks.isEmpty && !isKnown(day, known: known) {
+        if first != nil && isPlanned(day: day, blocks: blocks, known: known) {
+            body = "Your day is ready."
+        } else if first != nil && isKnown(day, known: known) {
+            body = "Today is not planned yet. Open Invictus to plan it."
+        } else if !isKnown(day, known: known) {
             body = "Open Invictus to see your day."
         } else {
             return nil
@@ -142,12 +169,13 @@ enum NotificationPlan {
                                    when: .at(moment), category: nil, blockId: nil)
     }
 
-    /// At 22:00, unless the next day is planned.
+    /// At 22:00, unless the next day is planned or he said not tonight.
     private static func eveningNotification(day: String, next: String, nextBlocks: [Block],
                                             known: PlanKnowledge) -> PlannedNotification? {
-        if isPlanned(day: next, blocks: nextBlocks, known: known) { return nil }
+        if known.skippedDays.contains(next) || isPlanned(day: next, blocks: nextBlocks, known: known) { return nil }
         guard let moment = DayKey.date(day: day, hour: 22, minute: 0) else { return nil }
-        let isSure = !nextBlocks.isEmpty || isKnown(next, known: known)
+        // Routines may stand on a day the last sync said nothing else about.
+        let isSure = isKnown(next, known: known)
         return PlannedNotification(id: eveningId + day, title: "Good evening",
                                    body: isSure ? "Time to plan tomorrow." : "Is tomorrow planned? Open Invictus to check.",
                                    when: .at(moment), category: nil, blockId: nil, opens: opensNight)

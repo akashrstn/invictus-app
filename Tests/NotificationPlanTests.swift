@@ -72,7 +72,7 @@ final class NotificationPlanTests: XCTestCase {
     /// claim nothing the phone does not know.
     func testDaysThePhoneKnowsNothingAboutGetHonestOnesForAWeek() throws {
         let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar)
-        XCTAssertEqual(plan.count, 14)
+        XCTAssertEqual(plan.count, 15)
         XCTAssertNil(morning("2027-01-12", in: plan), "06:00 today has passed")
         let first = try XCTUnwrap(morning("2027-01-13", in: plan))
         XCTAssertEqual(first.title, "Good morning")
@@ -146,6 +146,101 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(morning("2027-01-13", in: planned)?.body, "Your day is ready.")
     }
 
+    /// The phone stays closed for a week: after the last of the daily ones comes one that says so.
+    func testTheLastAlertSaysTheyHaveStopped() throws {
+        for hour in [8, 13, 23] {
+            let moment = try XCTUnwrap(DayKey.date(day: "2027-01-12", hour: hour, minute: 0))
+            let plan = NotificationPlan.make(blocks: [], now: moment, calendar: calendar)
+            let last = try XCTUnwrap(plan.first { $0.id == NotificationPlan.lastId })
+            XCTAssertEqual(last.title, "Daily alerts have stopped")
+            XCTAssertEqual(last.body, "Open Invictus to start them again.")
+            let day = hour == 8 ? "2027-01-19" : "2027-01-20"
+            XCTAssertEqual(last.when, .at(try XCTUnwrap(DayKey.date(day: day, hour: 12, minute: 0))))
+            guard case .at(let end) = last.when else { return XCTFail("no moment") }
+            for item in dailies(plan) {
+                guard case .at(let fire) = item.when else { continue }
+                XCTAssertLessThan(fire, end)
+            }
+        }
+    }
+
+    /// Routines stand on days the last sync said nothing else about.
+    func testADayAfterTheLastKnownOneClaimsNothing() throws {
+        let blocks = [try dayBlock("2027-01-14", 9, kind: "health", linkType: "routine")]
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar,
+                                         known: PlanKnowledge(through: "2027-01-13"))
+        XCTAssertEqual(evening("2027-01-13", in: plan)?.body, "Is tomorrow planned? Open Invictus to check.")
+        XCTAssertEqual(morning("2027-01-14", in: plan)?.body, "Open Invictus to see your day.")
+    }
+
+    func testASkippedNightIsNotAskedAboutAgain() {
+        let lock = LockCache()
+        lock.serverToday = "2027-01-12"
+        lock.serverTargetDay = "2027-01-13"
+        lock.skipLogged = true
+        let known = PlanKnowledge(night: .empty, lock: lock)
+        XCTAssertEqual(known.skippedDays, ["2027-01-13"])
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, known: known)
+        XCTAssertNil(evening("2027-01-12", in: plan))
+        XCTAssertNotNil(evening("2027-01-13", in: plan), "only that night")
+
+        lock.skipLogged = false
+        lock.localSkipDay = "2027-01-13"
+        XCTAssertEqual(PlanKnowledge(night: .empty, lock: lock).skippedDays, ["2027-01-13"], "said on this phone")
+    }
+
+    /// Opened at 22:30 on the 12th: the server then always calls the day after planned.
+    func testADayOpenedEarlySaysNothingAboutTheOneAfter() throws {
+        let lock = LockCache()
+        lock.serverToday = "2027-01-13"
+        lock.serverTargetDay = "2027-01-14"
+        lock.planForToday = true
+        lock.planForTargetDay = true
+        lock.serverAt = DayKey.date(day: "2027-01-12", hour: 22, minute: 30)
+        XCTAssertEqual(PlanKnowledge(night: .empty, lock: lock).plannedDays, ["2027-01-13"])
+        // The same day in the morning, by the clock: now it is the plan for the 14th.
+        lock.serverAt = DayKey.date(day: "2027-01-13", hour: 9, minute: 0)
+        XCTAssertEqual(PlanKnowledge(night: .empty, lock: lock).plannedDays, ["2027-01-13", "2027-01-14"])
+    }
+
+    func testBlocksOfADayThatIsOverHaveNoAlert() throws {
+        let blocks = [try dayBlock("2027-01-12", 20), try dayBlock("2027-01-13", 9)]
+        func alerts(_ openDay: String?) -> [String?] {
+            blockNotifications(NotificationPlan.make(blocks: blocks, now: now, calendar: calendar,
+                                                     known: PlanKnowledge(openDay: openDay))).map(\.blockId)
+        }
+        XCTAssertEqual(alerts("2027-01-12"), ["2027-01-12-20-0", "2027-01-13-9-0"])
+        XCTAssertEqual(alerts("2027-01-13"), ["2027-01-13-9-0"], "he opened the 13th on the 12th")
+        XCTAssertEqual(alerts(nil).count, 2)
+        XCTAssertNotEqual(AppModel.scheduleSignature(blocks: blocks, specialDates: [], now: now,
+                                                     known: PlanKnowledge(openDay: "2027-01-12")),
+                          AppModel.scheduleSignature(blocks: blocks, specialDates: [], now: now,
+                                                     known: PlanKnowledge(openDay: "2027-01-13")))
+    }
+
+    /// Opening the app moves the 7 days on, with or without signal, and so does a clock that was set.
+    func testAlertsAreRebuiltWhenTheAppOpensAndTheClockChanges() throws {
+        let center = FakeCenter()
+        let container = try makeContainer(inMemory: true)
+        func makeModel() -> AppModel {
+            AppModel(container: container, options: LaunchOptions(arguments: ["-fixtureServer"], environment: [:]),
+                     tokens: TokenStore(useKeychain: false),
+                     notifications: NotificationScheduler(center: center, calendar: calendar))
+        }
+        func rebuilds() -> Int { center.calls.filter { $0 == "removeAll" }.count }
+        makeModel().clockChanged()
+        XCTAssertEqual(rebuilds(), 0, "not before the first sync, which is when he is asked")
+
+        try SyncState.current(in: container.mainContext).lastSyncedAt = Date()
+        try container.mainContext.save()
+        let model = makeModel()
+        model.scenePhaseChanged(.active)
+        XCTAssertEqual(rebuilds(), 1)
+        model.clockChanged()
+        XCTAssertEqual(rebuilds(), 2, "though nothing in them changed")
+        model.scenePhaseChanged(.background)
+    }
+
     func testPlanKnowledgeReadsTheNightAndTheLock() {
         var night = NightPayload.empty
         XCTAssertNil(PlanKnowledge(night: night, lock: nil).through)
@@ -165,7 +260,7 @@ final class NotificationPlanTests: XCTestCase {
             block(i, startsIn: 10 + i * 30, firstStep: i % 2 == 0 ? "Open the notes for \(i)" : nil)
         }
         let plan = NotificationPlan.make(blocks: blocks.reversed(), now: now, calendar: calendar)
-        XCTAssertEqual(plan.count, 24)
+        XCTAssertEqual(plan.count, 25)
         XCTAssertEqual(dailies(plan).count, 14)
 
         let forBlocks = blockNotifications(plan)
@@ -183,14 +278,14 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(forBlocks[3].body, "Starts at 09:40")
     }
 
-    func testEightyBlocksAreCappedAtSixtyFourNearestFirst() {
+    func testEightyBlocksAreCappedAtSixtyThreeNearestFirst() {
         let blocks = (0..<80).map { block($0, startsIn: 10 + $0 * 15) }
         let plan = NotificationPlan.make(blocks: blocks.shuffled(), now: now, calendar: calendar)
-        XCTAssertEqual(plan.count, 64)
-        XCTAssertEqual(NotificationPlan.limit, 64)
+        XCTAssertEqual(plan.count, 63)
+        XCTAssertEqual(NotificationPlan.limit, 63, "iOS keeps 64, and a focus timer's end needs one")
         XCTAssertEqual(dailies(plan).count, 14, "the morning and evening ones are always kept")
         let ids = blockNotifications(plan).compactMap { $0.blockId }
-        XCTAssertEqual(ids, (0..<50).map { "b\($0)" })
+        XCTAssertEqual(ids, (0..<48).map { "b\($0)" })
     }
 
     func testDonePastAndSoonBlocksAreSkipped() {
@@ -205,7 +300,7 @@ final class NotificationPlanTests: XCTestCase {
         ]
         let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar)
         XCTAssertEqual(blockNotifications(plan).map { $0.blockId }, ["b0"])
-        XCTAssertEqual(plan.count, 15)
+        XCTAssertEqual(plan.count, 16)
     }
 
     func testRequestsCarryTheCategoryAndBlockId() throws {
@@ -240,7 +335,7 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertNotNil(removeAt)
         XCTAssertNotNil(firstAdd)
         XCTAssertLessThan(removeAt ?? 99, firstAdd ?? -1, "removes everything before adding")
-        XCTAssertEqual(center.requests.count, 17)
+        XCTAssertEqual(center.requests.count, 18)
         let actions = center.categories.first { $0.identifier == "BLOCK" }?.actions.map { $0.identifier }
         XCTAssertEqual(actions, ["START_TIMER"])
         XCTAssertEqual(center.categories.first?.actions.first?.title, "Start timer")
@@ -248,7 +343,7 @@ final class NotificationPlanTests: XCTestCase {
         scheduler.schedule(blocks: [], now: now)
         XCTAssertEqual(center.calls.filter { $0 == "authorize" }.count, 1, "asks only once")
         XCTAssertEqual(center.calls.filter { $0 == "removeAll" }.count, 2)
-        XCTAssertEqual(center.requests.count, 31)
+        XCTAssertEqual(center.requests.count, 33)
     }
 
     func testStartTimerResponseNamesTheBlock() {
@@ -346,7 +441,7 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(specials.last?.when, .at(midnight14))
         XCTAssertTrue(specials.allSatisfy { $0.silent })
         XCTAssertTrue(specials.allSatisfy { $0.category == nil && $0.blockId == nil })
-        XCTAssertEqual(plan.count, 17, "14 mornings and evenings, two special dates, one block")
+        XCTAssertEqual(plan.count, 18, "14 mornings and evenings, the last one, two special dates, one block")
         XCTAssertFalse(plan.first { $0.blockId == "b0" }?.silent ?? true)
 
         let request = NotificationScheduler.request(for: try XCTUnwrap(specials.last), now: now)
@@ -367,17 +462,18 @@ final class NotificationPlanTests: XCTestCase {
         let dates = (1...20).map { SpecialDate(date: DayKey.key("2027-01-12", addingDays: $0), title: "Date \($0)") }
         let blocks = (0..<80).map { block($0, startsIn: 10 + $0 * 15) }
         let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, specialDates: dates)
-        XCTAssertEqual(plan.count, 64)
+        XCTAssertEqual(plan.count, 63)
         let specials = plan.filter { $0.id.hasPrefix("special-") }
         XCTAssertEqual(specials.count, NotificationPlan.specialLimit)
         XCTAssertEqual(specials.first?.title, "Date 1")
-        XCTAssertEqual(blockNotifications(plan).count, 64 - 14 - NotificationPlan.specialLimit)
+        XCTAssertEqual(blockNotifications(plan).count, 63 - 15 - NotificationPlan.specialLimit)
     }
 
     func testSchedulerAddsTheSpecialDates() {
         let center = FakeCenter()
         let scheduler = NotificationScheduler(center: center, calendar: calendar)
         scheduler.schedule(blocks: [], now: now, specialDates: [SpecialDate(date: "2027-01-20", title: "A day")])
-        XCTAssertEqual(center.requests.map(\.identifier).filter { !$0.hasPrefix("daily-") }, ["special-2027-01-20"])
+        XCTAssertEqual(center.requests.map(\.identifier).filter { !$0.hasPrefix("daily-") },
+                       [NotificationPlan.lastId, "special-2027-01-20"])
     }
 }

@@ -307,9 +307,13 @@ final class ActionQueue {
         return action
     }
 
-    /// Whether an action changes what the notifications and the widget show: a block, or a day's times.
+    /// Whether an action changes what the notifications and the widget show: a block, a day's times, the
+    /// day that is open, or a night he will not plan.
     private static func changesBlocks(_ action: QueuedAction) -> Bool {
-        [QueuedAction.targetBlock, QueuedAction.targetBlockTime, QueuedAction.targetNewBlock,
+        if action.type == "skip_plan" || (action.type == "set_setting" && action.targetId == OpenDay.settingKey) {
+            return true
+        }
+        return [QueuedAction.targetBlock, QueuedAction.targetBlockTime, QueuedAction.targetNewBlock,
          QueuedAction.targetReplan, QueuedAction.targetDayTimes].contains(action.targetKind)
     }
 
