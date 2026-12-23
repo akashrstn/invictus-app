@@ -175,6 +175,11 @@ final class ActionQueue {
         try context.fetch(FetchDescriptor<QueuedAction>()).sorted { $0.order < $1.order }
     }
 
+    /// This action has not been sent, or was not accepted yet.
+    func isWaiting(_ id: String) -> Bool {
+        ((try? pending()) ?? []).contains { $0.id == id }
+    }
+
     /// The rows that queued actions point at, so a sync does not delete what the phone just made.
     func queuedTargetIds(kind: String, createdOnly: Bool) throws -> Set<String> {
         var ids = Set<String>()

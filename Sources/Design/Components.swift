@@ -203,6 +203,19 @@ enum Motion {
     static func settle(_ reduce: Bool) -> Animation {
         reduce ? .easeOut(duration: Tokens.Duration.micro) : .snappy(duration: settleDuration)
     }
+    /// The same spring, carrying on at the finger's speed. `speed` is points a second towards the
+    /// target and `distance` the points left; without this the screen stops dead at release.
+    static func settle(_ reduce: Bool, speed: CGFloat, distance: CGFloat) -> Animation {
+        if reduce { return settle(true) }
+        return .interpolatingSpring(duration: settleDuration, bounce: 0,
+                                    initialVelocity: relativeSpeed(speed, distance: distance))
+    }
+    /// A spring takes its speed as a share of the distance left. Held to 0...12, so a hard flick
+    /// near the end does not shoot past.
+    static func relativeSpeed(_ speed: CGFloat, distance: CGFloat) -> Double {
+        guard distance > 1 else { return 0 }
+        return Double(min(max(speed / distance, 0), 12))
+    }
 }
 
 /// One haptic per meaning. Short, never on scroll. Off when `Haptics.enabledKey` is false.

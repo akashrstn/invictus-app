@@ -191,11 +191,11 @@ struct NoteScreen: View {
     }
 
     private func setPct(_ pct: Int, on list: NoteListLine) {
-        guard let engine = model.engine, engine.enqueueOnly(.setBookPct(list, pct: pct)) else { return }
+        guard let engine = model.engine, let sent = try? engine.queue.enqueue(.setBookPct(list, pct: pct)).id else { return }
         Task {
             await engine.syncNow()
-            // Not loaded (no signal): his value stays, the change is still queued.
-            if await load() { sliderPct = nil }
+            // Not loaded, or not sent yet: his value stays, the change is still queued.
+            if await load(), !engine.queue.isWaiting(sent) { sliderPct = nil }
         }
     }
 
@@ -238,13 +238,14 @@ struct NoteScreen: View {
     private func tick(_ item: NoteItem, checked: Bool, in doc: NoteDoc) {
         guard let line = item.line, let key = item.tickKey(in: doc.path), let engine = model.engine else { return }
         ticks[key] = checked
-        guard engine.enqueueOnly(.tickNoteTask(path: item.path ?? doc.path, line: line, text: item.text, checked: checked)) else {
+        let draft = ActionDraft.tickNoteTask(path: item.path ?? doc.path, line: line, text: item.text, checked: checked)
+        guard let sent = try? engine.queue.enqueue(draft).id else {
             ticks[key] = nil
             return
         }
         Task {
             await engine.syncNow()
-            if await load() { ticks[key] = nil }
+            if await load(), !engine.queue.isWaiting(sent) { ticks[key] = nil }
         }
     }
 

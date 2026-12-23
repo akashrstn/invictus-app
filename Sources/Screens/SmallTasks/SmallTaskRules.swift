@@ -68,7 +68,7 @@ enum SmallTaskRules {
     /// The title cut to what the server takes, never through the middle of a character.
     static func limited(_ title: String) -> String {
         if title.utf16.count <= titleLimit { return title }
-        var kept = title
+        var kept = String(title.prefix(titleLimit))
         while kept.utf16.count > titleLimit { kept.removeLast() }
         return kept
     }

@@ -443,4 +443,23 @@ final class GymTests: XCTestCase {
         XCTAssertTrue(gym.isRunning)
         XCTAssertEqual(gym.loggedSets("Cable row", split: "Pull").map(\.reps), [7])
     }
+
+    /// Finished with no signal, and no sync before the next session a week later.
+    func testASessionFinishedLastWeekDoesNotTakeTodaysSets() throws {
+        let clock = GymTestClock()
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.serverUpdate(try fixturePayload())
+        var sent: [ActionDraft] = []
+        gym.perform = { sent.append($0) }
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        let old = try XCTUnwrap(gym.session?.id)
+        gym.end()
+
+        clock.now = clock.now.addingTimeInterval(7 * 24 * 3600)
+        XCTAssertNil(gym.session)
+        gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 50, split: "Pull")
+        XCTAssertNotEqual(gym.session?.id, old)
+        XCTAssertEqual(sent.map(\.type), ["start_gym_session", "log_set", "end_gym_session", "start_gym_session", "log_set"])
+        XCTAssertNotEqual(sent.last?.data["session_id"] as? String, old)
+    }
 }

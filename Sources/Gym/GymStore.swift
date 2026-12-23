@@ -90,17 +90,17 @@ final class GymStore {
         endLeftRunning()
         if let mine = local, mine.endedAt != nil {
             let serverEnded = fresh.session?.id == mine.id && fresh.session?.endedAt != nil
-            if serverEnded || mine.day != today { setLocal(nil) }
+            if serverEnded && !hasQueuedChange(to: mine.id) { setLocal(nil) }
         }
     }
 
     // MARK: - Reading
 
-    /// The session to show: this phone's, else the one the server knows about. One left running on
-    /// an earlier day is over: its sets must not mix with today's.
+    /// The session to show: this phone's, else the one the server knows about. One from an earlier
+    /// day is over, finished or not: its sets must not mix with today's.
     var session: LocalGymSession? {
         let today = DayKey.key(for: now())
-        if let local, !(local.isRunning && local.day != today) { return local }
+        if let local, local.day == today { return local }
         guard let server = payload.session, server.day == today else { return nil }
         return LocalGymSession(
             id: server.id, split: server.split, day: server.day,
@@ -288,11 +288,20 @@ final class GymStore {
         }
     }
 
-    /// Ends a session he never finished on an earlier day, so next week's sets start a new one.
+    /// Lets go of a session from an earlier day, so today's sets start a new one. One he never
+    /// finished is ended on the server too.
     private func endLeftRunning() {
-        guard let left = local, left.isRunning, left.day != DayKey.key(for: now()) else { return }
+        guard let left = local, left.day != DayKey.key(for: now()) else { return }
         setLocal(nil)
-        perform?(.endGymSession(sessionId: left.id))
+        if left.isRunning { perform?(.endGymSession(sessionId: left.id)) }
+    }
+
+    /// A set or swap of this session still waits to be sent, so the server's copy is behind.
+    private func hasQueuedChange(to sessionId: String) -> Bool {
+        guard let context, let queued = try? context.fetch(FetchDescriptor<QueuedAction>()) else { return false }
+        return queued.contains {
+            ["log_set", "swap_exercise"].contains($0.type) && $0.dataObject["session_id"] as? String == sessionId
+        }
     }
 
     private func setLocal(_ value: LocalGymSession?) {

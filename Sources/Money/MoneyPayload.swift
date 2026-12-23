@@ -289,7 +289,7 @@ enum MoneyFormat {
     static func lastRead(_ text: String?, fetchedAt: Date?, now: Date) -> String? {
         guard let text, let read = ISOTime.parse(text), let fetchedAt,
               fetchedAt.timeIntervalSince(read) > 30 * 60 else { return nil }
-        return "last read" + updated(read, now: now).dropFirst("Updated".count)
+        return "last read" + String(updated(read, now: now).dropFirst("Updated".count))
     }
 
     /// "unknown" -> "Unknown", "eating out" -> "Eating out".

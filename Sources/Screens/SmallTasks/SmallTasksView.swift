@@ -269,8 +269,8 @@ struct SmallTasksView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                 Text(title)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                    .strikethrough(done, color: palette.ink)
+                    .foregroundStyle(done ? palette.muted : palette.ink)
+                    .strikethrough(done, color: palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let area {
                     HStack(spacing: Tokens.Space.s2) {
@@ -289,7 +289,6 @@ struct SmallTasksView: View {
             moreMenu(title: title, identifier: identifier, deleteTitle: deleteTitle, onDelete: onDelete)
         }
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
-        .opacity(done ? Tokens.Alpha.disabled : 1)
         .transition(.opacity)
     }
 
