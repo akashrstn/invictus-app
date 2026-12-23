@@ -93,17 +93,16 @@ struct NightNote: View {
     }
 }
 
-/// A change the server turned down, else offline with what waits: Today's own line is behind
-/// this screen.
+/// A change the server turned down, else offline with what waits: the app's own line and Today's
+/// are behind this screen.
 struct NightStatus: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let engine = model.engine {
-            if let notice = engine.notice {
-                StatusLine(text: notice, symbol: "exclamationmark.circle", identifier: "night.notice", warning: true,
-                           onTap: { withAnimation(Motion.state(reduceMotion)) { engine.notice = nil } })
+            // Under the 22:00 lock this screen is not a sheet, so the shell's line is above it.
+            if engine.notice != nil, !model.lockHoldsScreen {
+                RefusalLine(engine: engine, id: "night.notice")
             } else if engine.isOffline {
                 StatusLine(text: NightStatus.offlineLine(waiting: engine.queue.pendingCount), symbol: "wifi.slash",
                            identifier: "night.status")

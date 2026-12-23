@@ -133,6 +133,8 @@ final class APIClient {
         do {
             answer = try await session.data(for: request)
         } catch {
+            // Called off by the app, which says nothing about the network.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw APIError.offline
         }
         let data = answer.0

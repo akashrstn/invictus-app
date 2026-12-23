@@ -158,6 +158,16 @@ struct TabShell: View {
             // Over its own menu's shade, so the + (now a cross) closes it.
             .zIndex(showingAdd ? 6 : 2)
         }
+        // Above every screen, the timer too: he may be on any of them when a change is turned down.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let engine = model.engine, engine.notice != nil {
+                RefusalLine(engine: engine, id: "app.notice", behindSheets: true)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, Tokens.Space.s1)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.state(reduceMotion), value: model.engine?.notice)
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.settle(reduceMotion), value: model.undo.toasts)
         .animation(Motion.settle(reduceMotion), value: model.undo.isOpen)
@@ -186,13 +196,13 @@ struct TabShell: View {
     }
 
     private var focusActions: FocusTimerActions {
-        let model = model, focus = model.focus
+        let app = model, focus = model.focus
         return FocusTimerActions(
             extend: { focus.extend(by: $0) },
             replan: { focus.replan() },
             // The same Done and Not needed as on Today; a timer with no block only stops.
-            done: { if let id = focus.timer?.blockId { model.finishBlock(id) } else { focus.done() } },
-            notNeeded: { if let id = focus.timer?.blockId { model.removeBlock(id) } else { focus.notNeeded() } },
+            done: { if let id = focus.timer?.blockId { app.finishBlock(id) } else { focus.done() } },
+            notNeeded: { if let id = focus.timer?.blockId { app.removeBlock(id) } else { focus.notNeeded() } },
             close: { focus.close() }
         )
     }

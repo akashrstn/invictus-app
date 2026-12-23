@@ -35,8 +35,12 @@ final class ReviewRulesTests: XCTestCase {
     }
 
     func testANewDayThatWouldNotOpenIsSaidPlainly() {
-        XCTAssertEqual(ActionQueue.noticeLine(type: "set_setting", title: "open_day", reason: "day is past"),
+        XCTAssertEqual(ActionQueue.noticeLine(type: "set_setting", title: "open_day", reason: "too far ahead"),
                        "The new day couldn't be opened, so this one stays.")
+        // Pressed offline and sent after midnight: the day has turned by itself, so nothing is said.
+        XCTAssertTrue(ActionQueue.alreadyOver(type: "set_setting", title: "open_day", reason: "day is past"))
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "set_setting", title: "open_day", reason: "too far ahead"))
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "move_block", title: "Gym", reason: "day is past"))
     }
 
     func testAWeeklyRoutineIsNotDaily() throws {

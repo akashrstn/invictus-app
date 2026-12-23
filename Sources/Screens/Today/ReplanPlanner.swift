@@ -99,16 +99,15 @@ struct ReplanPlanner {
         return choices
     }
 
-    /// What each affected block's choice comes to. Now blocks are placed in order into the free
-    /// time from `earliest`, each after the one before (his order is kept), around everything
-    /// still on the day; a gap too short is skipped, an exact fit is used.
+    /// What each affected block's choice comes to. Now blocks take the first free time that fits, in
+    /// his order, around everything still on the day; an exact fit is used. A later, shorter block may
+    /// go into an earlier gap that the ones before it did not fit; otherwise his order is kept.
     func preview(_ choices: [String: ReplanChoice]) -> [Entry] {
         let asked = affected
         let leaving = Set(asked.filter { (choices[$0.id] ?? .now) != .keep }.map(\.id))
         var taken: [(Date, Date)] = items
             .filter { !leaving.contains($0.id) && ($0.state == Block.statePlanned || $0.state == Block.stateStarted) }
             .map { ($0.start, $0.end) }
-        var cursor = earliest
         var entries: [Entry] = []
         for item in asked {
             let choice = choices[item.id] ?? .now
@@ -118,10 +117,9 @@ struct ReplanPlanner {
             case .later:
                 entries.append(Entry(item: item, choice: choice, destination: .off(onBoard: item.onBoard)))
             case .now:
-                if let start = ReplanPlanner.firstFit(length: item.length, from: cursor, taken: taken, latestEnd: latestEnd) {
+                if let start = ReplanPlanner.firstFit(length: item.length, from: earliest, taken: taken, latestEnd: latestEnd) {
                     let end = start.addingTimeInterval(item.length)
                     taken.append((start, end))
-                    cursor = end
                     entries.append(Entry(item: item, choice: choice, destination: .slot(start: start, end: end)))
                 } else {
                     entries.append(Entry(item: item, choice: choice, destination: .noRoom))

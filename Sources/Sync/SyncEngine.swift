@@ -31,6 +31,9 @@ final class SyncEngine {
         set { queue.notice = newValue }
     }
 
+    /// The notice is in front of him: from now on it may clear itself.
+    func noticeSeen() { queue.noticeSeen() }
+
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
     let container: ModelContainer
@@ -86,7 +89,11 @@ final class SyncEngine {
             rerun = false
             pendingForce = false
             pendingFull = false
-            await syncOnce(force: passForce, full: passFull)
+            // In a task of its own: locking the phone cancels the one that asked, and a request cut off
+            // half way read as offline.
+            await Task { [passForce, passFull] in
+                await self.syncOnce(force: passForce, full: passFull)
+            }.value
             // A rerun carries what the call made meanwhile asked for (a pull to refresh is full).
             passForce = pendingForce
             passFull = pendingFull
@@ -133,6 +140,8 @@ final class SyncEngine {
             syncFailed = false
             needsPairing = false
             onSynced?()
+        } catch is CancellationError {
+            // Says nothing about the network or the server.
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true
@@ -547,7 +556,7 @@ final class SyncEngine {
         }
     }
 
-    /// Call when scenePhase leaves active: stops the 5 minute timer.
+    /// Call when scenePhase leaves active: stops the 5 minute timer. A sync under way finishes.
     func sceneBecameInactive() {
         timerTask?.cancel()
         timerTask = nil

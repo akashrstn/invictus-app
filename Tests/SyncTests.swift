@@ -486,12 +486,41 @@ final class SyncTests: XCTestCase {
         rig.server.replaceTodayPlan()
         await rig.engine.syncNow()
         XCTAssertNotNil(rig.engine.notice)
+        rig.clock.now = rig.clock.now.addingTimeInterval(60 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice, "he has not seen it yet")
+        rig.engine.noticeSeen()
         rig.clock.now = rig.clock.now.addingTimeInterval(9 * 60)
         try await rig.queue.flush()
         XCTAssertNotNil(rig.engine.notice, "still fresh at 9 minutes")
         rig.clock.now = rig.clock.now.addingTimeInterval(2 * 60)
         try await rig.queue.flush()
         XCTAssertNil(rig.engine.notice)
+    }
+
+    /// Locking the phone cancels the task that asked for a sync: the sync still finishes, and nothing
+    /// reads as offline.
+    func testACancelledCallerDoesNotCutTheSyncOff() async throws {
+        let rig = try Rig()
+        let task = Task { await rig.engine.syncNow() }
+        task.cancel()
+        await task.value
+        XCTAssertFalse(rig.engine.isOffline)
+        XCTAssertNotNil(rig.engine.lastSyncedAt)
+        XCTAssertFalse(try rig.blocks().isEmpty)
+    }
+
+    func testACancelledRequestIsNotOffline() async throws {
+        let rig = try Rig()
+        let api = rig.api
+        let task = Task { try await api.sync(since: 0) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("it was cancelled")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
     }
 
     // MARK: - A refusal, then the truth from the server
@@ -541,7 +570,7 @@ final class SyncTests: XCTestCase {
         let stays = "The new day couldn't be opened, so this one stays."
         XCTAssertEqual(ahead, stays)
         let back = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: -1)))
-        XCTAssertEqual(back, stays)
+        XCTAssertNil(back, "a day already over: a later one is open")
         let unknown = try await notice(.setSetting(key: "inbox_sent", value: "1"))
         XCTAssertTrue(unknown?.hasSuffix("setting not allowed") ?? false, unknown ?? "applied")
         let next = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: 1)))

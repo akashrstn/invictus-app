@@ -49,8 +49,15 @@ final class ReplanPlannerTests: XCTestCase {
         // Earliest 16:10. Module A is 90 min: 16:10-17:40 hits gym at 17:00, 18:00-19:30 hits
         // laundry, 19:00-20:30 hits the evening, so 21:30-23:00.
         XCTAssertEqual(entries[0].destination, .slot(start: time(21, 30), end: time(23, 0)))
-        // Lunch (30 min) goes after Module A, keeping his order, though 16:10 was free.
-        XCTAssertEqual(entries[1].destination, .slot(start: time(23, 0), end: time(23, 30)))
+        // Lunch (30 min) fits the gap before the gym, which Module A did not.
+        XCTAssertEqual(entries[1].destination, .slot(start: time(16, 10), end: time(16, 40)))
+    }
+
+    func testNowKeepsHisOrderWhereBothFit() {
+        let items = [item("first", (9, 0), (9, 30)), item("second", (9, 30), (9, 45)), item("gym", (17, 0), (18, 0))]
+        let p = planner(at: time(16, 0), items: items)
+        XCTAssertEqual(p.preview(p.defaultChoices()).map(\.destination),
+                       [.slot(start: time(16, 0), end: time(16, 30)), .slot(start: time(16, 30), end: time(16, 45))])
     }
 
     func testLaterAndKeepFreeOrHoldTime() {

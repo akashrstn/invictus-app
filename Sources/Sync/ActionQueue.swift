@@ -184,11 +184,19 @@ final class ActionQueue {
     static let stuckAfter = 10
 
     /// One line for the screen when the server dropped something. The screen clears it.
-    var notice: String?
-    /// A notice clears itself after this long: the change it names is long settled by then, and a
-    /// stale line on Today read as a new fault (6 Dec 2026).
+    var notice: String? = nil {
+        didSet { noticeSeenAt = nil }
+    }
+    /// A notice clears itself this long after it was first on screen: the change it names is long
+    /// settled by then, and a stale line on Today read as a new fault (6 Dec 2026). One he has not
+    /// seen stays.
     static let noticeLasts: TimeInterval = 10 * 60
-    @ObservationIgnored private var noticeAt: Date?
+    @ObservationIgnored private var noticeSeenAt: Date?
+
+    /// The notice is in front of him.
+    func noticeSeen() {
+        if notice != nil, noticeSeenAt == nil { noticeSeenAt = now() }
+    }
     /// How many actions are waiting. Kept in step with the store.
     private(set) var pendingCount = 0
 
@@ -860,7 +868,7 @@ final class ActionQueue {
     /// Throws `APIError` when a request fails; the actions in it stay queued.
     func flush(force: Bool = false) async throws {
         if isFlushing { return }
-        if let at = noticeAt, now().timeIntervalSince(at) > ActionQueue.noticeLasts { notice = nil; noticeAt = nil }
+        if let at = noticeSeenAt, now().timeIntervalSince(at) > ActionQueue.noticeLasts { notice = nil }
         isFlushing = true
         defer { isFlushing = false }
 
@@ -916,7 +924,7 @@ final class ActionQueue {
                         try askForEverything()
                         if ActionQueue.changesBlocks(action) { blocksChanged = true }
                         let reason = resultById[action.id]?.reason
-                        if !ActionQueue.alreadyOver(type: action.type, reason: reason) {
+                        if !ActionQueue.alreadyOver(type: action.type, title: action.targetTitle, reason: reason) {
                             droppedLines.append(ActionQueue.noticeLine(for: action, reason: reason))
                         }
                         context.delete(action)
@@ -977,12 +985,13 @@ final class ActionQueue {
     private func publish(_ lines: [String]) {
         guard let first = lines.first else { return }
         notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
-        noticeAt = now()
     }
 
     /// A stop for a timer or gym session that has already ended, which the app also sends by itself
     /// to tidy up a forgotten one: the outcome is what was wanted, so there is nothing to tell him.
-    nonisolated static func alreadyOver(type: String, reason: String?) -> Bool {
+    /// The same for a day opened offline that is over by the time it is sent: a later one is open.
+    nonisolated static func alreadyOver(type: String, title: String? = nil, reason: String?) -> Bool {
+        if type == "set_setting", title == OpenDay.settingKey { return reason == "day is past" }
         guard type == "stop_timer" || type == "end_gym_session" else { return false }
         return ["older than current state", "no such timer", "no such session"].contains(reason ?? "")
     }

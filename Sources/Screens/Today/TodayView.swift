@@ -336,14 +336,11 @@ struct TodayView: View {
     /// Paired, and the first sync has not come back: an empty day would be a guess.
     private var isGettingFirstDay: Bool { model.engine.map { $0.lastSyncedAt == nil } ?? false }
 
-    /// The quiet status line: a dropped change first, then a replan just made, then offline.
+    /// The quiet status line: a replan just made, then offline. A dropped change is said by the shell,
+    /// above every screen.
     @ViewBuilder
     private var status: some View {
-        if let notice = model.engine?.notice {
-            StatusLine(text: notice, symbol: "exclamationmark.circle", identifier: "today.notice", warning: true,
-                       onTap: { withAnimation(Motion.state(reduceMotion)) { model.engine?.notice = nil } })
-                .transition(.opacity)
-        } else if let replannedLine {
+        if let replannedLine {
             StatusLine(text: replannedLine, symbol: "checkmark.circle", identifier: "today.replanned")
                 .transition(.opacity)
         } else if let engine = model.engine, engine.isOffline {
