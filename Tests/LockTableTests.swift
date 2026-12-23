@@ -157,6 +157,22 @@ final class LockTableTests: XCTestCase {
             .planForTargetDay, "yesterday's snapshot never unlocks tonight")
     }
 
+    /// "Start new day" pressed at 22:30: the server's day is the next one, and so is the phone's.
+    func testServerSnapshotCountsForADayOpenedEarly() throws {
+        let now = try moment("22:30")
+        let clock = DayKey.key(for: now)
+        let next = DayKey.key(clock, addingDays: 1)
+        let snapshot = LockSnapshot(today: next, skipLogged: true, planForToday: true)
+        let opened = LockInputsDeriver.derive(now: now, blockDays: [], snapshot: snapshot, local: LockLocal(), openDay: next)
+        XCTAssertTrue(opened.planForToday)
+        XCTAssertTrue(opened.skipLogged)
+        XCTAssertTrue(opened.planForTargetDay, "that night is over")
+        let notOpen = LockInputsDeriver.derive(now: now, blockDays: [], snapshot: snapshot, local: LockLocal(), openDay: clock)
+        XCTAssertFalse(notOpen.planForToday)
+        XCTAssertFalse(notOpen.skipLogged)
+        XCTAssertFalse(notOpen.planForTargetDay)
+    }
+
     func testSkipSentFromThisPhoneHoldsAfterTheQueueEmpties() throws {
         let now = try moment("23:00")
         let target = LockDecider.targetDay(now: now)

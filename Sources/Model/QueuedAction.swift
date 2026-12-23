@@ -19,6 +19,9 @@ final class QueuedAction {
     var attempts: Int
     /// Not sent before this moment (backoff). Nil means due now.
     var nextTryAt: Date?
+    /// How many times the server answered `error` to it (a failed request does not count). Optional
+    /// for older stores.
+    var errorAnswers: Int?
 
     // Undo info for the optimistic change.
     /// The kind of cached row this action changes.
@@ -70,9 +73,6 @@ extension QueuedAction {
     /// The wake and sleep times of a day (set_day_times): `targetId` is the day, `previousValue`
     /// "wake|sleep" with nothing for the usual time.
     static let targetDayTimes = "day_times"
-    /// Rows he can change twice before the first change is sent, where the order decides what
-    /// sticks: one action a row is sent at a time, and a refusal is undone under the later ones.
-    static let orderedTargets: Set<String> = [targetPlannerTask, targetDayTimes]
     static let targetNone = "none"
 
     /// The `data` object, decoded. Empty when it cannot be read.

@@ -212,6 +212,16 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(bench.block.state, Block.stateDone)
     }
 
+    /// The tick rebuilds the alerts, and that puts back the end of whatever timer is still there.
+    func testTheTimerIsGoneBeforeItsBlockIsTicked() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        var timers: [String?] = []
+        bench.queue.onBlocksChanged = { timers.append(bench.controller.timer?.id) }
+        bench.controller.done()
+        XCTAssertEqual(timers, [nil])
+    }
+
     func testNotNeededStopsTheTimerAndMarksTheBlock() throws {
         let bench = try makeBench(now: start)
         bench.controller.start(block: bench.block)

@@ -30,7 +30,8 @@ final class SystemNotificationCenter: NotificationCenterClient {
     }
 }
 
-/// Replaces every pending notification with the current plan. Runs after each successful sync.
+/// Replaces every pending notification with the current plan. Runs after each successful sync, when
+/// a block or a day's times are changed on the phone, and when the app comes to the front.
 @MainActor
 final class NotificationScheduler {
     private let center: NotificationCenterClient
@@ -51,14 +52,15 @@ final class NotificationScheduler {
         return [block]
     }
 
-    func schedule(blocks: [Block], now: Date, specialDates: [SpecialDate] = [], dayTimes: DayTimes = DayTimes()) {
+    func schedule(blocks: [Block], now: Date, specialDates: [SpecialDate] = [],
+                  known: PlanKnowledge = PlanKnowledge(), dayTimes: DayTimes = DayTimes()) {
         if !didSetUp {
             didSetUp = true
             center.setCategories(NotificationScheduler.categories)
             center.requestAuthorization(options: [.alert, .sound])
         }
         let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, specialDates: specialDates,
-                                         dayTimes: dayTimes)
+                                         known: known, dayTimes: dayTimes)
         center.removeAllPending()
         for item in plan {
             center.add(NotificationScheduler.request(for: item, now: now))
@@ -85,11 +87,6 @@ final class NotificationScheduler {
         case .at(let date):
             trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSince(now)),
                                                         repeats: false)
-        case .daily(let hour, let minute):
-            var parts = DateComponents()
-            parts.hour = hour
-            parts.minute = minute
-            trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: true)
         }
         return UNNotificationRequest(identifier: item.id, content: content, trigger: trigger)
     }

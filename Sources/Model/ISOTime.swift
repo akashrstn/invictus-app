@@ -115,10 +115,12 @@ enum ISOTime {
         plain.string(from: date)
     }
 
-    /// The same to the millisecond, for `at`: the server goes by it when two actions on a block meet,
-    /// and an undo in the same second must count as the later one.
-    static func stamp(from date: Date) -> String {
-        fractional.string(from: date)
+    /// UTC text with milliseconds ("2027-01-12T08:00:00.250Z"): the form actions carry in `at`,
+    /// and the form the server stores. From whole milliseconds since 1970, with the last three
+    /// digits written by hand, because a formatter can round a Date one millisecond down.
+    static func string(fromMilliseconds milliseconds: Int64) -> String {
+        let seconds = Date(timeIntervalSince1970: TimeInterval(milliseconds / 1000))
+        return String(plain.string(from: seconds).dropLast()) + String(format: ".%03dZ", Int(milliseconds % 1000))
     }
 }
 
@@ -156,11 +158,21 @@ enum DayKey {
         return calendar
     }()
 
-    /// The day key a moment belongs to: before 04:00 it is still the day before.
+    /// The day key a moment belongs to: before 04:00 it is still the day before. Read off the
+    /// London clock, as the server's src/day.js does: taking 4 hours off the moment is an hour out
+    /// on the two mornings a year the clocks change.
     static func key(for date: Date) -> String {
-        let shifted = date.addingTimeInterval(-4 * 3600)
-        let parts = calendar.dateComponents([.year, .month, .day], from: shifted)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        var moment = date
+        if calendar.component(.hour, from: date) < 4 {
+            moment = calendar.date(byAdding: .day, value: -1, to: date) ?? date
+        }
+        let parts = calendar.dateComponents([.year, .month, .day], from: moment)
+        return "\(parts.year ?? 0)-\(twoDigits(parts.month ?? 0))-\(twoDigits(parts.day ?? 0))"
+    }
+
+    /// By hand, not String(format:): screens ask for the day key many times in one redraw.
+    private static func twoDigits(_ number: Int) -> String {
+        number < 10 ? "0\(number)" : "\(number)"
     }
 
     /// A clock time on a day key, in London time. Hours before 04:00 fall on the next calendar date.

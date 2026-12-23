@@ -13,6 +13,9 @@ final class SyncEngine {
 
     /// True after a request got no answer; false again after one that did.
     private(set) var isOffline = false
+    /// True after the server answered but the sync failed (an error status, or an answer that could
+    /// not be read), so the day on screen may be old. False again after the next good sync.
+    private(set) var syncFailed = false
     private(set) var lastSyncedAt: Date?
     /// True after a 401: the phone has to be paired again.
     private(set) var needsPairing = false
@@ -64,7 +67,7 @@ final class SyncEngine {
     // MARK: - Sync
 
     /// Flushes the queue, then pulls changes. Never throws: the outcome is in `isOffline`,
-    /// `needsPairing`, `lastSyncedAt` and `notice`.
+    /// `syncFailed`, `needsPairing`, `lastSyncedAt` and `notice`.
     /// `full` asks for everything (since 0): rows the phone has that the server does not send are
     /// dropped, which clears anything an earlier sync left behind.
     func syncNow(force: Bool = false, full: Bool = false) async {
@@ -106,7 +109,7 @@ final class SyncEngine {
         do {
             try await queue.flush(force: force)
             let state = try SyncState.current(in: context)
-            var response = try await api.sync(since: full ? 0 : state.marker)
+            var response = try await api.sync(since: full ? 0 : state.marker, database: state.databaseId)
             if state.plannerTasksEnabled != true, response.full != true {
                 if response.changed?.tasks != nil || response.gone?.tasks != nil {
                     // A delta can advertise tasks, but the phone still needs the complete list.
@@ -127,13 +130,16 @@ final class SyncEngine {
             try apply(response)
             checkedPlannerTasks = true
             isOffline = false
+            syncFailed = false
             needsPairing = false
             onSynced?()
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true
             case .some(.unauthorised): needsPairing = true
-            default: break
+            default:
+                isOffline = false
+                syncFailed = true
             }
         }
     }
@@ -170,11 +176,26 @@ final class SyncEngine {
     /// table with no rows in the delta and none gone is not read, and a value is written only when
     /// it differs (an equal write still marks the row changed, which saves it again and redraws
     /// every list that shows its table).
+    /// All of it or none: the queued changes come off the cache first, so a failure half way would leave
+    /// his ticks gone from the screen.
     func apply(_ response: SyncResponse) throws {
+        if context.hasChanges { try context.save() }
+        do {
+            try write(response)
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// For tests: runs before the answer is saved, and may throw.
+    @ObservationIgnored var beforeSave: (() throws -> Void)?
+
+    private func write(_ response: SyncResponse) throws {
         let full = response.full ?? false
         let changed = response.changed
         let gone = response.gone
-        try queue.rewindOrderedEdits()
+        try queue.rewindOptimistic()
 
         // Blocks
         if SyncEngine.touches(changed?.blocks, gone?.blocks, full: full) {
@@ -304,6 +325,7 @@ final class SyncEngine {
             }
         }
 
+        var settingsFromServer = Set<String>()
         // Settings: the top-level object is written into this table too.
         if SyncEngine.touches(changed?.settings, gone?.settings, full: full) || response.settings?.isEmpty == false {
             let rows = changed?.settings ?? []
@@ -332,7 +354,8 @@ final class SyncEngine {
                     cached[key] = nil
                 }
             }
-            for (key, value) in top where !mine.contains(key) {
+            settingsFromServer = incoming.union(top.keys)
+            for (key, value) in top {
                 if let item = cached[key] {
                     SyncEngine.set(item, \.value, value.text)
                 } else {
@@ -386,6 +409,7 @@ final class SyncEngine {
         if changed?.tasks != nil || gone?.tasks != nil { SyncEngine.set(state, \.plannerTasksEnabled, true) }
         if full, changed?.daySettings != nil { SyncEngine.set(state, \.dayTimesLoaded, true) }
         SyncEngine.set(state, \.marker, response.marker)
+        SyncEngine.set(state, \.databaseId, response.database)
         state.lastSyncedAt = moment
         SyncEngine.set(state, \.serverURL, api.baseURL.absoluteString)
         // The night screen's data: missing means empty (an older server).
@@ -394,14 +418,12 @@ final class SyncEngine {
             state.nightJSON = nightNow.cacheData()
             nightWritten = Written(payload: nightNow, data: state.nightJSON)
         }
-        if night != nightNow { night = nightNow }
         // The gym object: kept as it was when the server sends none (an older server).
         if let gym = response.gym {
             if !gymWritten.holds(gym, in: state.gymJSON) {
                 state.gymJSON = gym.cacheData()
                 gymWritten = Written(payload: gym, data: state.gymJSON)
             }
-            onGym?(gym)
         }
         // The routines object: kept as it was when the server sends none (an older server).
         if let routines = response.routines {
@@ -409,14 +431,12 @@ final class SyncEngine {
                 state.routinesJSON = routines.cacheData()
                 routinesWritten = Written(payload: routines, data: state.routinesJSON)
             }
-            onRoutines?(routines)
         }
         if let meals = response.meals {
             if !mealsWritten.holds(meals, in: state.mealsJSON) {
                 state.mealsJSON = meals.cacheData()
                 mealsWritten = Written(payload: meals, data: state.mealsJSON)
             }
-            onMeals?(meals)
         }
         // The week object (N9): kept as it was when the server sends none (an older server).
         if let week = response.week {
@@ -424,12 +444,18 @@ final class SyncEngine {
                 state.weekJSON = week.cacheData()
                 weekWritten = Written(payload: week, data: state.weekJSON)
             }
-            onWeek?(week)
         }
         // Fresh server rows went in above; what is still queued goes back on top of them.
-        try queue.reapplyOptimistic()
+        try beforeSave?()
+        try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
         try context.save()
         lastSyncedAt = moment
+        // Only now: a store that saves something of its own must not save half an answer.
+        if night != nightNow { night = nightNow }
+        if let gym = response.gym { onGym?(gym) }
+        if let routines = response.routines { onRoutines?(routines) }
+        if let meals = response.meals { onMeals?(meals) }
+        if let week = response.week { onWeek?(week) }
     }
 
     private func applyPlannerTasks(_ rows: [PlannerTaskRow]?, gone: [LooseText], full: Bool) throws {

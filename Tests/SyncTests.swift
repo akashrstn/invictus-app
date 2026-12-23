@@ -552,7 +552,7 @@ final class SyncTests: XCTestCase {
         let rig = try Rig()
         await rig.engine.syncNow()
         var refusals = 0
-        rig.queue.onRefused = { refusals += 1 }
+        rig.queue.onRefused = { _, _ in refusals += 1 }
         let id = try XCTUnwrap(try blockIds(titled: tickTitles, in: rig).first)
         try rig.queue.enqueue(.startBlock(id))
         try await rig.queue.flush()
@@ -734,9 +734,8 @@ final class SyncTests: XCTestCase {
     func testFlushSendsBatchesOfFifty() async throws {
         let rig = try Rig()
         await rig.engine.syncNow()
-        let keys = ["offset", "write_cap", "meal_window", "auto_sort"]
         for number in 0..<120 {
-            try rig.queue.enqueue(.setSetting(key: keys[number % 4], value: String(number)))
+            try rig.queue.enqueue(.addSmallTask(id: "task-\(number)", title: "Task \(number)", area: "Free time"))
         }
         XCTAssertEqual(try rig.queued().count, 120)
 
@@ -745,9 +744,9 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(rig.server.actionRequestCount - before, 3, "120 actions go in 50, 50 and 20")
         XCTAssertEqual(try rig.queued().count, 0)
         XCTAssertEqual(rig.server.appliedCount, 120)
-        // Oldest first: the last value written for each key is the latest one queued.
-        XCTAssertEqual(rig.server.settingValue(key: "auto_sort"), "119")
-        XCTAssertEqual(rig.server.settingValue(key: "offset"), "116")
+        // Values for one setting go one at a time instead (ActionOrderTests).
+        XCTAssertEqual(rig.server.smallTaskState(id: "task-0"), "open")
+        XCTAssertEqual(rig.server.smallTaskState(id: "task-119"), "open")
     }
 
     // MARK: - Backoff

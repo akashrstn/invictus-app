@@ -121,8 +121,35 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(ISOTime.parse("tomorrow"))
         XCTAssertEqual(ISOTime.string(from: expected), "2027-01-12T08:00:00Z")
         // `at` keeps the milliseconds, so two taps in one second stay in order.
-        XCTAssertEqual(ISOTime.stamp(from: expected.addingTimeInterval(0.25)), "2027-01-12T08:00:00.250Z")
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: 1_799_740_800_250), "2027-01-12T08:00:00.250Z")
         XCTAssertEqual(ISOTime.parse("2027-01-12T08:00:00.250Z"), expected.addingTimeInterval(0.25))
+    }
+
+    /// Every millisecond has its own text, in order, and reads back as itself.
+    func testISOTimeWithMilliseconds() throws {
+        let base: Int64 = 1_799_740_800_000
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base), "2027-01-12T08:00:00.000Z")
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base + 7), "2027-01-12T08:00:00.007Z")
+        XCTAssertEqual(ISOTime.string(fromMilliseconds: base + 1999), "2027-01-12T08:00:01.999Z")
+        for step in Int64(0)..<1000 {
+            let read = try XCTUnwrap(ISOTime.parse(ISOTime.string(fromMilliseconds: base + step)))
+            XCTAssertEqual(Int64((read.timeIntervalSince1970 * 1000).rounded()), base + step)
+        }
+    }
+
+    /// The mornings the clocks change, as the server's src/day.js: the day still turns at 04:00 on
+    /// the London clock, not 4 hours after midnight.
+    func testDayKeyWhenTheClocksChange() throws {
+        func key(_ text: String) throws -> String { DayKey.key(for: try XCTUnwrap(ISOTime.parse(text))) }
+        // Forward, 28 March 2027: 02:59Z is 03:59 BST, 03:00Z is 04:00 BST.
+        XCTAssertEqual(try key("2027-03-28T02:59:00Z"), "2027-03-27")
+        XCTAssertEqual(try key("2027-03-28T03:00:00Z"), "2027-03-28")
+        XCTAssertEqual(try key("2027-03-28T03:59:00Z"), "2027-03-28")
+        // The night after: 01:30 the day before does not exist.
+        XCTAssertEqual(try key("2027-03-29T00:30:00Z"), "2027-03-28")
+        // Back, 31 October 2027: 03:30Z is 03:30 GMT.
+        XCTAssertEqual(try key("2027-10-31T03:30:00Z"), "2027-10-30")
+        XCTAssertEqual(try key("2027-10-31T04:00:00Z"), "2027-10-31")
     }
 
     /// The digit reader and the formatters give the same moment for every form both can read.

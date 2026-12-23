@@ -38,6 +38,19 @@ final class MealsStore {
         if states != localStates { localStates = states }
     }
 
+    /// The server refused a swap or a mark: it comes off, so the meal shows what the server has.
+    /// A later one of the same kind still queued for the meal keeps its place.
+    func refused(_ draft: ActionDraft, later: [ActionDraft]) {
+        guard let id = draft.data["id"] as? String else { return }
+        let marks = ["ate", "skip_meal"]
+        let sameMeal = later.filter { $0.data["id"] as? String == id }.map(\.type)
+        if draft.type == "swap_meal" {
+            if !sameMeal.contains("swap_meal") { localSwaps[id] = nil }
+        } else if marks.contains(draft.type) {
+            if !sameMeal.contains(where: { marks.contains($0) }) { localStates[id] = nil }
+        }
+    }
+
     /// A meal with this phone's changes on top.
     func current(_ meal: PlannedMeal) -> PlannedMeal {
         var m = meal

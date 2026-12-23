@@ -50,6 +50,43 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 }
 
+extension WidgetSnapshot {
+    /// Whether it says anything about the day `date` is in: written in it, or holding a block of it.
+    func knowsDay(of date: Date) -> Bool {
+        let day = WidgetDay.start(of: date)
+        return ([writtenAt] + (later ?? []).map(\.start)).contains { WidgetDay.start(of: $0) == day }
+    }
+}
+
+/// His days in London, from 04:00 to 04:00 as in the app (DayKey, which the widget does not have).
+enum WidgetDay {
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
+        return calendar
+    }()
+
+    /// 00:00 on the date of the day a moment belongs to: before 04:00 that is the date before.
+    static func start(of date: Date) -> Date {
+        let midnight = calendar.startOfDay(for: date)
+        if calendar.component(.hour, from: date) >= 4 { return midnight }
+        return calendar.date(byAdding: .day, value: -1, to: midnight) ?? midnight
+    }
+
+    /// How many days `later` is after `date`.
+    static func days(from date: Date, to later: Date) -> Int {
+        calendar.dateComponents([.day], from: start(of: date), to: start(of: later)).day ?? 0
+    }
+
+    /// The next two times a day begins.
+    static func turns(after date: Date) -> [Date] {
+        [1, 2].compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: start(of: date))
+                .flatMap { calendar.date(bySettingHour: 4, minute: 0, second: 0, of: $0) }
+        }
+    }
+}
+
 /// The snapshot's file in the App Group container shared by the app and the widget. Without the
 /// App Group (it may not be granted when signing with a free Apple ID) there is no container:
 /// nothing is written, and the widget asks for the app to be opened.

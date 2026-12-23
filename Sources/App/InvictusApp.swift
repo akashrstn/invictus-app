@@ -1,5 +1,7 @@
+import Combine
 import SwiftUI
 import SwiftData
+import UIKit
 import UserNotifications
 
 @main
@@ -67,6 +69,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.scenePhaseChanged(phase)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.clockChanged()
         }
     }
 }

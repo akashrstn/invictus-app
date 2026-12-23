@@ -334,6 +334,10 @@ struct TodayView: View {
                        : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.",
                        symbol: "wifi.slash", identifier: "today.status")
                 .transition(.opacity)
+        } else if model.engine?.syncFailed == true {
+            StatusLine(text: "The server had a problem. Showing what the phone last had.",
+                       symbol: "exclamationmark.triangle", identifier: "today.syncFailed", warning: true)
+                .transition(.opacity)
         }
     }
 

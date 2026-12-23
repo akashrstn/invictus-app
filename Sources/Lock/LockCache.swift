@@ -64,6 +64,12 @@ extension LockCache {
         cache.serverAt = moment
     }
 
+    /// The server's day was ahead of the clock when it answered: "Start new day" was pressed.
+    var openedEarly: Bool {
+        guard let serverToday, let serverAt else { return false }
+        return serverToday > DayKey.key(for: serverAt)
+    }
+
     var snapshot: LockSnapshot {
         LockSnapshot(today: serverToday, planForTargetDay: planForTargetDay, skipLogged: skipLogged,
                      timerOrGymRunning: timerOrGymRunning, weekDone: weekDone, planForToday: planForToday,
@@ -98,17 +104,21 @@ struct LockLocal: Equatable {
 /// - skip logged: a queued skip_plan for the target day, a skip sent from this phone for it,
 ///   or the server's flag;
 /// - timer or gym running: the phone's focus timer, or the server's flag (a gym session);
-/// - sunday: today's day key is a Sunday (so the small hours of Monday count);
+/// - sunday: the open day is a Sunday (so the small hours of Monday count);
 /// - week done: finished on this phone for the target day, or the server's flag.
-/// The server's flags count only when its snapshot is for the same day key as now, so a
-/// snapshot from yesterday never unlocks tonight. Offline changes none of this.
+/// The day is the open one (OpenDay), as on the server; `openDay` nil follows the clock. The server's
+/// flags count only when its snapshot is for that day, so a snapshot from yesterday never unlocks
+/// tonight. Once the next day is opened early the night is over, so nothing is left to plan.
+/// Offline changes none of this.
 enum LockInputsDeriver {
-    static func derive(now: Date, blockDays: Set<String>, snapshot: LockSnapshot?, local: LockLocal) -> LockInputs {
-        let today = DayKey.key(for: now)
+    static func derive(now: Date, blockDays: Set<String>, snapshot: LockSnapshot?, local: LockLocal,
+                       openDay: String? = nil) -> LockInputs {
+        let clock = DayKey.key(for: now)
+        let today = openDay ?? clock
         let target = DayKey.key(today, addingDays: 1)
         let server = (snapshot?.today == today) ? snapshot : nil
         let base = LockInputs(
-            planForTargetDay: blockDays.contains(target) || (server?.planForTargetDay ?? false),
+            planForTargetDay: today > clock || blockDays.contains(target) || (server?.planForTargetDay ?? false),
             skipLogged: server?.skipLogged ?? false,
             timerOrGymRunning: server?.timerOrGymRunning ?? false,
             sunday: LockDecider.isSunday(dayKey: today),
