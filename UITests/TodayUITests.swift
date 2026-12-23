@@ -28,10 +28,14 @@ final class TodayUITests: XCTestCase {
     /// only stops it).
     static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         let bottom = app.windows.firstMatch.frame.maxY
-        func clear() -> Bool { element.isHittable && element.frame.maxY < bottom - 150 }
+        // A tap under the clock goes to the status bar, which scrolls the page to its top.
+        let top: CGFloat = 62
+        func clear() -> Bool {
+            element.isHittable && element.frame.maxY < bottom - 150 && element.frame.minY >= top
+        }
         var tries = 0
         while !clear() && tries < 8 {
-            if element.exists && element.frame.midY < 120 {
+            if element.exists && element.frame.minY < top {
                 app.swipeDown(velocity: .slow)
             } else {
                 app.swipeUp(velocity: .slow)
