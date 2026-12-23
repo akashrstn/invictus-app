@@ -31,9 +31,17 @@ enum ISOTime {
         return plain.date(from: value)
     }
 
-    /// UTC text with a zone, whole seconds: the form actions carry in `at`.
+    /// UTC text with a zone, whole seconds.
     static func string(from date: Date) -> String {
         plain.string(from: date)
+    }
+
+    /// UTC text with milliseconds ("2027-01-12T08:00:00.250Z"): the form actions carry in `at`,
+    /// and the form the server stores. From whole milliseconds since 1970, with the last three
+    /// digits written by hand, because a formatter can round a Date one millisecond down.
+    static func string(fromMilliseconds milliseconds: Int64) -> String {
+        let seconds = Date(timeIntervalSince1970: TimeInterval(milliseconds / 1000))
+        return String(plain.string(from: seconds).dropLast()) + String(format: ".%03dZ", Int(milliseconds % 1000))
     }
 }
 
@@ -48,10 +56,15 @@ enum DayKey {
         return calendar
     }()
 
-    /// The day key a moment belongs to: before 04:00 it is still the day before.
+    /// The day key a moment belongs to: before 04:00 it is still the day before. Read off the
+    /// London clock, as the server's src/day.js does: taking 4 hours off the moment is an hour out
+    /// on the two mornings a year the clocks change.
     static func key(for date: Date) -> String {
-        let shifted = date.addingTimeInterval(-4 * 3600)
-        let parts = calendar.dateComponents([.year, .month, .day], from: shifted)
+        var moment = date
+        if calendar.component(.hour, from: date) < 4 {
+            moment = calendar.date(byAdding: .day, value: -1, to: date) ?? date
+        }
+        let parts = calendar.dateComponents([.year, .month, .day], from: moment)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
