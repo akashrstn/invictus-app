@@ -26,7 +26,7 @@ final class AppModel {
     let gym: GymStore
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
-    /// The Goals tab's cached minutes. Fixture mode and unit tests keep nothing on disk.
+    /// The goals' cached minutes (the You page). Fixture mode and unit tests keep nothing on disk.
     let goals: GoalsStore
     /// Routine notes and the steps ticked on this phone (N11).
     let routines: RoutinesStore
@@ -38,7 +38,7 @@ final class AppModel {
     let capture: CaptureCenter
 
     /// "Lunch moved to 14:00" with Undo, at the foot of the screen.
-    let undo = UndoCenter()
+    let undo: UndoCenter
 
     /// The 22:00 lock holds the screen (night or week screen): a block push lands there and
     /// does not start a timer. Set by LockGate.
@@ -74,6 +74,8 @@ final class AppModel {
         self.routines = RoutinesStore(container: container)
         self.meals = MealsStore(container: container)
         self.week = WeekStore(container: container)
+        // On fixtures it stays longer: a UI test on a slow simulator needs the time to press Undo.
+        self.undo = UndoCenter(lasts: options.fixtureServer ? .seconds(20) : .seconds(6))
 
         self.gym = GymStore(container: container)
 
