@@ -117,7 +117,6 @@ struct TabShell: View {
         .environment(tabBar)
         .sheet(isPresented: $showingCapture) {
             CaptureSheet()
-                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
