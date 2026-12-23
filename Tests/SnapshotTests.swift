@@ -143,15 +143,20 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "money-accounts"))
     }
 
-    /// The Goals tab on the fixture's invented minutes: a hit target with its tick, a running timer,
-    /// a goal partly from a block marked done without a timer, and one not started.
+    /// The You page on the fixture's invented minutes: a hit target with its tick, a running timer,
+    /// a goal partly from a block marked done without a timer, and one not started. The page is
+    /// taller than the screen, so its top and its foot (Settings) are two pictures.
     func testGoals() async throws {
         let model = try await filledModel()
         let json = FixtureGoals.payload(today: MoneyFormat.today(Date()))
         let payload = try GoalsPayload.decode(JSONSerialization.data(withJSONObject: json))
         model.goals.set(.init(payload: payload, fetchedAt: Date()))
-        let view = TabShell(selection: .goals).environment(model).modelContainer(model.container)
-        assertRendered(Snapshot.write(view, name: "goals"))
+        for (name, edge) in [("you", Alignment.top), ("you-foot", Alignment.bottom)] {
+            let view = YouPage(goals: model.goals, refreshSoon: true)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: Snapshot.size.width, height: Snapshot.size.height, alignment: edge)
+            assertRendered(Snapshot.write(view, name: name))
+        }
         model.goals.set(nil)
     }
 

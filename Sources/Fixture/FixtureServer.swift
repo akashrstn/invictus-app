@@ -1008,11 +1008,12 @@ final class FixtureServer: @unchecked Sendable {
 
     // The planner's day actions, with the real server's main checks (its own tests cover the rest).
 
-    private func overlapsLocked(day: String, start: String, end: String, except: String? = nil) -> Bool {
+    /// A block may move onto a ticked one, but a new block may not (`overDone` false), as on the server.
+    private func overlapsLocked(day: String, start: String, end: String, except: String? = nil, overDone: Bool = true) -> Bool {
         guard let from = ISOTime.parse(start), let to = ISOTime.parse(end) else { return true }
         return (tables["blocks"] ?? []).contains { block in
             guard (block["day"] as? String) == day, (block["id"] as? String) != except,
-                  !["done", "not_needed"].contains(block["state"] as? String ?? ""),
+                  (block["state"] as? String) != "not_needed", !(overDone && (block["state"] as? String) == "done"),
                   let a = ISOTime.parse(block["start_at"] as? String ?? ""),
                   let b = ISOTime.parse(block["end_at"] as? String ?? "") else { return false }
             return a < to && b > from
@@ -1023,7 +1024,7 @@ final class FixtureServer: @unchecked Sendable {
                                 extra: [String: Any] = [:]) -> String? {
         guard let from = ISOTime.parse(start) else { return "bad start_at" }
         let end = ISOTime.string(from: from.addingTimeInterval(TimeInterval(minutes) * 60))
-        if overlapsLocked(day: day, start: start, end: end) { return "overlap" }
+        if overlapsLocked(day: day, start: start, end: end, overDone: false) { return "overlap" }
         var block: [String: Any] = ["id": id, "plan_id": "planner", "day": day, "start_at": start, "end_at": end,
                                     "title": title, "kind": kind, "link_type": "none", "state": "planned"]
         block.merge(extra) { _, new in new }
@@ -1126,12 +1127,24 @@ final class FixtureServer: @unchecked Sendable {
     }
 
     private func placeTaskLocked(_ data: [String: Any]) -> String? {
-        guard let taskId = data["task_id"] as? String, let task = row(in: "tasks", id: taskId) else { return "no such task" }
+        guard let taskId = data["task_id"] as? String, var task = row(in: "tasks", id: taskId) else { return "no such task" }
         guard let id = data["block_id"] as? String, let day = data["day"] as? String,
               let start = data["start_at"] as? String, let minutes = data["minutes"] as? Int else { return "bad minutes" }
         let title = task["title"] as? String ?? ""
-        return addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
-                              extra: ["link_type": "routine", "link": title])
+        let placed = (tables["blocks"] ?? []).contains {
+            ($0["day"] as? String) == day && ($0["link_type"] as? String) == "routine" && ($0["link"] as? String) == title
+        }
+        if placed { return "job already placed" }
+        let dropped = addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
+                                     extra: ["link_type": "routine", "link": title])
+        if dropped != nil { return dropped }
+        // It is a job for that day now, so the to-do list leaves it to the timeline.
+        task["due_day"] = day
+        task["anchor"] = ISOTime.parse(start).map { TimelineLayout.clock($0) }
+        task["length_min"] = minutes
+        task["version"] = (task["version"] as? Int ?? 1) + 1
+        put(task, in: "tasks")
+        return nil
     }
 
     private func placeChunksLocked(_ data: [String: Any]) -> String? {
