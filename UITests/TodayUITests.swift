@@ -23,14 +23,23 @@ final class TodayUITests: XCTestCase {
         }
     }
 
-    /// Swipes up until the element can be tapped and sits clear of the floating tab bar and +,
-    /// a few times at most, then lets the scroll settle (a tap during a fling only stops it).
+    /// Swipes until the element can be tapped and sits clear of the floating tab bar and +, down for
+    /// one above the screen, a few times at most, then lets the scroll settle (a tap during a fling
+    /// only stops it).
     static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         let bottom = app.windows.firstMatch.frame.maxY
-        func clear() -> Bool { element.isHittable && element.frame.maxY < bottom - 150 }
+        // A tap under the clock goes to the status bar, which scrolls the page to its top.
+        let top: CGFloat = 62
+        func clear() -> Bool {
+            element.isHittable && element.frame.maxY < bottom - 150 && element.frame.minY >= top
+        }
         var tries = 0
         while !clear() && tries < 8 {
-            app.swipeUp(velocity: .slow)
+            if element.exists && element.frame.minY < top {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
             tries += 1
         }
         Thread.sleep(forTimeInterval: 1.0)

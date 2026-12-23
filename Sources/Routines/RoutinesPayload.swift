@@ -90,6 +90,8 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
     var anchor: String?
     var length: Int?
     var days: [String]
+    /// Days between two times, for one that is not tied to weekdays (its `days` then lists all seven).
+    var every: Int? = nil
     var steps: [String]
     var problem: String?
     var rate: RoutineRate?
@@ -100,6 +102,9 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
 
     /// A routine proper (counts in "Your routines" and the 80% rule), not a task or a block.
     var isRoutine: Bool { status != "task" && status != "block" }
+
+    /// There again tomorrow by itself.
+    var isDaily: Bool { isRoutine && (every ?? 1) <= 1 && (days.isEmpty || days.count == 7) }
 
     init(name: String, status: String = "active", title: String? = nil, doneStep: Int? = nil, anchor: String? = nil,
          length: Int? = nil, days: [String] = [], steps: [String] = [], problem: String? = nil, rate: RoutineRate? = nil) {
@@ -115,7 +120,7 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
         self.rate = rate
     }
 
-    enum CodingKeys: String, CodingKey { case name, status, title, doneStep, anchor, length, days, steps, problem, rate }
+    enum CodingKeys: String, CodingKey { case name, status, title, doneStep, anchor, length, days, every, steps, problem, rate }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -126,6 +131,7 @@ struct RoutineInfo: Codable, Equatable, Identifiable {
         anchor = try? c.decodeIfPresent(String.self, forKey: .anchor)
         length = try? c.decodeIfPresent(Int.self, forKey: .length)
         days = (try? c.decodeIfPresent([String].self, forKey: .days)) ?? []
+        every = try? c.decodeIfPresent(Int.self, forKey: .every)
         steps = (try? c.decodeIfPresent([String].self, forKey: .steps)) ?? []
         problem = try? c.decodeIfPresent(String.self, forKey: .problem)
         rate = try? c.decodeIfPresent(RoutineRate.self, forKey: .rate)

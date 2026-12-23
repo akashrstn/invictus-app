@@ -40,6 +40,7 @@ jobs:
     # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
     # 75 was too tight by 6 Dec: with 54 UI tests a green run reached the archive at 72 min and
     # was cut off there (run 47683580642), and a busy day stretches the UI tests further.
+    # 23 Dec: 88 min went on tests alone, before the archive.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4

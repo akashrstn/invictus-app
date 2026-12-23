@@ -184,6 +184,8 @@ struct NightView: View {
                 BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
                           onToggle: { if canMove(block) { rescheduleId = block.id } })
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("night.day")
         }
     }
 

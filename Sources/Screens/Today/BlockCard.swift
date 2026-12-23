@@ -219,7 +219,7 @@ struct BlockCard: View {
         }
     }
 
-    /// Start (or Open timer) and Done; a finished block has the way back. Rescheduling and "not
+    /// Start (or Open timer) and Done (a fixed block only Done); a finished block has the way back. Rescheduling and "not
     /// needed" are swipes on the card (SwipeCard). Two per row with labels that never shrink; one
     /// per row at the largest text sizes. Pills use the card's own ink.
     @ViewBuilder
@@ -235,7 +235,10 @@ struct BlockCard: View {
             let row = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
             VStack(spacing: Tokens.Space.s2) {
                 row {
-                    if role == .current {
+                    // A shift or a lecture has no timer, here as on the big card.
+                    if block.kind == "fixed" {
+                        EmptyView()
+                    } else if role == .current {
                         Button(block.state == Block.stateStarted ? "Open timer" : "Start") { actions.openTimer(block.id) }
                             .buttonStyle(OnFillButtonStyle(area: area, primary: true))
                             .accessibilityIdentifier("block.\(block.id).timer")

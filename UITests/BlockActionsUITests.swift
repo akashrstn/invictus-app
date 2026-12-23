@@ -74,6 +74,9 @@ final class BlockActionsUITests: XCTestCase {
         let held = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         held.press(forDuration: 1.0, thenDragTo: held.withOffset(CGVector(dx: 0, dy: -40)),
                    withVelocity: .slow, thenHoldForDuration: 0.5)
+        if !app.staticTexts["undo.toast"].waitForExistence(timeout: 10) {
+            print("screen missing: the drag did nothing; card at \(gym.frame), slot \(slot.label)\n\(app.debugDescription)")
+        }
         expectToast("Gym: upper body moved to 1", in: app)
         waitFor("exists == false OR label != '\(untouched)'", slot)
         undo(in: app)

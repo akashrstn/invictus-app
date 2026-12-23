@@ -38,4 +38,12 @@ final class ReviewRulesTests: XCTestCase {
         XCTAssertEqual(ActionQueue.noticeLine(type: "set_setting", title: "open_day", reason: "day is past"),
                        "The new day couldn't be opened, so this one stays.")
     }
+
+    func testAWeeklyRoutineIsNotDaily() throws {
+        func routine(_ json: String) throws -> RoutineInfo { try JSONDecoder().decode(RoutineInfo.self, from: Data(json.utf8)) }
+        let week = #"["mon","tue","wed","thu","fri","sat","sun"]"#
+        XCTAssertTrue(try routine(#"{"name":"Teeth","days":\#(week)}"#).isDaily)
+        XCTAssertFalse(try routine(#"{"name":"Hair","days":\#(week),"every":7}"#).isDaily)
+        XCTAssertFalse(try routine(#"{"name":"Laundry","days":["sun"]}"#).isDaily)
+    }
 }

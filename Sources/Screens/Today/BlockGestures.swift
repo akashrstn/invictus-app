@@ -104,7 +104,15 @@ struct HoldAndDrag: UIGestureRecognizerRepresentable {
     var onEnd: (Bool) -> Void
 
     @MainActor
-    final class Coordinator {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// The card is a button, whose own touch starts first and would keep the hold from ever
+        /// starting: the two go side by side (CardTouch drops the tap that ends a hold). The page's
+        /// scroll and the sideways swipe still give way to a hold, and the hold to them.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+
         private var onMove: (CGFloat) -> Void = { _ in }
         private var from: CGFloat = 0
         private var finger: CGFloat = 0
@@ -183,6 +191,7 @@ struct HoldAndDrag: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
         hold.minimumPressDuration = 0.35
+        hold.delegate = context.coordinator
         return hold
     }
 
