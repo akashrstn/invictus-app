@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 enum AppTab: String, CaseIterable, Identifiable {
-    // Today sits second; Goals (6 Dec) sits between Today and Money.
-    case gym, today, goals, money
+    // Today sits in the middle. Goals live on the You page (23 Dec), not here.
+    case gym, today, money
 
     var id: String { rawValue }
 
@@ -11,7 +11,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .gym: return "Gym"
         case .today: return "Today"
-        case .goals: return "Goals"
         case .money: return "Money"
         }
     }
@@ -142,7 +141,7 @@ struct TabShell: View {
         )
     }
 
-    /// All four screens stay built, so a tab switch only shows another one: no rebuild, no fade.
+    /// All three screens stay built, so a tab switch only shows another one: no rebuild, no fade.
     private var screen: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
@@ -164,7 +163,6 @@ struct TabShell: View {
         switch tab {
         case .gym: GymView()
         case .today: TodayView()
-        case .goals: GoalsView()
         case .money: MoneyView()
         }
     }
