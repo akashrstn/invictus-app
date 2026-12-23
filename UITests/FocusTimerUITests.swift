@@ -17,6 +17,9 @@ final class FocusTimerUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         let blockId = String(start.identifier.dropFirst("block.".count).dropLast(".start".count))
         // The block on now is on the card alone, not in the list as well.
+        if app.buttons["block." + blockId].exists {
+            print("screen missing: \(blockId) is on the card and in the list\n\(app.debugDescription)")
+        }
         XCTAssertFalse(app.buttons["block." + blockId].exists)
         TodayUITests.scrollTo(start, in: app)
         start.tap()

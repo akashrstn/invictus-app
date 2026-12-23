@@ -122,7 +122,10 @@ final class NightUITests: XCTestCase {
         openNight(app)
         let slot = app.buttons["today.free.11:30"]
         XCTAssertTrue(slot.waitForExistence(timeout: 15), "the earlier pick ends at 11:30")
-        XCTAssertFalse(app.descendants(matching: .any)["today.now"].exists)
+        // Today, behind this screen, has a Now line of its own.
+        let day = app.descendants(matching: .any)["night.day"]
+        XCTAssertTrue(day.exists)
+        XCTAssertFalse(day.descendants(matching: .any)["today.now"].exists)
         TodayUITests.scrollTo(slot, in: app)
         slot.tap()
         XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
@@ -215,7 +218,9 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(bin.waitForExistence(timeout: 5))
         TodayUITests.scrollTo(bin, in: app)
         bin.tap()
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: loft)
-        waitForExpectations(timeout: 15)
+        if !loft.waitForNonExistence(timeout: 15) {
+            print("screen missing: the binned item is still there; bin at \(bin.frame)\n\(app.debugDescription)")
+            XCTFail("the binned item is still listed")
+        }
     }
 }
