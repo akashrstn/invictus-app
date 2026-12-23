@@ -222,6 +222,13 @@ struct GymExercise: Codable, Equatable {
         warmup = try? c.decodeIfPresent(GymWarmup.self, forKey: .warmup)
     }
 
+    /// The reps that go with the working weight. While a new weight is only suggested, its reps
+    /// belong to that weight, so the split's own reps show.
+    func workingReps(in slot: GymSlot) -> Int? {
+        if let suggestion, suggestion.asksForDecision { return slot.repsHigh ?? suggestion.reps }
+        return suggestion?.reps ?? slot.repsHigh
+    }
+
     /// "Chest, dumbbells, bench on notch 3" style detail line.
     var detail: String {
         [muscle, equipment, settings].filter { !$0.isEmpty }.joined(separator: ", ")

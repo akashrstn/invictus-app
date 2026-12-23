@@ -1,18 +1,21 @@
 import SwiftData
 import SwiftUI
 
-/// When he gets up and goes to bed on the planned day, as two wheels side by side: spin one and it
-/// is set. A tap on a wheel's name opens the finer picker, with its 5 minute steps.
+/// When he gets up and goes to bed on the planned day: two tiles that a tap opens into wheels. Shut,
+/// they scroll with the page; wheels that were always open took a scroll for a spin and changed his
+/// bedtime. Open, a tap on a wheel's name gives the finer picker, with its 5 minute steps.
 struct NightTimes: View {
     let day: String
     @Environment(AppModel.self) private var model
     @Query private var rows: [DaySetting]
     @Query private var settings: [Setting]
     @State private var editing: ActionDraft.DayTimeField?
+    @State private var isOpen = false
     /// A pair that cannot be (asleep before he is up): said, and the wheel goes back.
     @State private var problem: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let book = DayTimes(rows: rows, settings: settings)
@@ -27,14 +30,28 @@ struct NightTimes: View {
                         wheel(.wake, book: book, palette: palette)
                         wheel(.sleep, book: book, palette: palette)
                     }
-                    if let line = problem ?? NightTimes.awake(book, day: day) {
-                        Text(line)
-                            .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                            .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
-                            .contentTransition(.numericText())
-                            .frame(maxWidth: .infinity)
-                            .accessibilityIdentifier("times.line")
+                    HStack(spacing: Tokens.Space.s2) {
+                        if let line = problem ?? NightTimes.awake(book, day: day) {
+                            Text(line)
+                                .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                                .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
+                                .contentTransition(.numericText())
+                                .accessibilityIdentifier("times.line")
+                        }
+                        if isOpen {
+                            Spacer(minLength: 0)
+                            Button("Close") { toggle(false) }
+                                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+                                .foregroundStyle(palette.ink)
+                                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                                .contentShape(Rectangle())
+                                .buttonStyle(PressableStyle())
+                                .accessibilityLabel("Close the wheels")
+                                .accessibilityIdentifier("times.close")
+                        }
                     }
+                    .padding(.horizontal, Tokens.Space.s2)
+                    .frame(maxWidth: .infinity)
                 }
                 .modifier(EditsDayTime(day: day, now: AppClock.now(), book: book, editing: $editing))
                 .accessibilityElement(children: .contain)
@@ -48,20 +65,42 @@ struct NightTimes: View {
         let values = NightTimes.values(field, including: time)
         let index = values.firstIndex(of: time ?? (field == .wake ? NightPlan.defaultWake : NightPlan.defaultSleep)) ?? 0
         return VStack(spacing: 0) {
-            Button { editing = field } label: {
-                Label(field.title, systemImage: field == .wake ? "sun.max" : "moon")
-                    .labelStyle(TightLabelStyle())
-                    .scaledFont(15, relativeTo: .subheadline)
-                    .foregroundStyle(palette.muted)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                    .contentShape(Rectangle())
+            Button { if isOpen { editing = field } else { toggle(true) } } label: {
+                VStack(spacing: 2) {
+                    Label(field.title, systemImage: field == .wake ? "sun.max" : "moon")
+                        .labelStyle(TightLabelStyle())
+                        .scaledFont(15, relativeTo: .subheadline)
+                        .foregroundStyle(palette.muted)
+                    if !isOpen {
+                        Text(time ?? "Set")
+                            .font(.system(size: 30, weight: .semibold).monospacedDigit())
+                            .tracking(-0.8)
+                            .foregroundStyle(palette.ink)
+                            .contentTransition(.numericText())
+                            .transition(.opacity)
+                    }
+                }
+                .padding(.vertical, isOpen ? 0 : Tokens.Space.s3)
+                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
             .modifier(TimeControlLabels(field: field, time: time))
-            StepWheel(title: field.title, values: values, index: index, id: "times.\(field.key).wheel") { set(field, to: values[$0], book: book) }
+            if isOpen {
+                StepWheel(title: field.title, values: values, index: index, id: "times.\(field.key).wheel") { set(field, to: values[$0], book: book) }
+                    .padding(.bottom, Tokens.Space.s2)
+                    .transition(.opacity)
+            }
         }
-        .padding(.bottom, Tokens.Space.s2)
         .card(RowCorners.outer, fill: palette.paper3)
+    }
+
+    private func toggle(_ open: Bool) {
+        Haptics.play(.drop)
+        withAnimation(Motion.settle(reduceMotion)) {
+            isOpen = open
+            problem = nil
+        }
     }
 
     /// Every quarter of an hour in the order a day runs, and the time it has now if that is between two.

@@ -231,7 +231,7 @@ struct SignatureCard: View {
         let palette = Tokens.Palette.for(scheme)
         let days = clock.daysLeft(now: now)
         let warning = clock.isWarning(now: now)
-        let accent = warning ? Tokens.warning : palette.ink
+        let accent = warning ? Tokens.warningText(scheme) : palette.ink
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                 Text("\(days)")

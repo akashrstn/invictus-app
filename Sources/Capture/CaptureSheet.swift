@@ -82,9 +82,12 @@ struct CaptureSheet: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 header
                 // N12: the next planned meal, or what the Pantry can make.
-                Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("capture.whattoeat")
+                // The + menu has its own row for it.
+                if start == nil {
+                    Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("capture.whattoeat")
+                }
                 kindSwitch
                 if kind == .photo {
                     photoChoices

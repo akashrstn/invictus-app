@@ -107,9 +107,18 @@ final class EvidenceUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 1)
                 shot("n2-flung-\(scheme)")
             }
+            shot("n2b-shut-\(scheme)")
+            app.swipeUp(velocity: .slow)
+            Thread.sleep(forTimeInterval: 1)
+            shot("n4-day-\(scheme)")
+            app.swipeDown(velocity: .slow)
+            app.swipeDown(velocity: .slow)
+            let tile = app.buttons["times.wake"]
+            XCTAssertEqual(tile.value as? String, "08:00", "a scroll changes no time")
+            tile.tap()
+            Thread.sleep(forTimeInterval: 1)
             let wheel = app.descendants(matching: .any)["times.wake.wheel"].firstMatch
             if wheel.waitForExistence(timeout: 5) {
-                TodayUITests.scrollTo(wheel, in: app, above: 300)
                 let before = wheel.value as? String
                 let from = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
                 from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -72)), withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -119,9 +128,6 @@ final class EvidenceUITests: XCTestCase {
             } else {
                 XCTFail("no wheels")
             }
-            app.swipeUp(velocity: .slow)
-            Thread.sleep(forTimeInterval: 1)
-            shot("n4-day-\(scheme)")
             NightUITests.slideDone(in: app)
             XCTAssertTrue(app.staticTexts["screen.night"].waitForNonExistence(timeout: 10), "the slide confirms")
             app.terminate()
@@ -138,7 +144,8 @@ final class EvidenceUITests: XCTestCase {
             app.buttons["plus.task"].tap()
             Thread.sleep(forTimeInterval: 2)
             shot("p2-task-\(scheme)")
-            app.swipeDown(velocity: .fast)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
             Thread.sleep(forTimeInterval: 1.5)
             let gym = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
             if gym.waitForExistence(timeout: 5) {

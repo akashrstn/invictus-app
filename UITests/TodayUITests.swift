@@ -45,6 +45,18 @@ final class TodayUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.0)
     }
 
+    /// What the screen held when a test failed: a picture, and the tree under the words the CI summary
+    /// looks for.
+    static func report(_ what: String, in app: XCUIApplication) {
+        let tree = app.debugDescription.split(separator: "\n").filter { $0.contains("identifier") }
+        print("screen missing: \(what)\n\(tree.prefix(95).joined(separator: "\n"))")
+        guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !folder.isEmpty else { return }
+        let directory = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("ui", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let name = "fail-" + what.prefix(24).map { $0.isLetter ? String($0) : "-" }.joined()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: directory.appendingPathComponent(name + ".png"))
+    }
+
     /// The + and one row of its menu: "task", "thought", "image" or "eat".
     static func openAdd(_ kind: String, in app: XCUIApplication) {
         app.buttons["plus"].tap()

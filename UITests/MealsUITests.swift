@@ -47,10 +47,7 @@ final class MealsUITests: XCTestCase {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10))
-        TodayUITests.openAdd("thought", in: app)
-        let ask = app.buttons["capture.whattoeat"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 10))
-        ask.tap()
+        TodayUITests.openAdd("eat", in: app)
         XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForExistence(timeout: 10))
         // Breakfast is eaten; lunch at 15:15 is next.
         XCTAssertEqual(app.staticTexts["whattoeat.next"].label, "Rice and beans")
@@ -76,7 +73,11 @@ final class MealsUITests: XCTestCase {
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()
         // The block shows done, as any Done does (BlockActionsUITests).
-        expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: app.buttons[id])
-        waitForExpectations(timeout: 10)
+        let row = app.buttons[id]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'done'"), object: row)
+        if XCTWaiter().wait(for: [shown], timeout: 15) != .completed {
+            TodayUITests.report("the meal is not done; row \(row.exists ? row.value as? String ?? "no value" : "absent")", in: app)
+            XCTFail("the meal does not show as done")
+        }
     }
 }

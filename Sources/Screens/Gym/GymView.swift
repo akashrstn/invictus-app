@@ -80,7 +80,7 @@ struct GymView: View {
                         .zIndex(2)
                 }
             } else {
-                GymEmptyScreen()
+                GymEmptyScreen(offline: model.engine?.isOffline ?? false) { await model.refresh() }
             }
         }
         .environment(\.colorScheme, .dark)
@@ -116,24 +116,39 @@ struct GymView: View {
 
 /// No splits yet: before the first sync, or a server without the gym update.
 private struct GymEmptyScreen: View {
+    let offline: Bool
+    let sync: () async -> Void
+    @State private var syncing = false
+
     var body: some View {
         let palette = Tokens.Palette.dark
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text("Gym")
-                .font(.display(Tokens.Text.xxxl))
+                .scaledDisplay(Tokens.Text.xxxl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.gym")
             Spacer()
             VStack(spacing: Tokens.Space.s3) {
                 Image(systemName: "dumbbell")
-                    .font(.system(size: 40, weight: .semibold))
+                    .scaledFont(40, weight: .semibold)
                     .foregroundStyle(palette.muted)
                     .accessibilityHidden(true)
-                Text("Your splits arrive with the next sync")
-                    .font(.system(size: Tokens.Text.md))
+                Text(offline ? "Could not reach the server. Your splits arrive with the next sync."
+                             : "Your splits arrive with the next sync")
+                    .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
                     .multilineTextAlignment(.center)
+                Button(syncing ? "Syncing…" : "Sync now") {
+                    syncing = true
+                    Task {
+                        await sync()
+                        syncing = false
+                    }
+                }
+                .buttonStyle(PillButtonStyle(primary: false))
+                .disabled(syncing)
+                .accessibilityIdentifier("gym.sync")
             }
             .frame(maxWidth: .infinity)
             Spacer()
@@ -164,14 +179,13 @@ struct GymSplitScreen: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(split.name)
-                        .font(.display(Tokens.Text.xxl))
+                        .scaledDisplay(Tokens.Text.xxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.gym")
                     Spacer()
                     Text("\(done) of \(total) done")
-                        .font(.display(Tokens.Text.sm, weight: .semibold))
-                        .monospacedDigit()
+                        .scaledDisplay(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("gym.progress")
                 }
@@ -187,7 +201,7 @@ struct GymSplitScreen: View {
                     }
                 } else if total > 0 {
                     Text(running ? "Every exercise is done. Finish when you are ready." : "Every exercise is done today.")
-                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Tokens.Space.s4)
@@ -234,7 +248,7 @@ struct GymDayStrip: View {
                         HStack(spacing: Tokens.Space.s1) {
                             Circle().fill(accent).frame(width: 10, height: 10)
                             Text(split.name)
-                                .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                                .scaledFont(Tokens.Text.sm, weight: .semibold)
                                 .foregroundStyle(on ? Tokens.Gym.on : palette.ink)
                         }
                         .padding(.horizontal, Tokens.Space.s3)
@@ -258,6 +272,7 @@ struct GymNextCard: View {
     let slot: GymSlot
     let light: LightHue
     let start: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let gym = model.gym
@@ -266,31 +281,34 @@ struct GymNextCard: View {
         let ex = gym.exercise(name)
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
             Text("Next, \(group.name.lowercased())")
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(15, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(palette.muted)
             Text(name)
-                .font(.display(Tokens.Text.xl))
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .lineLimit(2)
                 .accessibilityIdentifier("gym.next.name")
             if let warmup = GymFormat.warmup(ex.warmup, unit: ex.unit) {
                 Text(warmup)
-                    .font(.system(size: 15))
+                    .scaledFont(15, relativeTo: .subheadline)
                     .accessibilityIdentifier("gym.next.warmup")
             }
-            HStack(alignment: .center, spacing: Tokens.Space.s3) {
+            // At the largest text sizes Start goes under the figures, so the weight is never cut.
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s2))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
+            row {
                 Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "No weight")
-                    .font(.display(ex.weight == nil ? Tokens.Text.xl : Tokens.Text.xxxl))
-                    .monospacedDigit()
+                    .scaledDisplay(ex.weight == nil ? Tokens.Text.xl : Tokens.Text.xxxl)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(slot.setsReps)
-                    .font(.display(Tokens.Text.lg))
+                    .scaledDisplay(Tokens.Text.lg, digits: false)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: start) {
                     Text("Start")
-                        .font(.system(size: Tokens.Text.md, weight: .semibold))
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.buttonInk)
                         .padding(.horizontal, Tokens.Space.s5)
                         .frame(minHeight: Tokens.Size.control)
@@ -320,21 +338,28 @@ struct GymGroupSection: View {
     let group: GymGroup
     let accent: Color
     let open: (GymSlot) -> Void
+    // The two number columns widen with the text.
+    @ScaledMetric(relativeTo: .title) private var setsWidth: CGFloat = 52
+    @ScaledMetric(relativeTo: .title) private var weightWidth: CGFloat = 64
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let gym = model.gym
         let palette = Tokens.Palette.dark
         let done = group.slots.filter { gym.isDone($0, split: split.name) }.count
+        // At the largest text sizes the figures go under the name, which needs the whole width.
+        let stacked = typeSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s1))
+                          : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(group.name)
-                    .font(.display(Tokens.Text.sm, weight: .semibold))
+                    .scaledDisplay(Tokens.Text.sm, weight: .semibold, digits: false)
                     .foregroundStyle(accent)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("\(done) of \(group.slots.count)")
-                    .font(.system(size: Tokens.Text.xs))
-                    .monospacedDigit()
+                    .scaledFont(Tokens.Text.xs, digits: true)
                     .foregroundStyle(palette.muted)
             }
             .padding(.top, Tokens.Space.s3)
@@ -348,29 +373,37 @@ struct GymGroupSection: View {
                 Button {
                     open(slot)
                 } label: {
-                    HStack(spacing: Tokens.Space.s2) {
+                    row {
                         if isDone {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(palette.muted)
                                 .accessibilityHidden(true)
                         }
-                        Text(slot.isPickOne ? "\(name) (or \(slot.options.filter { $0 != name }.joined(separator: ", ")))" : name)
-                            .font(.system(size: Tokens.Text.md, weight: .semibold))
-                            .strikethrough(isDone)
-                            .foregroundStyle(isDone ? palette.muted : palette.ink)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(name)
+                                .scaledFont(Tokens.Text.md, weight: .semibold)
+                                .strikethrough(isDone)
+                                .foregroundStyle(isDone ? palette.muted : palette.ink)
+                                .lineLimit(2)
+                            if slot.isPickOne, !isDone {
+                                Text("or " + slot.options.filter { $0 != name }.joined(separator: ", "))
+                                    .scaledFont(Tokens.Text.sm)
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Text(lifted?.setsReps ?? (slot.given ? slot.setsReps : "?"))
-                            .font(.display(Tokens.Text.sm, weight: .semibold))
-                            .monospacedDigit()
+                            .scaledDisplay(Tokens.Text.sm, weight: .semibold)
                             .foregroundStyle(palette.muted)
-                            .frame(width: 52, alignment: .trailing)
+                            .frame(width: stacked ? nil : setsWidth, alignment: .trailing)
                         Text(GymFormat.weight(lifted != nil ? lifted?.weight : ex.weight, unit: ex.unit) ?? "–")
-                            .font(.display(Tokens.Text.sm, weight: .semibold))
-                            .monospacedDigit()
+                            .scaledDisplay(Tokens.Text.sm, weight: .semibold)
                             .foregroundStyle(isDone ? palette.muted : palette.ink)
-                            .frame(width: 64, alignment: .trailing)
+                            .frame(width: stacked ? nil : weightWidth, alignment: .trailing)
                     }
+                    .padding(.vertical, Tokens.Space.s1)
                     .frame(minHeight: Tokens.Size.target)
                     .contentShape(Rectangle())
                 }

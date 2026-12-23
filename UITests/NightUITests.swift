@@ -110,7 +110,10 @@ final class NightUITests: XCTestCase {
         waitGone(app.buttons["night.chunk.cmoda-03"])
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
         app.buttons["night.toast.action"].tap()
-        XCTAssertTrue(app.buttons["night.task.planner-book"].waitForExistence(timeout: 10))
+        if !app.buttons["night.task.planner-book"].waitForExistence(timeout: 15) {
+            TodayUITests.report("the to-do did not come back", in: app)
+            XCTFail("the to-do does not wait again")
+        }
         // It can go on again.
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
     }

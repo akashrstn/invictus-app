@@ -56,6 +56,23 @@ final class PerfUITests: XCTestCase {
         }
     }
 
+    /// The everyday launch: the store already holds the day, so his blocks come from the phone
+    /// itself. The two tests above wipe the store first, which happens once in the app's life.
+    func testWarmLaunchToTimeline() {
+        launched().terminate()
+        let app = XCUIApplication()
+        app.launchArguments = PerfUITests.arguments.filter { $0 != "-resetState" }
+        let options = self.options
+        options.iterationCount = 10
+        options.invocationOptions = [.manuallyStop]
+        measure(metrics: [XCTClockMetric()], options: options) {
+            app.launch()
+            _ = TodayUITests.blockRows(in: app).firstMatch.waitForExistence(timeout: 30)
+            stopMeasuring()
+            app.terminate()
+        }
+    }
+
     /// Scrolling Today up and down quickly.
     func testTodayScroll() {
         let app = launched()

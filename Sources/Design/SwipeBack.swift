@@ -57,9 +57,9 @@ private struct PushedScreen: ViewModifier {
             .offset(x: dragged)
             .gesture(EdgePan(isEnabled: isTop && isFrontScreen, moved: { dragged = max(0, $0) }, ended: { distance, velocity, width in
                 if SwipeBackRule.goesBack(distance: distance, velocity: velocity, width: width) {
-                    withAnimation(Motion.settle(reduceMotion)) { back() }
+                    withAnimation(Motion.settle(reduceMotion, speed: velocity, distance: width)) { back() }
                 } else {
-                    withAnimation(Motion.settle(reduceMotion)) { dragged = 0 }
+                    withAnimation(Motion.settle(reduceMotion, speed: -velocity, distance: distance)) { dragged = 0 }
                 }
             }))
             // VoiceOver's two-finger scrub goes back too.
