@@ -63,6 +63,11 @@ struct MoneyTimelinePage: View {
                         .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("money.empty")
+                    if store.lastFailed {
+                        Button("Try again") { Task { await store.refresh(force: true) } }
+                            .buttonStyle(PillButtonStyle(primary: false))
+                            .accessibilityIdentifier("money.retry")
+                    }
                 }
             }
             .padding(Tokens.Space.s4)
@@ -70,6 +75,8 @@ struct MoneyTimelinePage: View {
             .padding(.bottom, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // In a task of its own: SwiftUI cancels the pull's task when the list redraws.
+        .refreshable { await Task { await store.refresh(force: true) }.value }
     }
 
     @ViewBuilder
