@@ -81,11 +81,13 @@ struct DayTimesCard: View {
     /// One row where it fits: with "8 h of sleep", else with only the "8 h", else on two rows.
     private func compact(_ book: DayTimes) -> some View {
         let length = book.sleepLength(for: day, now: now)
+        // Tomorrow's times: the night meant is the one before them.
+        let words = day > DayKey.key(for: now) ? "of sleep tonight" : "of sleep"
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: Tokens.Space.s2) {
                 pills(book)
                 Spacer(minLength: Tokens.Space.s1)
-                lengthText(length.map { "\($0) of sleep" }, book: book)
+                lengthText(length.map { "\($0) \(words)" }, book: book)
             }
             HStack(spacing: Tokens.Space.s2) {
                 pills(book)
@@ -94,7 +96,7 @@ struct DayTimesCard: View {
             }
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 pills(book)
-                lengthText(length.map { "\($0) of sleep" }, book: book)
+                lengthText(length.map { "\($0) \(words)" }, book: book)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,36 +267,39 @@ struct DayTimeSheet: View {
         let palette = Tokens.Palette.for(scheme)
         let next = preview
         let problem = DayTimes.problem(wake: next.wake(day), sleep: next.sleep(day))
-        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                Text(field.title)
-                    .scaledDisplay(Tokens.Text.xl, digits: false)
-                    .foregroundStyle(palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("screen.dayTime")
-                Text(TodayView.title(dayKey: day))
-                    .scaledFont(Tokens.Text.md)
-                    .foregroundStyle(palette.muted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+                VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                    Text(field.title)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
+                        .foregroundStyle(palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("screen.dayTime")
+                    Text(TodayView.title(dayKey: day))
+                        .scaledFont(Tokens.Text.md)
+                        .foregroundStyle(palette.muted)
+                }
+                wheels
+                // Under the bedtime wheel, the night that bedtime starts.
+                Text(problem ?? (field == .sleep ? next.sleepLine(after: day, now: now) : next.sleepLine(for: day, now: now)) ?? " ")
+                    .scaledFont(Tokens.Text.md, relativeTo: .body, digits: true)
+                    .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("dayTime.line")
+                Button("\(field.title) at \(time)") { onSet(time) }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(problem != nil)
+                    .accessibilityIdentifier("dayTime.set")
+                if savedTime != nil, let usualTime {
+                    Button("Use usual time, \(usualTime)") { onSet(nil) }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("dayTime.usual")
+                }
             }
-            wheels
-            Text(problem ?? next.sleepLine(for: day, now: now) ?? " ")
-                .scaledFont(Tokens.Text.md, relativeTo: .body, digits: true)
-                .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("dayTime.line")
-            Button("\(field.title) at \(time)") { onSet(time) }
-                .buttonStyle(PillButtonStyle())
-                .disabled(problem != nil)
-                .accessibilityIdentifier("dayTime.set")
-            if savedTime != nil, let usualTime {
-                Button("Use usual time, \(usualTime)") { onSet(nil) }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("dayTime.usual")
-            }
-            Spacer(minLength: 0)
+            .padding(Tokens.Space.s4)
+            .padding(.top, Tokens.Space.s4)
         }
-        .padding(Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s4)
+        .scrollBounceBehavior(.basedOnSize)
         .background(palette.paper.ignoresSafeArea())
     }
 

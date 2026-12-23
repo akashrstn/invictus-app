@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import SwiftUI
+import UIKit
 
 /// One line at the foot of the screen after a block moved or went, with Undo while it can be
 /// undone. It goes by itself after a few seconds; a new one replaces the old.
@@ -27,7 +29,10 @@ final class UndoCenter {
         let id = count
         undoAction = undo
         toast = Toast(id: id, line: line, canUndo: undo != nil)
-        Task { @MainActor [weak self, lasts] in
+        AccessibilityNotification.Announcement(line).post()
+        // Long enough to find the button by ear.
+        let lasts = UIAccessibility.isVoiceOverRunning ? max(lasts, .seconds(20)) : lasts
+        Task { @MainActor [weak self] in
             try? await Task.sleep(for: lasts)
             if self?.toast?.id == id { self?.clear() }
         }

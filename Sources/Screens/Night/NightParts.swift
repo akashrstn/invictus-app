@@ -173,6 +173,8 @@ struct NightWaitingRow: View {
 /// starts) or a time he picks, which lands on the nearest free one.
 struct NightTimeSheet: View {
     let row: NightRow
+    /// The day being planned. The picker only gives a clock time.
+    let day: String
     let openings: (Int) -> [DayMoves.Span]
     let landing: (Date, Int) -> Date?
     let onPlace: (Date, Int) -> Void
@@ -181,9 +183,10 @@ struct NightTimeSheet: View {
     @State private var picked: Date
     @Environment(\.colorScheme) private var scheme
 
-    init(row: NightRow, openings: @escaping (Int) -> [DayMoves.Span], landing: @escaping (Date, Int) -> Date?,
+    init(row: NightRow, day: String, openings: @escaping (Int) -> [DayMoves.Span], landing: @escaping (Date, Int) -> Date?,
          onPlace: @escaping (Date, Int) -> Void) {
         self.row = row
+        self.day = day
         self.openings = openings
         self.landing = landing
         self.onPlace = onPlace
@@ -235,7 +238,8 @@ struct NightTimeSheet: View {
 
     @ViewBuilder
     private func own(_ palette: Tokens.Palette) -> some View {
-        let lands = landing(picked, minutes)
+        let wanted = QuickWhen.clockTime(of: picked, on: day)
+        let lands = landing(wanted, minutes)
         HStack {
             Text("Another time")
                 .scaledFont(Tokens.Text.md, weight: .semibold)
@@ -254,7 +258,7 @@ struct NightTimeSheet: View {
         .buttonStyle(PillButtonStyle())
         .disabled(lands == nil)
         .accessibilityIdentifier("place.confirm")
-        if let lands, abs(lands.timeIntervalSince(picked)) >= DayMoves.step {
+        if let lands, abs(lands.timeIntervalSince(wanted)) >= DayMoves.step {
             NightNote(text: "Something is already there, so this is the nearest free time.")
         }
     }

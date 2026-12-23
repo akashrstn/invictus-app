@@ -105,10 +105,10 @@ final class TimelineLayoutTests: XCTestCase {
         let off = [block("a", "09:00", "10:00"), block("b", "10:00", "11:00", state: Block.stateNotNeeded),
                    block("c", "11:00", "12:00")]
         // One slot over the whole hour, before the next real block and not before the one taken off.
-        XCTAssertEqual(AgendaList<EmptyView>.rows(off, now: now).map(\.id), ["a", "b", "gap-c", "c"])
+        XCTAssertEqual(AgendaList<EmptyView>.rows(off, now: now).map(\.id), ["a", "now", "b", "gap-c", "c"])
         // A finished block did take its time.
         let done = [off[0], block("b", "10:00", "11:00", state: Block.stateDone), off[2]]
-        XCTAssertEqual(AgendaList<EmptyView>.rows(done, now: now).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(AgendaList<EmptyView>.rows(done, now: now).map(\.id), ["a", "now", "b", "c"])
     }
 
     // MARK: - Slots
