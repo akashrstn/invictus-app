@@ -208,8 +208,9 @@ final class ActionQueue {
     /// Blocks ticked or taken off on this phone, until Today has looked (takeEndedHere).
     @ObservationIgnored private var endedHere = Set<String>()
     @ObservationIgnored private var nextOrder = 0
-    /// The `at` of the newest action, in milliseconds since 1970.
-    @ObservationIgnored private var lastAt: Int64 = 0
+    /// The `at` of the newest action on each thing (dependencyKeys), in milliseconds since 1970, sent
+    /// ones too. Kept in SyncState.
+    @ObservationIgnored private var newestAt: [String: Int64] = [:]
     @ObservationIgnored private var isFlushing = false
     /// To-dos put on a day since the app opened, by block id: the ids of the place_task and of
     /// every move after it, so `unplace` can take them back in order.
@@ -222,21 +223,34 @@ final class ActionQueue {
         let waiting = (try? context.fetch(FetchDescriptor<QueuedAction>())) ?? []
         self.nextOrder = (waiting.map { $0.order }.max() ?? 0) + 1
         self.pendingCount = waiting.count
-        self.lastAt = waiting.compactMap { ISOTime.parse($0.atISO) }.map(ActionQueue.milliseconds).max() ?? 0
+        let state = (try? context.fetch(FetchDescriptor<SyncState>()))?.first
+        if let saved = state?.actionTimesJSON {
+            self.newestAt = (try? JSONDecoder().decode([String: Int64].self, from: saved)) ?? [:]
+        } else {
+            for action in waiting {
+                guard let at = ISOTime.parse(action.atISO).map(ActionQueue.milliseconds) else { continue }
+                for key in ActionQueue.keys(of: action) { newestAt[key] = max(at, newestAt[key] ?? at) }
+            }
+        }
     }
 
     nonisolated private static func milliseconds(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
-    /// The time a new action carries: now, or a millisecond after the newest one when the clock has
-    /// not moved on, so a tick and its undo never tie. A newest time a day or more ahead (the phone's
+    /// The time a new action carries: now, or a millisecond after the newest one on the same thing when
+    /// that is not in the past, so a tick and its undo never tie and the later one wins. Anything else
+    /// keeps the real time, also after the clock was put back. A time a day or more ahead (the phone's
     /// clock was wrong) is not followed: the server refuses such times.
-    private func nextAt(_ moment: Date) -> Int64 {
+    private func nextAt(_ moment: Date, about keys: Set<String>) -> Int64 {
         let current = ActionQueue.milliseconds(moment)
-        let dayAhead = current + 24 * 60 * 60 * 1000
-        lastAt = (lastAt >= current && lastAt < dayAhead) ? lastAt + 1 : current
-        return lastAt
+        let day: Int64 = 24 * 60 * 60 * 1000
+        let ahead = keys.compactMap { newestAt[$0] }.filter { $0 >= current && $0 < current + day }.max()
+        let at = ahead.map { $0 + 1 } ?? current
+        // Older ones can only matter again if the clock goes back more than a day.
+        newestAt = newestAt.filter { $0.value > current - day }
+        for key in keys { newestAt[key] = at }
+        return at
     }
 
     /// The wait before try number `attempts + 1`: 2 s doubling each time, never over 5 minutes.
@@ -267,14 +281,16 @@ final class ActionQueue {
     func enqueue(_ draft: ActionDraft) throws -> QueuedAction {
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
+        let at = nextAt(moment, about: ActionQueue.dependencyKeys(type: draft.type, data: draft.data))
         let action = QueuedAction(id: UUID().uuidString.lowercased(), type: draft.type,
-                                  atISO: ISOTime.string(fromMilliseconds: nextAt(moment)), dataJSON: json,
+                                  atISO: ISOTime.string(fromMilliseconds: at), dataJSON: json,
                                   createdAt: moment, order: nextOrder)
         nextOrder += 1
         describeTarget(of: action, data: draft.data)
         context.insert(action)
         try applyOptimistic(action)
         if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
+        try SyncState.current(in: context).actionTimesJSON = try? JSONEncoder().encode(newestAt)
         try context.save()
         pendingCount += 1
         trackPlacing(action)
@@ -684,9 +700,8 @@ final class ActionQueue {
 
     /// What an action is about: two actions that share a key must reach the server in order.
     /// Ids are unique across kinds, so a new timer's `id` and a later `timer_id` match.
-    nonisolated static func dependencyKeys(type: String, data: [String: Any], targetId: String? = nil) -> Set<String> {
+    nonisolated static func dependencyKeys(type: String, data: [String: Any]) -> Set<String> {
         var keys = Set<String>()
-        if let targetId { keys.insert(targetId) }
         for name in ["id", "session_id", "timer_id", "block_id", "pick_id", "task_id", "capture_id",
                      "item_id", "chunk_id", "deadline_key", "path"] {
             if let value = data[name] as? String { keys.insert(value) }
@@ -696,6 +711,10 @@ final class ActionQueue {
             for part in data[name] as? [[String: Any]] ?? [] {
                 if let id = part["block_id"] as? String { keys.insert(id) }
             }
+        }
+        if type == "set_setting", let key = data["key"] as? String { keys.insert("setting|" + key) }
+        if type == "set_day_times" || type == "replan_blocks", let day = data["day"] as? String {
+            keys.insert("day|" + day)
         }
         if type == "tick_routine_step", let routine = data["routine"] as? String,
            let day = data["day"] as? String, let step = data["step"] as? Int {
@@ -729,7 +748,7 @@ final class ActionQueue {
     nonisolated private static let changesRoom: Set<String> = needsRoom.union(["tick_block", "untick_block", "not_needed_block"])
 
     private static func keys(of action: QueuedAction) -> Set<String> {
-        dependencyKeys(type: action.type, data: action.dataObject, targetId: action.targetId)
+        dependencyKeys(type: action.type, data: action.dataObject)
     }
 
     /// The next actions to send, oldest first, at most a batch. An action waits while an older one it

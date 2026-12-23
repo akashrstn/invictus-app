@@ -266,6 +266,37 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertEqual(read.timeIntervalSince(clock.now), 0, accuracy: 0.002)
     }
 
+    /// The tick was sent before the app was closed and the clock put back: its undo is still the later one.
+    func testTheOrderOfTimesHoldsAcrossLaunches() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        let tick = try engine.queue.enqueue(.tickBlock("b1")).atISO
+        try await engine.queue.flush()
+        XCTAssertEqual(try engine.queue.pending().count, 0)
+
+        clock.now = clock.now.addingTimeInterval(-3600)
+        let relaunched = try makeEngine(in: container)
+        XCTAssertLessThan(tick, try relaunched.queue.enqueue(.untickBlock("b1")).atISO)
+    }
+
+    /// The clock was an hour fast. Only the block it touched stays ahead: a replan of another one with a
+    /// time ahead would be refused as "slot in the past".
+    func testOnlyTheSameThingIsPushedForward() throws {
+        let engine = try makeEngine()
+        let ahead = try engine.queue.enqueue(.tickBlock("b1"))
+        clock.now = clock.now.addingTimeInterval(-3600)
+        let other = try engine.queue.enqueue(.startBlock("b2"))
+        let read = try XCTUnwrap(ISOTime.parse(other.atISO))
+        XCTAssertEqual(read.timeIntervalSince(clock.now), 0, accuracy: 0.002)
+        let undo = try engine.queue.enqueue(.untickBlock("b1"))
+        XCTAssertLessThan(ahead.atISO, undo.atISO)
+
+        // More than a day ahead is a wrong clock, not a later action.
+        clock.now = clock.now.addingTimeInterval(-3 * 86_400)
+        let real = try engine.queue.enqueue(.tickBlock("b1"))
+        XCTAssertLessThan(real.atISO, ahead.atISO)
+    }
+
     // MARK: - P3: a refusal puts back the server's value
 
     func testARefusalAfterSyncsWhileQueuedPutsBackTheTrueState() async throws {

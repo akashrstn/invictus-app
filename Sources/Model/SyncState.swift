@@ -15,6 +15,9 @@ final class SyncState {
     var plannerTasksEnabled: Bool?
     /// True once the whole `day_settings` list has come (DaySetting). Optional for older stores.
     var dayTimesLoaded: Bool?
+    /// The newest time an action carried, by what it was about (ActionQueue), as JSON, so the order holds
+    /// across launches. Optional for older stores.
+    var actionTimesJSON: Data?
     /// The last `night` object from the server, as JSON (NightPayload's cache form). Optional,
     /// so an older store migrates by itself.
     var nightJSON: Data?
