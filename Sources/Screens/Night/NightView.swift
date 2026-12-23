@@ -351,15 +351,22 @@ struct NightView: View {
             .transition(.opacity)
     }
 
-    /// In the server's order. A chunk with a block still to do, on any day, is not offered.
+    /// Blocks still to do from the open day on: what they hold is not offered again. One missed
+    /// before that holds nothing.
+    private var ahead: [Block] {
+        let from = today
+        return blocks.filter { !$0.isFinished && $0.day >= from }
+    }
+
+    /// In the server's order.
     private var chunkRows: [NightRow] {
-        let placed = Set(blocks.filter { !$0.isFinished }.compactMap(\.chunkId))
+        let placed = Set(ahead.compactMap(\.chunkId))
         return night.chunks.filter { !placed.contains($0.id) }.map { NightRow(chunk: $0) }
     }
 
     private var taskRows: [NightRow] {
         let clockDay = DayKey.key(for: AppClock.now())
-        let placed = Set(blocks.filter { !$0.isFinished }.compactMap(\.link))
+        let placed = Set(ahead.compactMap(\.link))
         let open = tasks.filter { PlannerTaskRules.isListed($0) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
         let todos = open.map { NightPlan.ToDo(id: $0.id, title: $0.title, due: $0.dueDay, rank: $0.sortRank) }
         return NightPlan.waiting(todos, placedTitles: placed, day: target).map { NightRow(todo: $0, today: clockDay) }

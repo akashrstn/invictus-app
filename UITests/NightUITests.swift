@@ -95,6 +95,45 @@ final class NightUITests: XCTestCase {
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
     }
 
+    /// Swiped off the day, a to-do waits on the list again (a "not needed" one would be on none).
+    func testSwipingAToDoOffPutsItBack() {
+        let app = launch(NightUITests.planned)
+        openNight(app)
+        waitGone(app.buttons["night.chunk.cmoda-03"])
+        place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
+        let card = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Return the library book'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        var tries = 0
+        while !card.isHittable && tries < 6 {
+            app.swipeDown(velocity: .slow)
+            tries += 1
+        }
+        Thread.sleep(forTimeInterval: 1.0)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+        waitGone(card)
+        XCTAssertTrue(app.buttons["night.task.planner-book"].waitForExistence(timeout: 10))
+    }
+
+    /// A free slot on tomorrow opens the same sheet as on Today, with no Now line in the day.
+    func testAFreeSlotCanBeFilled() {
+        let app = launch(NightUITests.planned)
+        openNight(app)
+        let slot = app.buttons["today.free.11:30"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 15), "the earlier pick ends at 11:30")
+        XCTAssertFalse(app.descendants(matching: .any)["today.now"].exists)
+        TodayUITests.scrollTo(slot, in: app)
+        slot.tap()
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
+        let chunk = app.buttons["fill.chunk.cmodb-01"]
+        XCTAssertTrue(chunk.waitForExistence(timeout: 5))
+        TodayUITests.scrollTo(chunk, in: app)
+        chunk.tap()
+        XCTAssertTrue(app.buttons["today.free.12:00"].waitForExistence(timeout: 10))
+        waitGone(app.buttons["night.chunk.cmodb-01"])
+    }
+
     func testTheClockPicksAnotherTime() {
         let app = launch(NightUITests.planned)
         openNight(app)

@@ -1034,7 +1034,7 @@ final class FixtureServer: @unchecked Sendable {
         guard let from = ISOTime.parse(block["start_at"] as? String ?? ""),
               let to = ISOTime.parse(block["end_at"] as? String ?? "") else { return "bad slot" }
         let day = DayKey.key(block["day"] as? String ?? today, addingDays: 1)
-        prepareDayLocked(day)
+        plannedDays.insert(day)
         let minutes = Int(to.timeIntervalSince(from) / 60)
         guard let start = firstGapLocked(day: day, minutes: minutes) else { return "no room" }
         let dropped = addBlockLocked(id: newId, day: day, start: ISOTime.string(from: start),
@@ -1056,12 +1056,6 @@ final class FixtureServer: @unchecked Sendable {
             return (start, end)
         }
         return DayMoves.nextFree(length: TimeInterval(minutes * 60), from: from, busy: busy, latest: latest)
-    }
-
-    /// The first thing put on tomorrow makes it a planned day, with its fixed event on it.
-    private func prepareDayLocked(_ day: String) {
-        guard day == DayKey.key(today, addingDays: 1), plannedDays.insert(day).inserted else { return }
-        addLabLocked(day: day)
     }
 
     /// Tomorrow's fixed event as a block, unless it is there.
@@ -1087,8 +1081,8 @@ final class FixtureServer: @unchecked Sendable {
 
     /// send_inbox: the chunk picks of a day become blocks, each at its own time or the first gap.
     private func placePicksLocked(day: String) {
-        prepareDayLocked(day)
         plannedDays.insert(day)
+        addLabLocked(day: day)
         for pick in tables["inbox_picks"] ?? [] {
             guard (pick["day"] as? String) == day, pick["removed_at"] == nil, (pick["type"] as? String) == "chunk",
                   let pickId = pick["id"] as? String, row(in: "blocks", id: "pick:" + pickId) == nil,
@@ -1131,7 +1125,7 @@ final class FixtureServer: @unchecked Sendable {
             ($0["day"] as? String) == day && ($0["link_type"] as? String) == "routine" && ($0["link"] as? String) == title
         }
         if onDay { return "job already placed" }
-        prepareDayLocked(day)
+        plannedDays.insert(day)
         let dropped = addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
                                      extra: ["link_type": "routine", "link": title])
         if dropped != nil { return dropped }
@@ -1150,7 +1144,7 @@ final class FixtureServer: @unchecked Sendable {
         guard let day = data["day"] as? String, let items = data["items"] as? [[String: Any]], !items.isEmpty else {
             return "no items"
         }
-        prepareDayLocked(day)
+        plannedDays.insert(day)
         for item in items {
             guard let ref = item["chunk"] as? String, let id = item["block_id"] as? String,
                   let start = item["start_at"] as? String,
