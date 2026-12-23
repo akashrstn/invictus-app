@@ -15,7 +15,7 @@ final class QuickAddUITests: XCTestCase {
         XCTAssertTrue(plus.waitForExistence(timeout: 20))
         // The first sync says whether the server has the planner's tasks.
         XCTAssertTrue(TodayUITests.blockRows(in: app).firstMatch.waitForExistence(timeout: 20))
-        plus.tap()
+        TodayUITests.openAdd("thought", in: app)
         let task = app.buttons["capture.kind.task"]
         XCTAssertTrue(task.waitForExistence(timeout: 10))
         task.tap()

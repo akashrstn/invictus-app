@@ -14,10 +14,10 @@ struct NowProvider: TimelineProvider {
         let now = Date()
         return WidgetSnapshot(
             current: WidgetSnapshot.Item(title: "Module A: read chapter 2", start: now.addingTimeInterval(-1200),
-                                         end: now.addingTimeInterval(2400), areaHex: "#E3175B",
+                                         end: now.addingTimeInterval(2400), areaHex: "#3FAFF3",
                                          firstStep: "Open the book at page 31"),
             next: WidgetSnapshot.Item(title: "Shift at Example Cafe", start: now.addingTimeInterval(3600),
-                                      end: now.addingTimeInterval(7200), areaHex: "#A39B92", firstStep: nil),
+                                      end: now.addingTimeInterval(7200), areaHex: "#9698A2", firstStep: nil),
             writtenAt: now)
     }
 
@@ -110,7 +110,7 @@ struct NowWidgetView: View {
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 Text(timerInterval: min(item.start, item.end)...item.end, countsDown: true)
-                    .font(.system(size: 24, weight: .heavy, design: .rounded))
+                    .font(.system(size: 24, weight: .semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

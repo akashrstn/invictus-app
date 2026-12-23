@@ -26,12 +26,12 @@ final class TodayUITests: XCTestCase {
     /// Swipes until the element can be tapped and sits clear of the floating tab bar and +, down for
     /// one above the screen, a few times at most, then lets the scroll settle (a tap during a fling
     /// only stops it).
-    static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+    static func scrollTo(_ element: XCUIElement, in app: XCUIApplication, above foot: CGFloat = 150) {
         let bottom = app.windows.firstMatch.frame.maxY
         // A tap under the clock goes to the status bar, which scrolls the page to its top.
         let top: CGFloat = 62
         func clear() -> Bool {
-            element.isHittable && element.frame.maxY < bottom - 150 && element.frame.minY >= top
+            element.isHittable && element.frame.maxY < bottom - foot && element.frame.minY >= top
         }
         var tries = 0
         while !clear() && tries < 8 {
@@ -43,6 +43,14 @@ final class TodayUITests: XCTestCase {
             tries += 1
         }
         Thread.sleep(forTimeInterval: 1.0)
+    }
+
+    /// The + and one row of its menu: "task", "thought", "image" or "eat".
+    static func openAdd(_ kind: String, in app: XCUIApplication) {
+        app.buttons["plus"].tap()
+        let row = app.buttons["plus." + kind]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
     }
 
     /// The You page from the round button on Today, then its Settings row, under the goals.

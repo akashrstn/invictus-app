@@ -351,7 +351,7 @@ struct WeekCarriedSheet: View {
             }
         }
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("weekCarried.task.\(task.id)")
     }

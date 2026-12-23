@@ -123,7 +123,7 @@ final class WidgetSnapshotTests: XCTestCase {
         ]
         let items = WidgetSync.items(from: blocks)
         XCTAssertEqual(items.map { $0.title }, ["Module A: read chapter 2", "Tomorrow"])
-        XCTAssertEqual(items.first?.areaHex, "#E3175B")
+        XCTAssertEqual(items.first?.areaHex, Tokens.Hex.education)
         XCTAssertEqual(items.first?.firstStep, "Open the book at page 31")
 
         // Written this evening and never again: tomorrow morning is still right.

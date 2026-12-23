@@ -18,7 +18,7 @@ final class TabShellUITests: XCTestCase {
         let back = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == 'shown' AND isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
-        plus.tap()
+        TodayUITests.openAdd("thought", in: app)
         let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
         if !opened {
             // What the screen holds when the sheet did not come up ("screen missing" is what the CI
@@ -50,7 +50,7 @@ final class TabShellUITests: XCTestCase {
         today.tap()
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
 
-        app.buttons["plus"].tap()
+        TodayUITests.openAdd("thought", in: app)
         XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["capture.kind.thought"].exists)
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "Save waits for some text")
@@ -64,7 +64,7 @@ final class TabShellUITests: XCTestCase {
 
         let plus = app.buttons["plus"]
         XCTAssertTrue(plus.waitForExistence(timeout: 20))
-        plus.tap()
+        TodayUITests.openAdd("thought", in: app)
         let text = app.textViews["capture.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()

@@ -24,7 +24,7 @@ final class MealsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 10))
         let step = app.buttons["night.step.extras"]
         XCTAssertTrue(step.waitForExistence(timeout: 10))
-        TodayUITests.scrollTo(step, in: app)
+        TodayUITests.scrollTo(step, in: app, above: 300)
         step.tap()
 
         let lunch = app.staticTexts["night.mealplan.lunch"]
@@ -33,7 +33,7 @@ final class MealsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["night.meals.note"].label.hasPrefix("About 50 g protein of 120 g."))
 
         let swap = app.buttons["night.mealplan.dinner.swap"]
-        TodayUITests.scrollTo(swap, in: app)
+        TodayUITests.scrollTo(swap, in: app, above: 300)
         swap.tap()
         let choice = app.buttons["Lentil soup"]
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
@@ -47,7 +47,7 @@ final class MealsUITests: XCTestCase {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10))
-        plus.tap()
+        TodayUITests.openAdd("thought", in: app)
         let ask = app.buttons["capture.whattoeat"]
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         ask.tap()

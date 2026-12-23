@@ -21,6 +21,18 @@ enum GymRoute: Equatable {
     }
 }
 
+/// The light under the next exercise: the day's accent, drifting into the next split's.
+extension GymAccent {
+    static func light(for split: String, index: Int = 0) -> LightHue {
+        let all = [Tokens.Gym.push, Tokens.Gym.pull, Tokens.Gym.legs, Tokens.Gym.armsCore]
+        let own = all.firstIndex(of: color(for: split, index: index)) ?? 0
+        let tones: [LightHue.Tone] = [.init(0xFF4D8D), .init(0x22D3EE), .init(0xB18CFF), .init(0xC6F135)]
+        // Its neighbour on the wheel, so the two mix cleanly.
+        let sides: [LightHue.Tone] = [.init(0xB098FA), .init(0x726EFF), .init(0x3FAFF3), .init(0x08C6AB)]
+        return LightHue(accent: tones[own], side: sides[own])
+    }
+}
+
 /// The day's accent (design.md pick 12): one bright colour per split, text on it near-black.
 enum GymAccent {
     static func color(for split: String, index: Int = 0) -> Color {
@@ -158,7 +170,7 @@ struct GymSplitScreen: View {
                         .accessibilityIdentifier("screen.gym")
                     Spacer()
                     Text("\(done) of \(total) done")
-                        .font(.display(Tokens.Text.sm, weight: .bold))
+                        .font(.display(Tokens.Text.sm, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("gym.progress")
@@ -169,7 +181,8 @@ struct GymSplitScreen: View {
                 }
 
                 if let next = gym.nextSlot(split) {
-                    GymNextCard(split: split, group: next.group, slot: next.slot, accent: accent) {
+                    GymNextCard(split: split, group: next.group, slot: next.slot,
+                                light: GymAccent.light(for: split.name, index: splits.firstIndex(of: split) ?? 0)) {
                         route = .exercise(slot: next.slot.key)
                     }
                 } else if total > 0 {
@@ -178,7 +191,7 @@ struct GymSplitScreen: View {
                         .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Tokens.Space.s4)
-                        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+                        .card(fill: palette.paper3)
                 }
 
                 ForEach(split.groups) { group in
@@ -237,29 +250,31 @@ struct GymDayStrip: View {
     }
 }
 
-/// The next exercise: one block in the day's accent with the weight, sets and Start.
+/// The next exercise: the lit card, in the day's accent, with the weight, sets and Start.
 struct GymNextCard: View {
     @Environment(AppModel.self) private var model
     let split: GymSplit
     let group: GymGroup
     let slot: GymSlot
-    let accent: Color
+    let light: LightHue
     let start: () -> Void
 
     var body: some View {
         let gym = model.gym
+        let palette = Tokens.Palette.dark
         let name = gym.chosen(slot)
         let ex = gym.exercise(name)
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
             Text("Next, \(group.name.lowercased())")
-                .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(palette.muted)
             Text(name)
                 .font(.display(Tokens.Text.xl))
                 .lineLimit(2)
                 .accessibilityIdentifier("gym.next.name")
             if let warmup = GymFormat.warmup(ex.warmup, unit: ex.unit) {
                 Text(warmup)
-                    .font(.system(size: Tokens.Text.sm))
+                    .font(.system(size: 15))
                     .accessibilityIdentifier("gym.next.warmup")
             }
             HStack(alignment: .center, spacing: Tokens.Space.s3) {
@@ -276,22 +291,23 @@ struct GymNextCard: View {
                 Button(action: start) {
                     Text("Start")
                         .font(.system(size: Tokens.Text.md, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.buttonInk)
                         .padding(.horizontal, Tokens.Space.s5)
-                        .frame(minHeight: Tokens.Size.target)
-                        .background(Capsule().fill(Tokens.Gym.on))
+                        .frame(minHeight: Tokens.Size.control)
+                        .background(Capsule().fill(palette.button))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("gym.next.start")
             }
             .padding(.top, Tokens.Space.s1)
         }
-        .foregroundStyle(Tokens.Gym.on)
-        .padding(.horizontal, Tokens.Space.s4)
-        .padding(.top, Tokens.Space.s3)
+        .foregroundStyle(palette.ink)
+        .padding(.horizontal, 18)
+        .padding(.top, 18)
         .padding(.bottom, Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(accent))
+        .background { AreaLight(hue: light, level: 0.22).clipShape(RoundedRectangle(cornerRadius: NowCard.radius, style: .continuous)) }
+        .modifier(CardEdge(shape: RoundedRectangle(cornerRadius: NowCard.radius, style: .continuous)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gym.next")
     }
@@ -312,7 +328,7 @@ struct GymGroupSection: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(group.name)
-                    .font(.display(Tokens.Text.sm, weight: .bold))
+                    .font(.display(Tokens.Text.sm, weight: .semibold))
                     .foregroundStyle(accent)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -345,12 +361,12 @@ struct GymGroupSection: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(lifted?.setsReps ?? (slot.given ? slot.setsReps : "?"))
-                            .font(.display(Tokens.Text.sm, weight: .bold))
+                            .font(.display(Tokens.Text.sm, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(palette.muted)
                             .frame(width: 52, alignment: .trailing)
                         Text(GymFormat.weight(lifted != nil ? lifted?.weight : ex.weight, unit: ex.unit) ?? "–")
-                            .font(.display(Tokens.Text.sm, weight: .bold))
+                            .font(.display(Tokens.Text.sm, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(isDone ? palette.muted : palette.ink)
                             .frame(width: 64, alignment: .trailing)

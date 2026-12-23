@@ -85,7 +85,7 @@ struct LockBanner: View {
         .foregroundStyle(palette.ink)
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.vertical, Tokens.Space.s3)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
         .padding(.horizontal, Tokens.Space.s4)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)

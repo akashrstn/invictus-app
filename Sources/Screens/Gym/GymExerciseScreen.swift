@@ -162,7 +162,7 @@ struct GymExerciseScreen: View {
 
                 if !ex.history.isEmpty {
                     Text("Last sessions")
-                        .font(.display(Tokens.Text.sm, weight: .bold))
+                        .font(.display(Tokens.Text.sm, weight: .semibold))
                         .foregroundStyle(accent)
                         .padding(.top, Tokens.Space.s3)
                     ForEach(ex.history, id: \.sessionId) { past in
@@ -285,7 +285,7 @@ struct GymSetRows: View {
                             .foregroundStyle(palette.muted)
                             .frame(width: 52, alignment: .leading)
                         Text(line(done: done))
-                            .font(.display(Tokens.Text.md, weight: .bold))
+                            .font(.display(Tokens.Text.md, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(done == nil ? palette.muted : palette.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,7 +302,7 @@ struct GymSetRows: View {
             }
         }
         .padding(.horizontal, Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+        .card(fill: palette.paper3)
     }
 
     private func line(done: LocalGymSet?) -> String {
@@ -382,7 +382,7 @@ struct GymProgressChart: View {
                                     PointMark(x: .value("Day", point.date), y: .value("kg", top))
                                         .foregroundStyle(accent)
                                         .annotation(position: .top) {
-                                            Text("PR").font(.system(size: Tokens.Text.xs, weight: .bold)).foregroundStyle(accent)
+                                            Text("PR").font(.system(size: Tokens.Text.xs, weight: .semibold)).foregroundStyle(accent)
                                         }
                                 }
                             }
@@ -393,7 +393,7 @@ struct GymProgressChart: View {
                 }
             }
             .padding(Tokens.Space.s4)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            .card(fill: palette.paper3)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("gym.chart")
         }
@@ -403,7 +403,7 @@ struct GymProgressChart: View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 16, height: 3)
             Text(title).font(.system(size: Tokens.Text.sm, weight: .semibold))
-            if let value { Text(GymFormat.weight(value) ?? "").font(.display(Tokens.Text.sm, weight: .bold)).monospacedDigit() }
+            if let value { Text(GymFormat.weight(value) ?? "").font(.display(Tokens.Text.sm, weight: .semibold)).monospacedDigit() }
         }
         .foregroundStyle(Tokens.Palette.dark.ink)
     }

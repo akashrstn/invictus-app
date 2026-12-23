@@ -106,7 +106,7 @@ struct RoutineSheet: View {
                 }
             }
             .padding(.horizontal, Tokens.Space.s3)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
+            .card(fill: palette.paper3)
             Text("\(routines.tickedCount(routine, day: block.day)) of \(routine.steps.count) steps")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)

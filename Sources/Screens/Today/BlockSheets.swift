@@ -43,6 +43,7 @@ struct ChoiceRow: View {
             HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(palette.muted)
                     .frame(width: 26)
                     .accessibilityHidden(true)
                 Text(title)
@@ -57,7 +58,7 @@ struct ChoiceRow: View {
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s2)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.tabbar, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+            .card(fill: palette.paper3)
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -80,11 +81,12 @@ struct RescheduleSheet: View {
     let onMove: (Date) -> Void
     /// Nil: not offered (a daily routine is there tomorrow anyway).
     let onTomorrow: (() -> Void)?
-    /// The block's own day. The picker only gives a clock time.
-    private let day: String
+    /// What the ruler runs over: the block's own day, from now on.
+    private let ruler: DayMoves.Span
 
     @State private var picked: Date
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(title: String, minutes: Int, start: Date, nextFree: Date?, nextDay: String = "Tomorrow",
          landing: @escaping (Date) -> Date?, onMove: @escaping (Date) -> Void, onTomorrow: (() -> Void)?) {
@@ -95,13 +97,16 @@ struct RescheduleSheet: View {
         self.landing = landing
         self.onMove = onMove
         self.onTomorrow = onTomorrow
-        self.day = DayKey.key(for: start)
-        _picked = State(initialValue: nextFree ?? start)
+        let day = DayKey.key(for: start), now = AppClock.now()
+        let from = DayMoves.roundedUp(QuickWhen.earliest(on: day, now: now))
+        let to = max(QuickWhen.end(of: day, after: now), from.addingTimeInterval(3600))
+        ruler = (from, to)
+        _picked = State(initialValue: min(max(nextFree ?? start, from), to))
     }
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let wanted = QuickWhen.clockTime(of: picked, on: day)
+        let wanted = picked
         let lands = landing(wanted)
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -115,18 +120,22 @@ struct RescheduleSheet: View {
                 if let onTomorrow {
                     ChoiceRow(title: nextDay, value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
                 }
-                HStack {
-                    Text("Pick a time")
-                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                VStack(spacing: Tokens.Space.s2) {
+                    Text("Move to")
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
+                        .foregroundStyle(palette.muted)
+                    Text(TimelineLayout.clock(wanted))
+                        .font(.system(size: 48, weight: .semibold).monospacedDigit())
+                        .tracking(-1.4)
                         .foregroundStyle(palette.ink)
-                    Spacer()
-                    DatePicker("Pick a time", selection: $picked, displayedComponents: .hourAndMinute)
-                        .labelsHidden()
-                        .environment(\.timeZone, DayKey.timeZone)
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .animation(Motion.press(reduceMotion), value: wanted)
+                    TimeRuler(start: ruler.start, end: ruler.end, picked: $picked)
                         .accessibilityIdentifier("reschedule.picker")
                 }
-                .padding(.horizontal, Tokens.Space.s4)
-                .frame(minHeight: Tokens.Size.tabbar)
+                .padding(.vertical, Tokens.Space.s4)
+                .frame(maxWidth: .infinity)
+                .card(RowCorners.outer, fill: palette.paper3)
                 Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left that day") {
                     if let lands { onMove(lands) }
                 }

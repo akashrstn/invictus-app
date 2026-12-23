@@ -6,39 +6,40 @@ import SwiftUI
 enum Tokens {
     /// The raw #RRGGBB strings behind every colour, for tests and debugging.
     enum Hex {
-        static let education = "#E3175B"
-        static let faith = "#7B4FE0"
+        static let education = "#3FAFF3"
+        static let faith = "#B098FA"
         static let interests = "#0C969C"
-        static let free = "#3BA4F0"
-        static let onEducation = "#FFFFFF"
-        static let onFaith = "#FFFFFF"
-        static let onInterests = "#16161A"
-        static let onFree = "#16161A"
+        static let free = "#08C6AB"
+        static let onEducation = "#101114"
+        static let onFaith = "#101114"
+        static let onInterests = "#101114"
+        static let onFree = "#101114"
         static let onChipLight = "#FFFFFF"
-        static let onChipDark = "#16161A"
+        static let onChipDark = "#101114"
         static let glow = "#5A62F8"
-        static let warning = "#C4344F"
+        static let warning = "#C22A2D"
+        static let warningDark = "#FF8A8D"
         static let gymPush = "#FF4D8D"
         static let gymPull = "#22D3EE"
         static let gymLegs = "#B18CFF"
         static let gymArmsCore = "#C6F135"
-        static let gymOn = "#16161A"
-        static let lightPaper = "#F9F9F8"
+        static let gymOn = "#101114"
+        static let lightPaper = "#F3F3F7"
         static let lightPaper2 = "#FFFFFF"
-        static let lightPaper3 = "#F1F0EE"
-        static let lightInk = "#16161A"
-        static let lightMuted = "#64646C"
-        static let lightNeutral = "#E3E1DE"
-        static let lightButton = "#16161A"
-        static let lightButtonInk = "#F9F9F8"
-        static let darkPaper = "#1B1918"
-        static let darkPaper2 = "#24211F"
-        static let darkPaper3 = "#262320"
-        static let darkInk = "#EFEBE6"
-        static let darkMuted = "#A39B92"
-        static let darkNeutral = "#3A3633"
-        static let darkButton = "#EFEBE6"
-        static let darkButtonInk = "#1B1918"
+        static let lightPaper3 = "#FFFFFF"
+        static let lightInk = "#101114"
+        static let lightMuted = "#5F616B"
+        static let lightNeutral = "#E9E9EF"
+        static let lightButton = "#101114"
+        static let lightButtonInk = "#FFFFFF"
+        static let darkPaper = "#08090B"
+        static let darkPaper2 = "#17181C"
+        static let darkPaper3 = "#131418"
+        static let darkInk = "#F3F3F6"
+        static let darkMuted = "#9698A2"
+        static let darkNeutral = "#26272E"
+        static let darkButton = "#FFFFFF"
+        static let darkButtonInk = "#08090B"
     }
 
     /// Area colours, and the text colour that goes on each as a solid chip.
@@ -63,6 +64,7 @@ enum Tokens {
     static let glow = Color(hex: Hex.glow)
     /// Outlined chip with an alert icon, never a fill.
     static let warning = Color(hex: Hex.warning)
+    static let warningDark = Color(hex: Hex.warningDark)
 
     /// Gym screens only, always on the dark paper. Text on an accent fill is `on`.
     enum Gym {
@@ -118,7 +120,7 @@ enum Tokens {
         static let lg: CGFloat = 20
         static let xl: CGFloat = 24
         static let xxl: CGFloat = 29
-        static let xxxl: CGFloat = 35
+        static let xxxl: CGFloat = 34
         static let hero: CGFloat = 50
     }
 
@@ -141,9 +143,9 @@ enum Tokens {
 
     /// Corner radii in points. `pill` is fully round.
     enum Radius {
-        static let chip: CGFloat = 9
-        static let card: CGFloat = 18
-        static let sheet: CGFloat = 22
+        static let chip: CGFloat = 10
+        static let card: CGFloat = 22
+        static let sheet: CGFloat = 30
         static let pill: CGFloat = 999
     }
 
@@ -152,15 +154,15 @@ enum Tokens {
         static let control: CGFloat = 48
         static let controlCompact: CGFloat = 36
         static let target: CGFloat = 44
-        static let tabbar: CGFloat = 56
+        static let tabbar: CGFloat = 62
         static let glow: CGFloat = 2
     }
 
     /// Animation lengths in seconds (ease-out).
     enum Duration {
-        static let micro: Double = 0.12
+        static let micro: Double = 0.14
         static let short: Double = 0.22
-        static let long: Double = 0.42
+        static let long: Double = 0.4
     }
 
     /// Opacities.

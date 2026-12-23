@@ -96,7 +96,7 @@ struct StuckListView: View {
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+        .card(fill: palette.paper3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("stuck.item.\(item.id)")
     }

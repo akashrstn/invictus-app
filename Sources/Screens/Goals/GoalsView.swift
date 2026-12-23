@@ -80,7 +80,7 @@ struct GoalsSection: View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                 Text(title)
-                    .scaledDisplay(Tokens.Text.xl, weight: .bold, digits: false)
+                    .scaledDisplay(Tokens.Text.xl, weight: .semibold, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("goals.\(id).title")
@@ -117,7 +117,7 @@ struct GoalsSection: View {
                 }
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card - inset, style: .continuous).fill(palette.paper2))
                 .padding(inset)
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+                .card(fill: palette.paper3)
                 .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                     .stroke(palette.ink.opacity(Tokens.Alpha.rule * 0.6), lineWidth: 1))
             }
@@ -157,7 +157,7 @@ struct GoalRow: View {
                 }
                 if goal.isHit {
                     Image(systemName: "checkmark")
-                        .scaledFont(Tokens.Text.md, weight: .bold)
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(color)
                         .accessibilityIdentifier("goals.tick")
                 }

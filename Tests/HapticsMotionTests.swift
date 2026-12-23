@@ -19,6 +19,6 @@ final class HapticsMotionTests: XCTestCase {
     }
 
     func testSettleSpringLength() {
-        XCTAssertEqual(Motion.settleDuration, 0.35, accuracy: 0.0001)
+        XCTAssertEqual(Motion.settleDuration, 0.42, accuracy: 0.0001)
     }
 }

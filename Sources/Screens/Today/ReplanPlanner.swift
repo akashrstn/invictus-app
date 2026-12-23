@@ -170,7 +170,7 @@ struct ReplanPlanner {
         let off = entries.filter { $0.choice == .later }.count
         func blocks(_ n: Int) -> String { n == 1 ? "1 block" : "\(n) blocks" }
         switch (moving, off) {
-        case (_, 0): return "Moved \(blocks(moving)). The rest of today stays as it was."
+        case (_, 0): return "Moved \(blocks(moving)). Nothing else changed."
         case (0, _): return "Took \(blocks(off)) off today."
         default: return "Moved \(moving) and took \(off) off today."
         }

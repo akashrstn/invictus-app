@@ -35,12 +35,11 @@ private struct HeldOffset: ViewModifier {
     }
 }
 
-/// The day as an agenda: each block's start and end in a column on the left, its card on the
-/// right, a dashed slot where 45 minutes or more are free, and a Now line (the time in a pill)
+/// The day as an agenda: blocks as rows that sit together in groups, a dashed slot where 45 minutes or more are free, and a Now line (the time in a pill)
 /// just before the first block that starts after now. Cards hug their content, so a long title
 /// wraps instead of being cut, and an opened card simply pushes the rest down. A card swipes
 /// right to reschedule and left for not needed; held, it can be dragged to another time, with
-/// the time it will land on beside it.
+/// the time it will land on in it.
 struct AgendaList<Card: View>: View {
     let blocks: [Block]
     let now: Date
@@ -54,10 +53,8 @@ struct AgendaList<Card: View>: View {
     let card: (Block) -> Card
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
-    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 52
 
     /// A block being dragged, and where it would land.
     private struct Drag: Equatable {
@@ -99,6 +96,11 @@ struct AgendaList<Card: View>: View {
         case now
         case gap(id: String, start: Date, end: Date)
         case block(Block)
+
+        var isBlock: Bool {
+            if case .block = self { return true }
+            return false
+        }
 
         var id: String {
             switch self {
@@ -149,16 +151,22 @@ struct AgendaList<Card: View>: View {
     }
 
     var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        let stacked = typeSize.isAccessibilitySize
-        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            ForEach(rows) { row in
-                rowView(row, palette: palette, stacked: stacked)
+        let rows = self.rows
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { item in
+                let row = item.element
+                // Two blocks with nothing between them belong together: one outline, a sliver apart.
+                let joinsAbove = item.offset > 0 && row.isBlock && rows[item.offset - 1].isBlock
+                let joinsBelow = item.offset + 1 < rows.count && row.isBlock && rows[item.offset + 1].isBlock
+                rowView(row)
+                    .environment(\.rowCorners, RowCorners(top: joinsAbove ? RowCorners.inner : RowCorners.outer,
+                                                         bottom: joinsBelow ? RowCorners.inner : RowCorners.outer))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AgendaList.space)) } action: { frame in
                         frames.byId[row.id] = frame
                     }
                     .modifier(HeldOffset(finger: finger, held: drag?.id == row.id))
                     .zIndex(drag?.id == row.id ? 1 : 0)
+                    .padding(.top, item.offset == 0 ? 0 : (joinsAbove ? 2 : Tokens.Space.s2))
             }
         }
         .coordinateSpace(.named(AgendaList.space))
@@ -183,32 +191,18 @@ struct AgendaList<Card: View>: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: Row, palette: Tokens.Palette, stacked: Bool) -> some View {
+    private func rowView(_ row: Row) -> some View {
         switch row {
         case .now:
-            AgendaNowRow(time: TimelineLayout.clock(now), timeWidth: stacked ? nil : timeWidth)
+            AgendaNowRow(time: TimelineLayout.clock(now))
         case .gap(_, let start, let end):
             FreeSlot(start: start, end: end) { moves?.fill(start, end) }
-                .padding(.leading, stacked ? 0 : timeWidth + Tokens.Space.s3)
         case .block(let block):
             // Each row keeps its full height: a card is never squeezed to fit a tight proposal
             // (a snapshot frame, a sheet), it pushes the rest down.
-            Group {
-                if stacked {
-                    VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                        times(block, palette: palette, inline: true)
-                        touchable(block)
-                    }
-                } else {
-                    HStack(alignment: .top, spacing: Tokens.Space.s3) {
-                        times(block, palette: palette, inline: false)
-                            .frame(width: timeWidth, alignment: .trailing)
-                            .padding(.top, 15)
-                        touchable(block)
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            touchable(block)
+                .environment(\.landingStart, drag?.id == block.id ? drag?.landing : nil)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -224,8 +218,8 @@ struct AgendaList<Card: View>: View {
                       onLeft: canRemove ? { if frames.blockIds.contains(id) { moves.remove(block) } } : nil) {
                 card(block)
             }
-            .scaleEffect(held && !reduceMotion ? 1.02 : 1)
-            .shadow(color: Color.black.opacity(held ? 0.18 : 0), radius: 14, x: 0, y: 8)
+            .scaleEffect(held && !reduceMotion ? 1.03 : 1)
+            .shadow(color: Color.black.opacity(held ? 0.35 : 0), radius: 18, x: 0, y: 10)
             .modifier(HoldToMove(enabled: canMove, onBegin: { begin(block) },
                                  onMove: { moved(block, by: $0) }, onEnd: { ended(block, dropped: $0) }))
         } else {
@@ -306,43 +300,10 @@ struct AgendaList<Card: View>: View {
         }
         if dropped, held.landing == nil { moves?.noRoom(block) }
     }
-
-    // MARK: - Times
-
-    /// "09:50" over "11:20", or "09:50 to 11:20" on one line at accessibility sizes. While the
-    /// block is dragged these are the times it would land on.
-    @ViewBuilder
-    private func times(_ block: Block, palette: Tokens.Palette, inline: Bool) -> some View {
-        if let planned = block.start, let end = block.end {
-            let held = drag?.id == block.id
-            let start = held ? drag?.landing ?? planned : planned
-            let stop = start.addingTimeInterval(end.timeIntervalSince(planned))
-            let ink = block.isFinished ? palette.muted : palette.ink
-            if inline {
-                Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(stop))")
-                    .scaledFont(Tokens.Text.sm, weight: .bold, relativeTo: .subheadline, digits: true)
-                    .foregroundStyle(ink)
-                    .accessibilityHidden(true)
-            } else {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(TimelineLayout.clock(start))
-                        .scaledFont(16, weight: .bold, relativeTo: .callout, digits: true)
-                        .foregroundStyle(held ? palette.buttonInk : ink)
-                        .padding(.horizontal, held ? 6 : 0)
-                        .background { if held { Capsule().fill(palette.button).padding(.vertical, -3) } }
-                    Text(TimelineLayout.clock(stop))
-                        .scaledFont(13, relativeTo: .footnote, digits: true)
-                        .foregroundStyle(palette.muted)
-                }
-                .fixedSize()
-                .accessibilityHidden(true)
-            }
-        }
-    }
 }
 
-/// Compact / Detailed as one capsule in the tab bar's style: the warm card paper as the track,
-/// the cream button colour under the chosen side, which slides across when it changes.
+/// Compact / Detailed as two small icons in one capsule beside the heading, the chosen one on a
+/// thumb that glides across when it changes.
 struct DetailSwitch: View {
     let detailed: Bool
     let choose: (Bool) -> Void
@@ -352,14 +313,14 @@ struct DetailSwitch: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s1) {
+        HStack(spacing: 0) {
             side("Compact", symbol: "list.bullet", on: !detailed, palette: palette) { choose(false) }
             side("Detailed", symbol: "list.bullet.below.rectangle", on: detailed, palette: palette) { choose(true) }
         }
-        .padding(4)
-        .background(Capsule().fill(palette.paper2))
-        .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .padding(3)
+        .card(Tokens.Radius.pill, fill: palette.paper3)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .animation(Motion.settle(reduceMotion), value: detailed)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("How much each block shows")
         .accessibilityIdentifier("today.detail")
@@ -370,25 +331,23 @@ struct DetailSwitch: View {
         Button {
             action()
         } label: {
-            HStack(spacing: Tokens.Space.s2) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(on ? palette.buttonInk : palette.ink)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-            .background {
-                if on {
-                    Capsule().fill(palette.button)
-                        .matchedGeometryEffect(id: "thumb", in: thumb)
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(on ? palette.ink : palette.muted)
+                .frame(width: 42, height: 34)
+                .background {
+                    if on {
+                        Capsule().fill(palette.neutral)
+                            .matchedGeometryEffect(id: "thumb", in: thumb)
+                    }
                 }
-            }
-            .contentShape(Capsule())
+                // The touch area is taller than the capsule.
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+                .padding(.vertical, -5)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .accessibilityIdentifier("today.detail.\(title.lowercased())")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -420,8 +379,8 @@ struct FreeSlot: View {
             .foregroundStyle(palette.muted)
             .padding(.horizontal, Tokens.Space.s4)
             .frame(maxWidth: .infinity, minHeight: FreeSlot.height(minutes: minutes))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                .strokeBorder(palette.muted.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])))
+            .overlay(RoundedRectangle(cornerRadius: RowCorners.outer, style: .continuous)
+                .strokeBorder(palette.muted.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 5])))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -461,70 +420,28 @@ struct NewDayCard: View {
         }
         .padding(Tokens.Space.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper3))
+        .card(Tokens.Radius.sheet, fill: palette.paper3)
     }
 }
 
-/// Under "Your day": how many blocks are left and when the day is yours, as two quiet chips.
-struct DaySummaryRow: View {
-    let left: Int
-    let freeFrom: Date?
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Tokens.Space.s2) { chips(palette) }
-            VStack(alignment: .leading, spacing: Tokens.Space.s2) { chips(palette) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("today.summary")
-    }
-
-    @ViewBuilder
-    private func chips(_ palette: Tokens.Palette) -> some View {
-        chip(symbol: "list.bullet", text: left == 1 ? "1 block left" : "\(left) blocks left", palette: palette)
-        if let freeFrom {
-            chip(symbol: "moon.stars", text: "Free from \(TimelineLayout.clock(freeFrom))", palette: palette)
-        }
-    }
-
-    private func chip(symbol: String, text: String, palette: Tokens.Palette) -> some View {
-        HStack(spacing: Tokens.Space.s1 + 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .accessibilityHidden(true)
-            Text(text)
-                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
-                .lineLimit(1)
-        }
-        .foregroundStyle(palette.ink)
-        .padding(.horizontal, Tokens.Space.s3)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
-    }
-}
-
-/// The now marker in the agenda: the time in a pill where the times sit, a line across, "Now".
+/// The now marker in the agenda: the time in a pill, a line across, "Now".
 struct AgendaNowRow: View {
     let time: String
-    let timeWidth: CGFloat?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         HStack(spacing: Tokens.Space.s2) {
             Text(time)
-                .scaledFont(13, weight: .bold, relativeTo: .footnote, digits: true)
+                .scaledFont(13, weight: .semibold, relativeTo: .footnote, digits: true)
                 .foregroundStyle(palette.paper)
                 .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .frame(minWidth: timeWidth)
                 .background(Capsule().fill(palette.ink))
             Rectangle()
-                .fill(palette.ink)
-                .frame(height: 2)
+                .fill(palette.ink.opacity(0.35))
+                .frame(height: 1)
             Text("Now")
                 .scaledFont(13, weight: .semibold, relativeTo: .footnote)
                 .foregroundStyle(palette.ink)
@@ -553,7 +470,7 @@ struct BannerCard: View {
         .scaledFont(Tokens.Text.md, weight: .semibold)
         .foregroundStyle(palette.ink)
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("today.banner")
     }
@@ -568,9 +485,7 @@ struct NightEntryRow: View {
         let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
-                Image(systemName: "moon.stars")
-                    .scaledFont(18, weight: .semibold)
-                    .accessibilityHidden(true)
+                AreaTile(symbol: "moon.stars", area: .faith)
                 Text("Plan tomorrow")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                 Spacer(minLength: 0)
@@ -579,14 +494,13 @@ struct NightEntryRow: View {
                     .foregroundStyle(palette.muted)
             }
             .foregroundStyle(palette.ink)
-            .padding(.horizontal, Tokens.Space.s4)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+            .padding(.horizontal, 14)
+            .padding(.vertical, Tokens.Space.s2)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .card(RowCorners.outer, fill: palette.paper3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityIdentifier("today.night")
     }
 }
@@ -613,9 +527,7 @@ struct PlanningStub: View {
         }
         .padding(Tokens.Space.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper2))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous)
-            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .card(Tokens.Radius.sheet, fill: palette.paper3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.planning")
     }
@@ -658,7 +570,7 @@ struct DueSection: View {
                                 Circle()
                                     .fill(palette.ink)
                                 Image(systemName: "checkmark")
-                                    .scaledFont(11, weight: .bold)
+                                    .scaledFont(11, weight: .semibold)
                                     .foregroundStyle(palette.paper)
                             }
                         }
@@ -708,7 +620,7 @@ struct QuietCard: View {
         }
         .padding(Tokens.Space.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.paper3))
+        .card(Tokens.Radius.sheet, fill: palette.paper3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
     }

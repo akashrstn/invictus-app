@@ -73,7 +73,7 @@ struct AutonomyView: View {
                 .accessibilityIdentifier("autonomy.\(type.type).line")
         }
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+        .card(fill: palette.paper3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("autonomy.\(type.type)")
     }

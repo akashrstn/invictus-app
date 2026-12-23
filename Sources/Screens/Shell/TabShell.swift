@@ -31,10 +31,14 @@ final class TabBarState {
 struct TabShell: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var selection: AppTab
     @State private var visited: Set<AppTab> = []
     @State private var tabBar = TabBarState()
     @State private var showingCapture = false
+    /// The + is open into its menu.
+    @State private var showingAdd = false
+    @State private var captureStart: CaptureStart?
     /// The 22:00 lock's current screen (Sources/Lock).
     @State private var lock = LockState()
 
@@ -47,15 +51,18 @@ struct TabShell: View {
             LockGate(state: lock) { screen }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Under the timer, VoiceOver must not walk into Today's blocks.
-                .accessibilityHidden(model.focus.isShowing)
+                .accessibilityHidden(model.focus.isShowing || showingAdd)
 
             if model.focus.isShowing, let timer = model.focus.timer {
                 FocusTimerView(state: timer, actions: focusActions)
-                    // From rest: it rises a little and fades in, the way the Now card grows
-                    // into it; with Reduce Motion it only fades.
+                    // It moves as one: without this a button on its own spring trails behind the rest.
+                    .geometryGroup()
+                    // It rises a little and fades in, the way the Now card grows into it, and leaves
+                    // by sliding down whole: two screens fading through each other read as a ghost.
+                    // With Reduce Motion it only fades.
                     .transition(reduceMotion ? .opacity
                                 : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
-                                              removal: .offset(y: 20).combined(with: .opacity)))
+                                              removal: .offset(y: 1100)))
                     .zIndex(1)
             }
 
@@ -78,16 +85,50 @@ struct TabShell: View {
                 .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
                 .transition(.opacity)
                 .zIndex(4)
-            } else if let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "undo.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
-                    Haptics.play(.undo)
-                    model.undo.undo()
-                }
-                .id(toast.id)
+            } else if !model.undo.toasts.isEmpty {
+                UndoStack(center: model.undo)
                 .padding(.horizontal, Tokens.Space.s4)
                 .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
                 .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
                 .zIndex(4)
+            }
+
+            if showingAdd {
+                // A tap anywhere else closes the menu.
+                Color.black.opacity(0.28)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeAdd() }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    .zIndex(5)
+                AddMenu { start in
+                    closeAdd()
+                    captureStart = start
+                    showingCapture = true
+                }
+                .accessibilityAction(.escape) { closeAdd() }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 + Tokens.Space.s2)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .transition(reduceMotion ? .opacity
+                            : .scale(scale: 0.25, anchor: UnitPoint(x: 0.92, y: 1.1)).combined(with: .opacity))
+                .zIndex(6)
+            }
+
+            // The page fades out under the floating row, so nothing shows between the pill and the +.
+            if !tabBar.isHidden && !lock.screen.hidesTabBar {
+                let paper = Tokens.Palette.for(scheme).paper
+                LinearGradient(stops: [.init(color: paper.opacity(0), location: 0),
+                                       .init(color: paper.opacity(0.92), location: 0.5),
+                                       .init(color: paper, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                    .background(alignment: .bottom) { paper.frame(height: 60).offset(y: 60) }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    .zIndex(1.5)
             }
 
             // One row: the pill and the + beside it (testers, 4 Dec: a + one row above the pill
@@ -99,30 +140,40 @@ struct TabShell: View {
                 FloatingTabBar(selection: $selection)
                     .frame(maxWidth: .infinity)
                     .opacity(hideTabs ? 0 : 1)
-                    .allowsHitTesting(!hideTabs)
+                    .allowsHitTesting(!hideTabs && !showingAdd)
                     .accessibilityHidden(hideTabs)
-                PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture) { showingCapture = true }
+                PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture, isOpen: showingAdd) {
+                    if showingAdd {
+                        closeAdd()
+                    } else {
+                        Haptics.play(.start)
+                        withAnimation(Motion.settle(reduceMotion)) { showingAdd = true }
+                    }
+                }
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s4)
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
-            .zIndex(2)
+            // Over its own menu's shade, so the + (now a cross) closes it.
+            .zIndex(showingAdd ? 6 : 2)
         }
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
-        .animation(Motion.state(reduceMotion), value: model.undo.toast)
+        .animation(Motion.settle(reduceMotion), value: model.undo.toasts)
+        .animation(Motion.settle(reduceMotion), value: model.undo.isOpen)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
         }
         .environment(tabBar)
-        .sheet(isPresented: $showingCapture) {
-            CaptureSheet()
+        .sheet(isPresented: $showingCapture, onDismiss: { captureStart = nil }) {
+            CaptureSheet(start: captureStart)
                 .presentationDragIndicator(.visible)
         }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
         .onReceive(NotificationCenter.default.publisher(for: CaptureIntentBridge.openSheet)) { _ in
             _ = CaptureIntentBridge.consumeOpen()
+            showingAdd = false
             showingCapture = true
         }
         .onAppear {
@@ -130,10 +181,14 @@ struct TabShell: View {
         }
     }
 
+    private func closeAdd() {
+        withAnimation(Motion.state(reduceMotion)) { showingAdd = false }
+    }
+
     private var focusActions: FocusTimerActions {
         let focus = model.focus
         return FocusTimerActions(
-            extend: { focus.extend() },
+            extend: { focus.extend(by: $0) },
             replan: { focus.replan() },
             done: { focus.done() },
             notNeeded: { focus.notNeeded() },
@@ -173,70 +228,135 @@ struct TabShell: View {
     }
 }
 
-/// The pill: the current tab is a solid ink pill with a paper label.
+/// The pill: an icon over its name for each tab, and a highlight that glides to the one chosen.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var highlight
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s1) {
+        HStack(spacing: 0) {
             ForEach(AppTab.allCases) { tab in
                 let selected = tab == selection
                 Button {
-                    withAnimation(reduceMotion ? nil : Animation.easeOut(duration: Tokens.Duration.short)) {
-                        selection = tab
-                    }
+                    guard tab != selection else { return }
+                    Haptics.play(.drop)
+                    selection = tab
                 } label: {
-                    Text(tab.title)
-                        .scaledFont(Tokens.Text.md, weight: .semibold)
-                        .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, Tokens.Space.s2)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                        .background {
-                            if selected {
-                                Capsule().fill(palette.button)
-                            }
+                    VStack(spacing: 3) {
+                        icon(tab)
+                            .frame(height: 22)
+                            .accessibilityHidden(true)
+                        Text(tab.title)
+                            .scaledFont(11, weight: .medium, relativeTo: .caption2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(selected ? palette.ink : palette.ink.opacity(0.66))
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Size.tabbar - 10)
+                    .background {
+                        if selected {
+                            Capsule().fill(palette.ink.opacity(scheme == .dark ? 0.13 : 0.08))
+                                .matchedGeometryEffect(id: "tab", in: highlight)
                         }
-                        .contentShape(Capsule())
+                    }
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(tab.title)
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 6)
+        .padding(5)
         .frame(minHeight: Tokens.Size.tabbar)
         // The pill stays one row; at the largest text sizes the labels stop growing here.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .animation(Motion.settle(reduceMotion), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
-        .background(Capsule().fill(palette.paper2))
-        .overlay(Capsule().stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+        .modifier(FloatingGlass())
+    }
+
+    @ViewBuilder
+    private func icon(_ tab: AppTab) -> some View {
+        switch tab {
+        case .gym: Image(systemName: "dumbbell").font(.system(size: 17, weight: .medium))
+        // The app icon's day ring.
+        case .today:
+            Circle()
+                .trim(from: 0.06, to: 0.88)
+                .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: 17, height: 17)
+        case .money: Image(systemName: "sterlingsign.circle").font(.system(size: 18, weight: .medium))
+        }
     }
 }
 
-/// The floating +: opens capture. Stays when the tab bar hides.
+/// What the + opens into: one row for each thing it can add. It grows out of the button.
+struct AddMenu: View {
+    let choose: (CaptureStart) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(CaptureStart.allCases) { start in
+                Button { choose(start) } label: {
+                    HStack(spacing: Tokens.Space.s3) {
+                        Image(systemName: start.symbol)
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(palette.muted)
+                            .frame(width: 26)
+                            .accessibilityHidden(true)
+                        Text(start.title)
+                            .scaledFont(Tokens.Text.md, weight: .medium)
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("plus.\(start.rawValue)")
+            }
+        }
+        .padding(.vertical, Tokens.Space.s2)
+        .frame(maxWidth: 252)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .card(26, fill: palette.paper2)
+        .shadow(color: Color.black.opacity(0.3), radius: 30, x: 0, y: 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("plus.menu")
+    }
+}
+
+/// The floating +: opens its menu. Stays when the tab bar hides.
 struct PlusButton: View {
     let hidden: Bool
     let captureRequested: Bool
+    /// Open into its menu: the + turns to a cross.
+    let isOpen: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        PlusControl(hidden: hidden, captureRequested: captureRequested, action: action)
+        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action)
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
             .allowsHitTesting(!hidden)
             .overlay {
                 Image(systemName: "plus")
-                    .scaledFont(22, weight: .bold)
+                    .scaledFont(22, weight: .medium)
+                    // The circle keeps its size, so the + stops growing before it fills it.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(palette.buttonInk)
+                    .rotationEffect(.degrees(isOpen ? 45 : 0))
                     .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
                     .background(Circle().fill(palette.button))
                     .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
@@ -254,6 +374,7 @@ struct PlusButton: View {
 private struct PlusControl: UIViewRepresentable {
     let hidden: Bool
     let captureRequested: Bool
+    let isOpen: Bool
     let action: () -> Void
 
     final class Control: UIButton {
@@ -277,6 +398,7 @@ private struct PlusControl: UIViewRepresentable {
     func updateUIView(_ control: Control, context: Context) {
         control.onActivate = action
         control.isHidden = hidden
+        control.accessibilityLabel = isOpen ? "Close" : "Add"
         control.accessibilityValue = captureRequested ? "capture requested" : (hidden ? "hidden" : "shown")
     }
 }

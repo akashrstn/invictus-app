@@ -47,6 +47,8 @@ struct TodayView: View {
     @State private var replanAfterRanOver = false
     /// The free slot he tapped.
     @State private var slot: Slot?
+    /// The big card has scrolled off the top: a small pill keeps what is on now in sight.
+    @State private var leadIsAway = false
     /// Set once he has swiped or dragged a block, so the hint goes.
     @AppStorage("today.moveHintSeen") private var moveHintSeen = false
 
@@ -177,6 +179,7 @@ struct TodayView: View {
         // By the clock: opening tomorrow early makes nothing overdue.
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
+        let onNowBlock = summary.isCurrentLead ? today.first { $0.id == summary.featuredId } : nil
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
@@ -189,7 +192,8 @@ struct TodayView: View {
                     LockBanner(text: lockBanner.text, identifier: lockBanner.identifier)
                         .padding(.horizontal, -Tokens.Space.s4)
                 }
-                header(dayKey: dayKey, warning: model.signatureClock?.isWarning(now: now) ?? false)
+                header(dayKey: dayKey, clockDay: clockDay, warning: model.signatureClock?.isWarning(now: now) ?? false,
+                       offersNight: offersNight)
                 status
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
@@ -197,7 +201,8 @@ struct TodayView: View {
                 if offersNewDay {
                     NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
                 }
-                TodayTimes(day: max(dayKey, clockDay), now: now)
+                TodayTimes(day: max(dayKey, clockDay), now: now, spans: rulerSpans(today),
+                           left: TodayView.blocksAhead(today, now: now).count)
                 if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
                 }
@@ -213,12 +218,6 @@ struct TodayView: View {
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         dayHeading
-                        // Only blocks still to come count: a missed block is not "left".
-                        let ahead = TodayView.blocksAhead(today, now: now)
-                        if !ahead.isEmpty {
-                            DaySummaryRow(left: ahead.count, freeFrom: ahead.compactMap(\.end).max())
-                                .padding(.bottom, Tokens.Space.s1)
-                        }
                         // The block on now is the big card above, so it is not in the list as well.
                         let onNow = summary.isCurrentLead ? summary.featuredId : nil
                         // Finished blocks already over fold into one line, and so does what he took
@@ -278,6 +277,22 @@ struct TodayView: View {
             withAnimation(Motion.state(reduceMotion)) { showingSearch = true }
             await model.refresh()
         }
+        .overlay(alignment: .top) {
+            if leadIsAway, let onNowBlock {
+                NowPill(block: onNowBlock, now: now)
+                    .padding(.top, Tokens.Space.s1)
+                    .transition(reduceMotion ? .opacity : .offset(y: -16).combined(with: .opacity).combined(with: .scale(scale: 0.92)))
+            }
+        }
+        .animation(Motion.settle(reduceMotion), value: leadIsAway)
+    }
+
+    /// The day's blocks as the ruler shows them.
+    private func rulerSpans(_ today: [Block]) -> [DayRuler.Span] {
+        today.compactMap { block in
+            guard block.state != Block.stateNotNeeded, let start = block.start, let end = block.end, end > start else { return nil }
+            return DayRuler.Span(start: start, end: end, area: block.area)
+        }
     }
 
     /// The Now card, or what stands in for it when nothing is on or next.
@@ -288,8 +303,9 @@ struct TodayView: View {
             if let block = blocks.first(where: { $0.id == id }) {
                 let isCurrent = summary.lead == .current(id: id)
                 SwipeCard(onRight: canMove(block) ? { rescheduleId = id } : nil,
-                          onLeft: canRemove(block) ? { remove(id) } : nil, radius: Tokens.Radius.sheet) {
+                          onLeft: canRemove(block) ? { remove(id) } : nil, radius: NowCard.radius) {
                     NowCard(block: block, isCurrent: isCurrent, now: now,
+                            timer: model.focus.timer?.blockId == block.id ? model.focus.timer : nil,
                             onPrimary: { model.startTimer(blockId: block.id) },
                             onDone: { blockActions().done(block.id) },
                             onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
@@ -297,6 +313,8 @@ struct TodayView: View {
                 }
                 .id(block.id)
                 .transition(.opacity)
+                .onScrollVisibilityChange(threshold: 0.12) { shown in leadIsAway = !shown }
+                .onDisappear { leadIsAway = false }
             }
         case .dayDone:
             // Not "done" beside a list of what he missed.
@@ -341,38 +359,54 @@ struct TodayView: View {
         }
     }
 
-    /// "Your day", then a full-width Compact / Detailed switch drawn like the tab bar: a cream
-    /// capsule slides under the chosen side. Compact opens only the block that is on or next,
-    /// Detailed opens every block still to do.
+    /// "Your day" and, beside it, how much each block shows. Compact opens only the block that is on
+    /// or next, Detailed opens every block still to do.
     private var dayHeading: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+        HStack(alignment: .center, spacing: Tokens.Space.s3) {
             Text("Your day")
-                .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
-                .foregroundStyle(palette.ink)
+                .scaledFont(Tokens.Text.md, weight: .medium)
+                .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
             DetailSwitch(detailed: openMode == .open) { detailed in
                 setOpenMode(detailed ? .open : .auto)
             }
         }
+        .padding(.leading, Tokens.Space.s1)
     }
 
     enum DayDetail: Hashable { case compact, detailed }
 
     // MARK: - Pieces
 
-    private func header(dayKey: String, warning: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s3) {
-            Text(TodayView.title(dayKey: dayKey))
-                .scaledDisplay(Tokens.Text.xxl, digits: false)
-                .foregroundStyle(palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                // The date is context, not the task: it stops growing at the largest standard
-                // size so the Now card stays on the first screen at accessibility sizes.
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("screen.today")
+    private func header(dayKey: String, clockDay: String, warning: Bool, offersNight: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: Tokens.Space.s3) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(TodayView.title(dayKey: dayKey))
+                    .scaledFont(15, weight: .medium, relativeTo: .subheadline)
+                    .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("today.date")
+                // Tomorrow opened early is that day by its name, not "Today".
+                Text(dayKey > clockDay ? TodayView.weekday(dayKey: dayKey) : "Today")
+                    .scaledDisplay(Tokens.Text.xxxl, digits: false)
+                    .foregroundStyle(palette.ink)
+                    .contentTransition(.opacity)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("screen.today")
+            }
+            // The date is context, not the task: it stops growing at the largest standard
+            // size so the Now card stays on the first screen at accessibility sizes.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             Spacer(minLength: 0)
-            YouButton(warning: warning) { showingYou = true }
+            HStack(spacing: 0) {
+                if offersNight {
+                    HeaderButton(symbol: "moon.stars", label: "Plan the next day", id: "today.moon") { showingNight = true }
+                }
+                YouButton(warning: warning) { showingYou = true }
+            }
+            .padding(.horizontal, Tokens.Space.s1)
+            .card(Tokens.Radius.pill, fill: palette.paper3)
         }
     }
 
@@ -436,7 +470,7 @@ struct TodayView: View {
                 if block.linkType == "recipe" {
                     model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title)
                 }
-                model.undo.show("\(block.title) done") { notDone(id, actions) }
+                model.undo.show("\(block.title) done", about: block.title) { notDone(id, actions) }
             },
             undo: { id in
                 Haptics.play(.undo)
@@ -583,7 +617,7 @@ struct TodayView: View {
             fill: { slot = Slot(start: $0, end: $1) },
             noRoom: { block in
                 Haptics.play(.error)
-                model.undo.show("There's no free time for \(block.title) that day")
+                model.undo.show("There's no free time for \(block.title) that day", about: block.title)
             }
         )
     }
@@ -611,7 +645,7 @@ struct TodayView: View {
             guard AppClock.now() < from else { return }
             engine.perform(.moveBlock(id, start: from, end: end))
         } : nil
-        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", undo: undo)
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", about: title, undo: undo)
     }
 
     private func moveToTomorrow(_ block: Block) {
@@ -621,7 +655,7 @@ struct TodayView: View {
         withAnimation(Motion.state(reduceMotion)) {
             engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
         }
-        model.undo.show("\(title) moved to tomorrow")
+        model.undo.show("\(title) moved to tomorrow", about: title)
     }
 
     /// By id, looked up fresh: it runs after the card has slid away, and a sync may have dropped the
@@ -641,7 +675,7 @@ struct TodayView: View {
                 actions.notNeeded(id)
             }
         }
-        model.undo.show("\(title) taken off the day") {
+        model.undo.show("\(title) taken off the day", about: title) {
             if wasStarted {
                 actions.start(id)
             } else {
@@ -895,36 +929,80 @@ struct TodayView: View {
     }()
 }
 
-/// The round button to You (goals and Settings), with a crimson dot when the app's signature runs
-/// out soon.
-struct YouButton: View {
-    let warning: Bool
+/// One round icon in the header's pill.
+struct HeaderButton: View {
+    let symbol: String
+    let label: String
+    let id: String
+    var dot = false
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let palette = Tokens.Palette.for(scheme)
         Button(action: action) {
-            Image(systemName: "person.fill")
-                .scaledFont(18, weight: .semibold)
-                // The circle keeps its size, so the symbol stops growing before it fills it.
+            Image(systemName: symbol)
+                .scaledFont(18, weight: .medium)
+                // The pill keeps its size, so the symbol stops growing before it fills it.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(palette.ink)
+                .foregroundStyle(Tokens.Palette.for(scheme).ink)
                 .frame(width: Tokens.Size.target, height: Tokens.Size.target)
-                .background(Circle().fill(palette.paper3))
                 .overlay(alignment: .topTrailing) {
-                    if warning {
+                    if dot {
                         Circle()
-                            .fill(Tokens.warning)
-                            .frame(width: 10, height: 10)
-                            // Centred on the circle's edge.
-                            .offset(x: -1, y: 1)
+                            .fill(Tokens.missedLine(scheme))
+                            .frame(width: 8, height: 8)
+                            .offset(x: -8, y: 9)
                     }
                 }
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(warning ? "You, the app needs refreshing soon" : "You")
-        .accessibilityIdentifier("you")
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The button to You (goals and Settings), with a red dot when the app's signature runs out soon.
+struct YouButton: View {
+    let warning: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HeaderButton(symbol: "person", label: warning ? "You, the app needs refreshing soon" : "You", id: "you",
+                     dot: warning, action: action)
+    }
+}
+
+/// What is on now, small, once its card has scrolled away: its colour, its name and the time left.
+struct NowPill: View {
+    let block: Block
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        HStack(spacing: Tokens.Space.s2) {
+            Circle()
+                .fill(block.area == .neutral ? palette.muted : block.area.fill(palette))
+                .frame(width: 8, height: 8)
+            Text(block.title)
+                .lineLimit(1)
+                .foregroundStyle(palette.ink)
+            if let end = block.end {
+                Text(end > now ? "\(Int((end.timeIntervalSince(now) / 60).rounded(.up))) min" : "over")
+                    .foregroundStyle(palette.muted)
+                    .fixedSize()
+            }
+        }
+        .scaledFont(Tokens.Text.sm, weight: .medium, relativeTo: .subheadline, digits: true)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, Tokens.Space.s4)
+        .frame(height: 40)
+        .frame(maxWidth: 300)
+        .fixedSize(horizontal: true, vertical: false)
+        .modifier(FloatingGlass())
+        .allowsHitTesting(false)
+        // The card itself is still in the list for VoiceOver.
+        .accessibilityHidden(true)
     }
 }

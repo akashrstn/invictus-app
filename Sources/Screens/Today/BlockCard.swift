@@ -34,12 +34,11 @@ struct BlockCardActions {
     var openRoutine: (String) -> Void = { _ in }
 }
 
-/// One block in the agenda: a rounded card that hugs its content. The block that is on or next,
-/// and any opened block, is filled with its full area colour; the rest sit on the card paper
-/// with a chip in the area colour. The chip carries the module code (or what kind of block it
-/// is) and the length sits opposite it; the whole title wraps, never cut. Tapping opens it in
-/// place. The current block shows the time left and Open timer;
-/// any other opened block shows Start; both also offer Done.
+/// One block in the agenda: a row with its icon on a tile in the area colour, the whole title (it
+/// wraps, never cut), what it is and how long, and its start and end on the right. Tapping opens it
+/// in place, with its first step, Steps, Start and Done. What is still to come is one solid area
+/// colour, edge to edge, with near-black words (Akash, 23 Dec: like the planner's boards). A done
+/// block goes quiet, and a missed one is plain paper with a red outline, never a red fill.
 struct BlockCard: View {
     enum Role {
         case plain, firstOpen, current
@@ -60,27 +59,14 @@ struct BlockCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.rowCorners) private var corners
+    @Environment(\.landingStart) private var landing
+    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 38
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
-    /// Full area colour: the block that is on or next, and any opened block still to do.
-    private var isSolid: Bool { !block.isFinished && (expanded || role != .plain) }
-    /// Text on the card: the area's ink on a full fill, else the page ink.
-    private var ink: Color { isSolid ? block.area.ink(palette) : palette.ink }
-    /// Smaller text: on a fill it takes the fill's own ink (never grey); on paper, muted.
-    private var subInk: Color { isSolid ? block.area.ink(palette) : palette.muted }
-    private var fill: Color { isSolid ? block.area.fill(palette) : palette.paper3 }
-    /// The chip: the area colour on paper; on a fill, the fill's ink with the area colour as text.
-    private var chipFill: Color {
-        if block.isFinished { return palette.neutral }
-        return isSolid ? block.area.ink(palette) : block.area.fill(palette)
-    }
-    private var chipInk: Color {
-        if block.isFinished { return palette.ink }
-        return isSolid ? block.area.fill(palette) : block.area.ink(palette)
-    }
 
-    /// The chip's word: the module code, else what kind of block it is.
-    private var chipText: String {
+    /// What kind of block it is, or the module it is for.
+    private var kindText: String {
         if let code = TimelineLayout.splitModuleCode(block.title).code { return code }
         switch block.linkType {
         case "recipe": return "Meal"
@@ -100,16 +86,28 @@ struct BlockCard: View {
     private var titleWords: String { TimelineLayout.splitModuleCode(block.title).rest }
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
+    /// Its time has gone and he never started it.
+    private var isMissed: Bool {
+        guard block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
+        return end <= now
+    }
+
+    /// One solid colour; a fixed block has no area, so it stays paper.
+    private var isSolid: Bool { !block.isFinished && !isMissed && block.area != .neutral }
+    private var ink: Color { isSolid ? block.area.ink(palette) : palette.ink }
+    /// The smaller words. On a colour they are as dark as the rest: grey would not read.
+    private var softInk: Color { isSolid ? block.area.ink(palette) : palette.muted }
 
     var body: some View {
+        let shape = expanded ? RowCorners().shape : corners.shape
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 if !CardTouch.ignoresTaps { onToggle() }
             } label: {
                 header
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, minHeight: expanded ? Tokens.Size.target : height, alignment: .topLeading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, Tokens.Space.s3)
+                    .frame(maxWidth: .infinity, minHeight: max(68, height), alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -121,14 +119,20 @@ struct BlockCard: View {
 
             if expanded {
                 details
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.bottom, Tokens.Space.s4)
+                    // Dark buttons on the colour, in both themes.
+                    .environment(\.colorScheme, isSolid ? .light : scheme)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
-        // A finished block fades its fill, not its text, so the title still reads (7:1 or more).
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(fill)
-            .opacity(block.isFinished ? 0.75 : 1))
+        .background(shape.fill(isSolid ? block.area.fill(palette) : palette.paper3))
+        .overlay {
+            shape.strokeBorder(isMissed ? Tokens.missedLine(scheme) : palette.ink.opacity(isSolid ? 0 : scheme == .dark ? 0.055 : 0.035),
+                               lineWidth: isMissed ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
         .animation(Motion.state(reduceMotion), value: expanded)
     }
 
@@ -149,42 +153,54 @@ struct BlockCard: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            HStack(alignment: .center, spacing: Tokens.Space.s2) {
-                Text(chipText)
-                    .scaledFont(Tokens.Text.xs, weight: .bold, relativeTo: .caption)
-                    .tracking(0.4)
-                    .foregroundStyle(chipInk)
-                    .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(chipFill))
-                Spacer(minLength: 0)
-                if role == .current, let item = item {
-                    Text("\(TimelineLayout.minutesLeft(item, now: now)) min left")
-                        .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
-                        .foregroundStyle(ink)
-                } else if block.start != nil {
-                    Text(TimelineLayout.durationText(minutes: block.minutes))
-                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                        .foregroundStyle(subInk)
-                        .accessibilityHidden(true)
-                }
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s2))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
+        return layout {
+            AreaTile(symbol: isDone ? "checkmark" : block.symbol, area: block.area, quiet: block.isFinished, onFill: isSolid, size: min(tile, 60))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleWords)
+                    .strikethrough(isDone, color: palette.muted)
+                    .scaledFont(Tokens.Text.md, weight: .medium)
+                    .foregroundStyle(block.isFinished ? palette.muted : ink)
+                Text(underTitle)
+                    .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(softInk)
             }
-            Text(titleWords)
-                .strikethrough(isDone)
-                .scaledFont(18, weight: .semibold)
-                .foregroundStyle(ink)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            // Closed, only the block on or next shows its first step; opened blocks show it below.
-            if !expanded, role != .plain, let step = block.firstStep, !step.isEmpty {
-                Text(step)
-                    .scaledFont(15, relativeTo: .subheadline)
-                    .foregroundStyle(subInk)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            if !stacked { Spacer(minLength: 0) }
+            times(stacked: stacked)
+        }
+    }
+
+    private var underTitle: String {
+        if role == .current, let item { return "\(kindText) · \(TimelineLayout.minutesLeft(item, now: now)) min left" }
+        return block.start == nil ? kindText : "\(kindText) · \(TimelineLayout.durationText(minutes: block.minutes))"
+    }
+
+    /// The start over the end; while the row is dragged, the times it would land on.
+    @ViewBuilder
+    private func times(stacked: Bool) -> some View {
+        if let planned = block.start, let end = block.end {
+            let start = landing ?? planned
+            let stop = start.addingTimeInterval(end.timeIntervalSince(planned))
+            let first = Text(TimelineLayout.clock(start))
+                .scaledFont(16, weight: .semibold, relativeTo: .callout, digits: true)
+                .foregroundStyle(landing != nil ? palette.buttonInk : (block.isFinished ? palette.muted : ink))
+                .contentTransition(reduceMotion ? .opacity : .numericText())
+                .padding(.horizontal, landing != nil ? Tokens.Space.s2 : 0)
+                .background { if landing != nil { Capsule().fill(palette.button).padding(.vertical, -3) } }
+            let second = Text(isMissed && landing == nil ? "Missed" : TimelineLayout.clock(stop))
+                .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                .foregroundStyle(isMissed && landing == nil ? Tokens.warningText(scheme) : softInk)
+            let layout = stacked ? AnyLayout(HStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 2))
+            layout {
+                first
+                second
             }
+            .fixedSize()
+            .accessibilityHidden(true)
         }
     }
 
@@ -205,8 +221,8 @@ struct BlockCard: View {
             }
             if let step = block.firstStep, !step.isEmpty {
                 Text(step)
-                    .scaledFont(Tokens.Text.sm, weight: .semibold)
-                    .foregroundStyle(ink)
+                    .scaledFont(16, relativeTo: .callout)
+                    .foregroundStyle(softInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if hasSteps || block.linkType == "routine" {
@@ -221,7 +237,7 @@ struct BlockCard: View {
 
     /// Start (or Open timer) and Done (a fixed block only Done); a finished block has the way back. Rescheduling and "not
     /// needed" are swipes on the card (SwipeCard). Two per row with labels that never shrink; one
-    /// per row at the largest text sizes. Pills use the card's own ink.
+    /// per row at the largest text sizes. A fixed block has no timer, so only Done.
     @ViewBuilder
     private var buttons: some View {
         let area = block.isFinished ? BlockArea.neutral : block.area

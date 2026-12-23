@@ -27,7 +27,7 @@ struct ReviewInboxSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             Text("Review inbox")
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("night.review.inbox")
