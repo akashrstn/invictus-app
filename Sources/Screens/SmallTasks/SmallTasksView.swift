@@ -143,7 +143,8 @@ struct SmallTasksView: View {
                     .foregroundStyle(palette.ink)
                     .submitLabel(.done)
                     .focused($titleFocused)
-                    .onSubmit { titleFocused = false }
+                    // The keyboard's Done adds the task. With nothing to add (no name or no area) it only closes.
+                    .onSubmit { if canAdd { add() } else { titleFocused = false } }
                     .onChange(of: title) { _, typed in
                         let kept = SmallTaskRules.limited(typed)
                         if kept != typed { title = kept }

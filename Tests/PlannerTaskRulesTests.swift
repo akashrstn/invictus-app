@@ -21,6 +21,14 @@ final class PlannerTaskRulesTests: XCTestCase {
         XCTAssertEqual(PlannerTaskRules.openTodoCount(tasks, held: held), 2)
     }
 
+    /// The sheet for a free slot stopped at 12 to-dos, with no word that there were more.
+    @MainActor
+    func testAFreeSlotCanShowEveryToDo() {
+        let tasks = (1...15).map { PlannerTask(id: "t\($0)", list: "todo", title: "To-do \($0)") }
+        XCTAssertEqual(FillSlotSheet.listed(tasks, all: false).map(\.id), tasks.prefix(12).map(\.id))
+        XCTAssertEqual(FillSlotSheet.listed(tasks, all: true).count, 15)
+    }
+
     /// The server leaves the time on a to-do that was missed or taken off, so it was on no list at all.
     func testAToDoThatWasMissedOrTakenOffIsListedAgain() {
         let parcel = PlannerTask(id: "parcel", list: "todo", title: "Post the parcel", dueDay: "2026-12-23", anchor: "13:00", sortRank: "z")
