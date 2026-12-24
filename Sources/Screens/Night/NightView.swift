@@ -239,7 +239,8 @@ struct NightView: View {
         // A timer that runs past midnight, or into a day being planned while it is on.
         let running = model.focus.timer.map { [$0.span] } ?? []
         // The server only sends the events of the day being planned.
-        return day == target ? spans + running + missingEvents(held).map { ($0.start, $0.end) } : spans + running
+        if day != target { return spans + running }
+        return spans + running + missingEvents(held).map { (start: $0.start, end: $0.end) }
     }
 
     private func stored(on day: String) -> [Block] {
@@ -336,16 +337,10 @@ struct NightView: View {
         }
     }
 
-    /// Where the server will put it. Nil when there is no room, or when that day has it already or gets
-    /// it by itself (a routine).
     private func opening(after block: Block) -> DayMoves.Span? {
-        if isRoutine(block, model.routines.payload) { return nil }
         let day = DayKey.key(block.day, addingDays: 1)
-        if block.linkType == "routine", stored(on: day).contains(where: { $0.link == block.link }) { return nil }
-        let hours = NightPlan.window(day: day, wake: times.wake(day), sleep: times.sleep(day), now: AppClock.now())
-        guard block.minutes > 0,
-              let start = NightPlan.firstStart(minutes: block.minutes, window: hours, busy: busy(on: day)) else { return nil }
-        return (start: start, end: start.addingTimeInterval(TimeInterval(block.minutes * 60)))
+        return NightPlan.opening(for: block, on: day, held: stored(on: day), busy: busy(on: day),
+                                 routines: model.routines.payload, times: times, now: AppClock.now())
     }
 
     private var dayAfter: String { TodayView.weekday(dayKey: DayKey.key(target, addingDays: 1)) }
@@ -482,13 +477,8 @@ struct NightView: View {
             .map { block in
                 NightPlan.Past(id: block.id, title: block.title, state: block.state, kind: block.kind,
                                hasChunk: block.chunkId != nil,
-                               comesBack: block.linkType == "recipe" || isRoutine(block, routines))
+                               comesBack: block.linkType == "recipe" || NightPlan.isRoutine(block, routines))
             }
-    }
-
-    /// A real routine, not a to-do (which is also placed as a routine block).
-    private func isRoutine(_ block: Block, _ routines: RoutinesPayload) -> Bool {
-        block.linkType == "routine" && routines.routine(named: block.link, title: block.title)?.isRoutine == true
     }
 
     private func tick(_ item: NightPlan.Past) {

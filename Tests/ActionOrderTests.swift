@@ -616,5 +616,7 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertTrue(ActionQueue.alreadyOver(type: "end_gym_session", reason: "older than current state"))
         XCTAssertFalse(ActionQueue.alreadyOver(type: "tick_block", reason: "older than current state"))
         XCTAssertFalse(ActionQueue.alreadyOver(type: "stop_timer", reason: nil))
+        XCTAssertTrue(ActionQueue.alreadyOver(type: "undo", reason: "no such change"), "its change was refused, and he was told")
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "undo", reason: "older than current state"))
     }
 }

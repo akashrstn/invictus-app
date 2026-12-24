@@ -998,6 +998,9 @@ final class ActionQueue {
                             // The first answer was lost, and it may have been a refusal.
                             try askForEverything()
                         }
+                        // That day may have had it already: then the server made no block, and the copy shown
+                        // there must go.
+                        if action.type == "missed_tomorrow", action.dataObject["shown_day"] != nil { try askForEverything() }
                         choicesSent.add(type: action.type, data: action.dataObject)
                         if let day = ActionQueue.plannedDay(action) { plannedSent.insert(day) }
                         context.delete(action)
@@ -1076,6 +1079,8 @@ final class ActionQueue {
     /// The same for a day opened offline that is over by the time it is sent: a later one is open.
     nonisolated static func alreadyOver(type: String, title: String? = nil, reason: String?) -> Bool {
         if type == "set_setting", title == OpenDay.settingKey { return reason == "day is past" }
+        // Its undo has nothing to take back when the change itself was refused, which he has been told.
+        if type == "undo" { return reason == "no such change" }
         guard type == "stop_timer" || type == "end_gym_session" else { return false }
         return ["older than current state", "no such timer", "no such session"].contains(reason ?? "")
     }

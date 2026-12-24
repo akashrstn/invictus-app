@@ -184,6 +184,7 @@ struct TabShell: View {
         }
         .environment(tabBar)
         .onChange(of: showingCapture) { _, up in model.undo.cover("capture", up) }
+        .onDisappear { model.undo.cover("capture", false) }
         .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
             if model.showsDarkTab != dark { model.showsDarkTab = dark }
         }

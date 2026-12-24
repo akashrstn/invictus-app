@@ -6,7 +6,8 @@ enum PlannerTaskRules {
     /// off. The server leaves the time on a to-do that was missed or taken off, so only the block tells.
     struct Held {
         let today: String
-        /// Blocks still to do. By name alone: one carried over with no signal has its new day only here.
+        /// Blocks still to do that only this phone has yet, by name alone: one carried over with no signal
+        /// has its new day only here.
         private let waiting: Set<String>
         /// Every block, done ones too, by day and name, as the server ties the two.
         private let onDay: Set<String>
@@ -17,7 +18,7 @@ enum PlannerTaskRules {
             for block in blocks where block.linkType == "routine" && block.day >= today && block.state != Block.stateNotNeeded {
                 for name in [block.title, block.link ?? block.title] {
                     onDay.insert(block.day + "|" + name)
-                    if !block.isFinished { waiting.insert(name) }
+                    if !block.isFinished, block.changedAt == nil { waiting.insert(name) }
                 }
             }
             self.waiting = waiting
