@@ -104,7 +104,7 @@ struct NightStatus: View {
             if engine.notice != nil, !model.lockHoldsScreen {
                 RefusalLine(engine: engine, id: "night.notice")
             } else if engine.isOffline {
-                StatusLine(text: NightStatus.offlineLine(waiting: engine.queue.pendingCount), symbol: "wifi.slash",
+                StatusLine(text: NightStatus.offlineLine(waiting: engine.queue.pendingCount + model.capture.waiting), symbol: "wifi.slash",
                            identifier: "night.status")
             }
         }
@@ -322,7 +322,7 @@ struct NightFoldCard<Content: View>: View {
     }
 }
 
-/// Today in review: what is left over, each to tick off or carry over to the planned day, then
+/// Today in review: what is not done (some of it may still be ahead), each to tick off or carry over to the planned day, then
 /// what was done.
 struct NightReviewList: View {
     let done: [NightPlan.Past]
@@ -333,7 +333,7 @@ struct NightReviewList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            group("Left over", items: left, id: "left") { leftRow($0) }
+            group("Not done", items: left, id: "left") { leftRow($0) }
             group("Done", items: done, id: "done") { doneRow($0) }
         }
     }

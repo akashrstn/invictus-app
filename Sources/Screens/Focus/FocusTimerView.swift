@@ -211,6 +211,7 @@ struct FocusClock: View {
     var onExtend: (Int) -> Void = { _ in }
 
     @State private var turn = DialTurn()
+    /// His finger is on the dial: this goes back by itself, also when the system takes the touch away.
     @GestureState private var isHeld = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -268,11 +269,11 @@ struct FocusClock: View {
             .contentShape(Circle().inset(by: FocusClock.line / 2).stroke(lineWidth: 56))
             .highPriorityGesture(turning(left: left))
             .onChange(of: isHeld) { _, held in
-                // No end was reported: the next touch must not carry on from this one.
-                if !held, turned != nil { turn.cancel() }
+                // The touch was taken away (a call, Control Centre): no end was reported, so nothing is added.
+                if !held, turned != nil { withAnimation(Motion.settle(reduceMotion)) { turn.cancel() } }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(over ? "Time is up" : "\(state.minutesLeft(at: now)) minutes left, until \(TimelineLayout.clock(state.endsAt))")
+            .accessibilityLabel(state.spokenLeft(at: now))
             .accessibilityIdentifier("timer.clock")
             // UI tests read the whole minutes left here, as before.
             .accessibilityValue("\(state.minutesLeft(at: now))")

@@ -6,7 +6,10 @@ struct WhatToEatSheet: View {
     let meals: MealsStore
     var onClose: () -> Void = {}
 
+    @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
+    /// The Undo lines made here: the app's own are behind this sheet.
+    @State private var answers = Set<Int>()
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
     var body: some View {
@@ -41,10 +44,10 @@ struct WhatToEatSheet: View {
                             .monospacedDigit()
                             .foregroundStyle(palette.muted)
                         HStack(spacing: Tokens.Space.s2) {
-                            Button("Ate it") { meals.ate(next) }
+                            Button("Ate it") { answer(next, recipe: recipe, eaten: true) }
                                 .buttonStyle(PillButtonStyle(primary: true))
                                 .accessibilityIdentifier("whattoeat.ate")
-                            Button("Skip") { meals.skip(next) }
+                            Button("Skip") { answer(next, recipe: recipe, eaten: false) }
                                 .buttonStyle(PillButtonStyle(primary: false))
                                 .accessibilityIdentifier("whattoeat.skip")
                         }
@@ -59,7 +62,26 @@ struct WhatToEatSheet: View {
             }
             .padding(Tokens.Space.s4)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let toast = model.undo.toasts.first(where: { answers.contains($0.id) }) {
+                ToastLine(text: toast.line, id: "whattoeat.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
+                    Haptics.play(.undo)
+                    model.undo.undo(toast.id)
+                })
+                .id(toast.id)
+                .padding(Tokens.Space.s4)
+            }
+        }
         .background(palette.paper.ignoresSafeArea())
+    }
+
+    private func answer(_ meal: PlannedMeal, recipe: String, eaten: Bool) {
+        guard meals.answerNext(meal, eaten: eaten) else { return }
+        let store = meals
+        model.undo.show((eaten ? "Eaten: " : "Skipped: ") + recipe, about: meal.id) {
+            store.takeBackAnswer(meal, eaten: eaten)
+        }
+        if let made = model.undo.toast?.id { answers.insert(made) }
     }
 
     @ViewBuilder

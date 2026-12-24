@@ -9,6 +9,7 @@ struct SmallTasksView: View {
     @Environment(\.isSnapshot) private var isSnapshot
     @Query private var smallTasks: [SmallTask]
     @Query private var plannerTasks: [PlannerTask]
+    @Query private var blocks: [Block]
     @Query private var syncStates: [SyncState]
 
     @State private var title: String
@@ -61,7 +62,7 @@ struct SmallTasksView: View {
                 if plannerMode { listPicker }
                 addSection
                 if plannerMode {
-                    let groups = PlannerTaskRules.grouped(plannerTasks)
+                    let groups = PlannerTaskRules.grouped(plannerTasks, held: PlannerTaskRules.Held(blocks, today: model.openDay))
                     taskList(groups[selectedList] ?? [], id: \.id) { plannerRow($0) }
                 } else {
                     taskList(shown, id: \.id) { legacyRow($0) }
@@ -133,7 +134,8 @@ struct SmallTasksView: View {
                     .foregroundStyle(palette.ink)
                     .submitLabel(.done)
                     .focused($titleFocused)
-                    .onSubmit { titleFocused = false }
+                    // The keyboard's Done adds the task. With nothing to add (no name or no area) it only closes.
+                    .onSubmit { if canAdd { add() } else { titleFocused = false } }
                     .onChange(of: title) { _, typed in
                         let kept = SmallTaskRules.limited(typed)
                         if kept != typed { title = kept }

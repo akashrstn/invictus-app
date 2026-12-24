@@ -49,12 +49,14 @@ struct BlockCard: View {
     let role: Role
     let expanded: Bool
     let now: Date
-    /// Its time has gone while another block runs over: it waits behind that one, and is not missed yet.
-    var waits = false
     /// On paper, Start is the primary button only when no block is current; on a colour it always is.
     var startIsPrimary = true
     /// The block has steps to tick (RoutinesPayload.hasSteps): it shows Steps.
     var hasSteps = false
+    /// Today's own word on which blocks are missed and which wait; nil: by the clock alone.
+    var summary: NowSummary? = nil
+    /// What a tap does, for VoiceOver; nil: it opens and closes.
+    var tapHint: String? = nil
     var actions = BlockCardActions()
     var onToggle: () -> Void = {}
 
@@ -92,11 +94,23 @@ struct BlockCard: View {
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
     /// Its time has gone and he never started it.
-    private var isMissed: Bool { BlockCard.isMissed(block, now: now, waits: waits) }
+    var isMissed: Bool {
+        if let summary { return summary.missed.contains(block.id) }
+        return BlockCard.isMissed(block, now: now)
+    }
 
-    static func isMissed(_ block: Block, now: Date, waits: Bool = false) -> Bool {
-        guard !waits, block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
+    static func isMissed(_ block: Block, now: Date) -> Bool {
+        guard block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
         return end <= now
+    }
+
+    /// Its time has come, behind the block he is still on.
+    var isWaiting: Bool { summary?.waiting.contains(block.id) ?? false }
+
+    /// What VoiceOver and the UI tests read after the title.
+    var spokenState: String {
+        if isMissed { return "missed" }
+        return isWaiting ? "waiting" : BlockCard.stateText(block.state)
     }
 
     /// One solid colour; a fixed block has no area, so it stays paper.
@@ -120,9 +134,9 @@ struct BlockCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("block.\(block.id)")
             .accessibilityLabel(block.title)
-            .accessibilityValue(BlockCard.stateText(block.state))
-            .accessibilityHint(expanded ? "Closes it" : "Opens it")
-            .modifier(SpokenFacts(time: timeText, isMissed: isMissed))
+            .accessibilityValue(spokenState)
+            .accessibilityHint(tapHint ?? (expanded ? "Closes it" : "Opens it"))
+            .modifier(SpokenFacts(time: timeText))
             .modifier(SwipesAsActions())
 
             if expanded {
@@ -150,21 +164,18 @@ struct BlockCard: View {
         return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
     }
 
-    /// Read out with hints off too: when it is, and that it was missed.
+    /// Read out with hints off too: when it is.
     private struct SpokenFacts: ViewModifier {
         let time: String?
-        let isMissed: Bool
 
         func body(content: Content) -> some View {
             content
                 .accessibilityCustomContent(AccessibilityCustomContentKey(Text("Time"), id: "time"), time.map { Text($0) },
                                             importance: .high)
-                .accessibilityCustomContent(AccessibilityCustomContentKey(Text("Status"), id: "status"),
-                                            isMissed ? Text("Missed") : nil, importance: .high)
         }
     }
 
-    /// "done", "not needed", "started" or "planned": what VoiceOver and the UI tests read.
+    /// The word beside a block: "done", "not needed", "started" or "planned".
     static func stateText(_ state: String) -> String {
         switch state {
         case Block.stateDone: return "done"
@@ -213,7 +224,8 @@ struct BlockCard: View {
                 .contentTransition(reduceMotion ? .opacity : .numericText())
                 .padding(.horizontal, landing != nil ? Tokens.Space.s2 : 0)
                 .background { if landing != nil { Capsule().fill(palette.button).padding(.vertical, -3) } }
-            let second = Text(isMissed && landing == nil ? "Missed" : TimelineLayout.clock(stop))
+            let word: String? = landing != nil ? nil : (isMissed ? "Missed" : (isWaiting ? "Waiting" : nil))
+            let second = Text(word ?? TimelineLayout.clock(stop))
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(isMissed && landing == nil ? Tokens.warningText(scheme) : softInk)
             let layout = stacked ? AnyLayout(HStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 2))

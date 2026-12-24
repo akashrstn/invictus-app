@@ -191,6 +191,9 @@ struct RanOverSheet: View {
     let onPush: (DayPush.Reach) -> Void
     let onChoose: () -> Void
     let onLeave: () -> Void
+    /// "Essay done" and its Undo: the message at the foot of Today is under this sheet.
+    var endedLine: String? = nil
+    var onUndo: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -224,10 +227,16 @@ struct RanOverSheet: View {
             .padding(.top, Tokens.Space.s4)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let endedLine {
+                ToastLine(text: endedLine, id: "ranOver.toast", actionTitle: "Undo", action: onUndo)
+                    .padding(Tokens.Space.s4)
+            }
+        }
         .background(palette.paper.ignoresSafeArea())
     }
 
-    /// "Dam case study went into Lunch, which now starts 20 min late."
+    /// "Dam case study went into Lunch, which is now 20 min late."
     static func detail(title: String, push: DayPush) -> String {
         guard let next = push.moves.first?.title ?? push.unplaced.first else { return title }
         return "\(title) went into \(next), which is now \(TimelineLayout.durationText(minutes: push.minutes)) late."

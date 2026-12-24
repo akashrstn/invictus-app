@@ -214,7 +214,7 @@ struct SettingsView: View {
     }
 }
 
-/// Days until the app's signature runs out, a 7-day strip and "By Fri 4 Dec".
+/// Days until the app's signature runs out, a 7-day strip and "By Fri 4 Dec, 10:00".
 /// Close to expiry (2 days or fewer) the card is outlined in crimson, never filled.
 struct SignatureCard: View {
     let clock: SignatureClock
@@ -224,16 +224,16 @@ struct SignatureCard: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let days = clock.daysLeft(now: now)
+        let headline = clock.headline(now: now)
         let warning = clock.isWarning(now: now)
         let accent = warning ? Tokens.warningText(scheme) : palette.ink
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                Text("\(days)")
+                Text(headline.lead)
                     .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .monospacedDigit()
                     .foregroundStyle(accent)
-                Text(days == 1 ? "day until the app needs refreshing" : "days until the app needs refreshing")
+                Text(headline.rest)
                     .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.ink)
             }

@@ -30,12 +30,11 @@ struct WidgetSnapshot: Codable, Equatable {
     /// day without the app writing again (older snapshots have none: then current and next).
     var later: [Item]? = nil
 
-    /// From the day's blocks not yet finished (any order): the one on at `date`, the first one
-    /// starting after it, and all of them that have not ended.
+    /// From the day's blocks not yet finished (any order): the one on at `date`, the one next, and all
+    /// of them that have not ended.
     static func make(items: [Item], at date: Date) -> WidgetSnapshot {
         let sorted = items.sorted { $0.start < $1.start }
-        let next = sorted.first { $0.start > date }
-        return WidgetSnapshot(current: onNow(sorted, at: date), next: next, writtenAt: date,
+        return WidgetSnapshot(current: onNow(sorted, at: date), next: next(sorted, at: date), writtenAt: date,
                               later: sorted.filter { $0.staysUntil > date })
     }
 
@@ -45,17 +44,22 @@ struct WidgetSnapshot: Codable, Equatable {
             ?? items.first { $0.start <= date && date < $0.end }
     }
 
+    /// The first other one with time left: starting later, or waiting behind the one that runs over,
+    /// as Today's list has it.
+    private static func next(_ items: [Item], at date: Date) -> Item? {
+        let current = onNow(items, at: date)
+        return items.first { $0 != current && $0.end > date }
+    }
+
     private var all: [Item] {
         if let later, !later.isEmpty { return later }
         return [current, next].compactMap { $0 }
     }
 
-    /// What to show at a later moment from the same snapshot: whichever block is on, and the
-    /// first one starting after that moment.
+    /// What to show at a later moment from the same snapshot: whichever block is on, and the next one.
     func shown(at date: Date) -> (now: Item?, next: Item?) {
         let items = all
-        let after = items.first { $0.start > date }
-        return (WidgetSnapshot.onNow(items, at: date), after)
+        return (WidgetSnapshot.onNow(items, at: date), WidgetSnapshot.next(items, at: date))
     }
 
     /// The moments after `date` when what the widget shows changes, in order.

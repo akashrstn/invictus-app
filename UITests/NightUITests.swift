@@ -251,6 +251,10 @@ final class NightUITests: XCTestCase {
         carry.tap()
         waitGone(carry)
         XCTAssertTrue(onTheDay(gym, in: app).waitForExistence(timeout: 20), "\(gym) is not on tomorrow")
+        let undo = app.buttons["night.toast.action"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(carry.waitForExistence(timeout: 10), "Undo did not put it back")
     }
 
     /// Up two rows on the wheel, half an hour later (36 points a row; it may roll on a row).
@@ -324,9 +328,24 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(bin.waitForExistence(timeout: 15))
         TodayUITests.scrollTo(bin, in: app, above: 300)
         bin.tap()
+        // Nothing brings this one back, so it asks first.
+        let sure = app.buttons["Bin it"]
+        XCTAssertTrue(sure.waitForExistence(timeout: 5))
+        sure.tap()
         if !loft.waitForNonExistence(timeout: 15) {
             print("screen missing: the binned item is still there; bin at \(bin.frame)\n\(app.debugDescription)")
             XCTFail("the binned item is still listed")
         }
+
+        // A capture can come back.
+        let capture = app.descendants(matching: .any)["night.review.item.rvc-cap-seed-1"]
+        let binCapture = app.buttons["night.review.rvc-cap-seed-1.bin"]
+        TodayUITests.scrollTo(binCapture, in: app, above: 300)
+        binCapture.tap()
+        XCTAssertTrue(capture.waitForNonExistence(timeout: 10))
+        let undo = app.buttons["night.toast.action"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(capture.waitForExistence(timeout: 10))
     }
 }

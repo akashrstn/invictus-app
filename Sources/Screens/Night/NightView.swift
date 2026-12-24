@@ -212,9 +212,11 @@ struct NightView: View {
         let day = dayBlocks()
         return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             NightHeading(text: "The day", id: "night.day.heading")
-            AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end, moves: moves) { block in
+            AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end,
+                       timerEnd: model.focus.timer?.endsAt, moves: moves) { block in
                 // Tapping a block offers another time: nothing on it can be started or ticked yet.
                 BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
+                          tapHint: canMove(block) ? "Reschedules it" : "",
                           onToggle: { if canMove(block) { rescheduleId = block.id } })
             }
             .accessibilityElement(children: .contain)
@@ -246,14 +248,23 @@ struct NightView: View {
     }
 
     /// The time already taken, read fresh from the store so quick taps never land on each other.
-    private func busy(except id: String? = nil) -> [DayMoves.Span] {
-        let all = (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks
-        let held = all.filter { $0.day == target && $0.state != Block.stateNotNeeded }
+    private func busy(on other: String? = nil, except id: String? = nil) -> [DayMoves.Span] {
+        let day = other ?? target
+        let held = stored(on: day)
         let spans = held.filter { $0.id != id }.compactMap { block -> DayMoves.Span? in
             guard let start = block.start, let end = block.end else { return nil }
             return (start, end)
         }
-        return spans + missingEvents(held).map { ($0.start, $0.end) }
+        // A timer that runs past midnight, or into a day being planned while it is on.
+        let running = model.focus.timer.map { [$0.span] } ?? []
+        // The server only sends the events of the day being planned.
+        if day != target { return spans + running }
+        return spans + running + missingEvents(held).map { (start: $0.start, end: $0.end) }
+    }
+
+    private func stored(on day: String) -> [Block] {
+        let all = (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks
+        return all.filter { $0.day == day && $0.state != Block.stateNotNeeded }
     }
 
     private func canMove(_ block: Block) -> Bool { block.state == Block.statePlanned && block.kind != "fixed" }
@@ -322,14 +333,35 @@ struct NightView: View {
         return false
     }
 
-    /// Off this day and onto the one after it.
-    private func moveToNextDay(_ block: Block) {
-        guard let engine = model.engine else { return }
-        let title = block.title
-        withAnimation(Motion.state(reduceMotion)) {
-            engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
+    /// Off this day and onto the one after it. Not for a daily routine, which is there already.
+    private func nextDayAction(_ block: Block) -> (() -> Void)? {
+        if block.linkType == "routine", model.routines.payload.routine(named: block.link, title: block.title)?.isDaily == true { return nil }
+        return {
+            Haptics.play(.drop)
+            sendOn(block, says: "\(block.title) moved to \(dayAfter)")
+            rescheduleId = nil
         }
-        model.undo.show("\(title) moved to \(dayAfter)", about: block.id)
+    }
+
+    /// Onto the day after its own, in the first free time there. It shows there at once, also with no
+    /// signal, so its time does not look free.
+    private func sendOn(_ block: Block, says line: String) {
+        guard let engine = model.engine else { return }
+        let id = block.id, title = block.title
+        let newId = UUID().uuidString.lowercased()
+        let draft = ActionDraft.missedTomorrow(id, newBlockId: newId, shown: opening(after: block))
+        let queued: String? = withAnimation(Motion.state(reduceMotion)) { try? engine.queue.enqueue(draft).id }
+        guard let sent = queued else { return }
+        Task { await engine.syncNow() }
+        model.undo.show(line, about: id) {
+            engine.perform(.undoMissedTomorrow(sent, blockId: id, newBlockId: newId))
+        }
+    }
+
+    private func opening(after block: Block) -> DayMoves.Span? {
+        let day = DayKey.key(block.day, addingDays: 1)
+        return NightPlan.opening(for: block, on: day, held: stored(on: day), busy: busy(on: day),
+                                 routines: model.routines.payload, times: times, now: AppClock.now())
     }
 
     private var dayAfter: String { TodayView.weekday(dayKey: DayKey.key(target, addingDays: 1)) }
@@ -344,7 +376,7 @@ struct NightView: View {
                             nextDay: dayAfter,
                             landing: { landing(block, near: $0) },
                             onMove: { Haptics.play(.drop); move(block, to: $0); rescheduleId = nil },
-                            onTomorrow: { Haptics.play(.drop); moveToNextDay(block); rescheduleId = nil })
+                            onTomorrow: nextDayAction(block))
         }
     }
 
@@ -402,7 +434,8 @@ struct NightView: View {
     private var taskRows: [NightRow] {
         let clockDay = DayKey.key(for: AppClock.now())
         let placed = Set(ahead.compactMap(\.link))
-        let open = tasks.filter { PlannerTaskRules.isListed($0) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
+        let held = PlannerTaskRules.Held(blocks, today: today)
+        let open = tasks.filter { PlannerTaskRules.isListed($0, held: held) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
         let todos = open.map { NightPlan.ToDo(id: $0.id, title: $0.title, due: $0.dueDay, rank: $0.sortRank) }
         return NightPlan.waiting(todos, placedTitles: placed, day: target).map { NightRow(todo: $0, today: clockDay) }
     }
@@ -435,7 +468,7 @@ struct NightView: View {
         let night = self.night
         let review = NightPlan.review(past)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            fold(.review, summary: "\(review.done.count) done, \(review.left.count) left over") {
+            fold(.review, summary: "\(review.done.count) done, \(review.left.count) not done") {
                 NightReviewList(done: review.done, left: review.left, onDone: tick, onCarry: carry)
             }
             if hasExtras(night) {
@@ -445,7 +478,7 @@ struct NightView: View {
             }
             let toSort = model.engine?.toSort ?? []
             fold(.inbox, summary: toSort.isEmpty ? "Nothing needs you" : "\(toSort.count) to sort") {
-                ReviewInboxSection(needs: toSort, done: model.engine?.sortedAlone ?? [])
+                ReviewInboxSection(needs: toSort, done: model.engine?.sortedAlone ?? [], inPlan: true)
             }
         }
     }
@@ -465,23 +498,14 @@ struct NightView: View {
             .map { block in
                 NightPlan.Past(id: block.id, title: block.title, state: block.state, kind: block.kind,
                                hasChunk: block.chunkId != nil,
-                               comesBack: block.linkType == "recipe" || isRoutine(block, routines),
+                               comesBack: block.linkType == "recipe" || NightPlan.isRoutine(block, routines),
                                minutes: block.minutes)
             }
     }
 
-    /// A real routine, not a to-do (which is also placed as a routine block).
-    private func isRoutine(_ block: Block, _ routines: RoutinesPayload) -> Bool {
-        block.linkType == "routine" && routines.routine(named: block.link, title: block.title)?.isRoutine == true
-    }
-
     private func tick(_ item: NightPlan.Past) {
-        guard let engine = model.engine else { return }
-        BlockActions(engine: engine).done(item.id)
         Haptics.play(.done)
-        if let block = blocks.first(where: { $0.id == item.id }), block.linkType == "recipe" {
-            model.meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title)
-        }
+        withAnimation(Motion.state(reduceMotion)) { model.finishBlock(item.id) }
     }
 
     /// As it is in the store now: a sync can end a block while its card is in the air.
@@ -491,12 +515,9 @@ struct NightView: View {
     }
 
     private func carry(_ item: NightPlan.Past) {
-        guard let engine = model.engine, isStillLeft(item.id) else { return }
-        withAnimation(Motion.state(reduceMotion)) {
-            engine.perform(.missedTomorrow(item.id, newBlockId: UUID().uuidString.lowercased()))
-        }
+        guard isStillLeft(item.id), let block = blocks.first(where: { $0.id == item.id }) else { return }
         Haptics.play(.drop)
-        model.undo.show("Moved to \(TodayView.weekday(dayKey: target))", about: item.id)
+        sendOn(block, says: "\(item.title) carried over to \(TodayView.weekday(dayKey: target))")
     }
 
     /// Today's planned blocks whose time has gone: what the pile at the top goes through. A block still
