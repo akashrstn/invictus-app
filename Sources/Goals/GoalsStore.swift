@@ -16,7 +16,16 @@ final class GoalsStore {
     private(set) var lastFailed = false
 
     /// Fetches the goals; nil until paired.
-    @ObservationIgnored var fetch: (() async throws -> GoalsPayload)?
+    @ObservationIgnored var fetch: (() async throws -> GoalsPayload)? {
+        didSet {
+            // A request can finish after unpairing, even after the next pairing.
+            // Let the new connection refresh without waiting for the previous one.
+            connection &+= 1
+            inFlight = false
+            if fetch == nil { lastFailed = false }
+        }
+    }
+    @ObservationIgnored private var connection: UInt64 = 0
     @ObservationIgnored private let cacheURL: URL?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var inFlight = false
@@ -46,15 +55,18 @@ final class GoalsStore {
     func refresh(force: Bool = false) async {
         guard let fetch, !inFlight else { return }
         if !force, let at = cached?.fetchedAt, now().timeIntervalSince(at) < GoalsStore.minimumGap, !lastFailed { return }
+        let startedOn = connection
         inFlight = true
-        defer { inFlight = false }
+        defer { if startedOn == connection { inFlight = false } }
         do {
             // Its own task: the screen's task starts again after every sync, and cancelling the
             // request with it would count as a failed fetch.
             let fresh = try await Task { try await fetch() }.value
+            guard startedOn == connection else { return }
             set(Cached(payload: fresh, fetchedAt: now()))
             lastFailed = false
         } catch {
+            guard startedOn == connection else { return }
             lastFailed = true
         }
     }
@@ -62,12 +74,16 @@ final class GoalsStore {
     /// Refreshes now, or once the last answer is old enough, so the change behind the latest sync
     /// is never left out. Cancelled when the next sync asks again.
     func refreshWhenDue() async {
-        while inFlight, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        let startedOn = connection
+        while inFlight, startedOn == connection, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard startedOn == connection, !Task.isCancelled else { return }
         if let at = cached?.fetchedAt, !lastFailed {
             let left = GoalsStore.minimumGap - now().timeIntervalSince(at)
             if left > 0 { try? await Task.sleep(for: .seconds(min(left, GoalsStore.minimumGap))) }
         }
-        if Task.isCancelled { return }
+        guard startedOn == connection, !Task.isCancelled else { return }
         await refresh(force: true)
     }
 
