@@ -202,4 +202,37 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(MoneyFormat.lastRead("2026-12-05T21:40:00Z", fetchedAt: fetched, now: fetched),
                        "last read yesterday at 21:40")
     }
+
+    /// Model the exact ordering of unpair and a late network answer without a timing-dependent sleep.
+    func testLateAnswerCannotRestoreClearedCache() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("money-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = MoneyStore(cacheURL: url)
+        let payload = try fixturePayload()
+        store.set(.init(payload: payload, fetchedAt: Date()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        store.fetch = { @MainActor [weak store] in
+            store?.fetch = nil
+            store?.set(nil)
+            return payload
+        }
+        await store.refresh(force: true)
+        XCTAssertNil(store.payload)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testOldFailureCannotMarkNewPairingOffline() async throws {
+        let store = MoneyStore(cacheURL: nil)
+        let payload = try fixturePayload()
+        store.fetch = { @MainActor [weak store] in
+            store?.fetch = nil
+            store?.set(nil)
+            store?.fetch = { payload }
+            await store?.refresh(force: true)
+            throw APIError.offline
+        }
+        await store.refresh()
+        XCTAssertEqual(store.payload, payload)
+        XCTAssertFalse(store.lastFailed)
+    }
 }

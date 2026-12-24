@@ -82,4 +82,37 @@ final class GoalsTests: XCTestCase {
         await store.refreshWhenDue()
         XCTAssertEqual(calls, 2)
     }
+
+    /// Model the exact ordering of unpair and a late network answer without a timing-dependent sleep.
+    func testLateAnswerCannotRestoreClearedCache() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("goals-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = GoalsStore(cacheURL: url)
+        let payload = try fixturePayload()
+        store.set(.init(payload: payload, fetchedAt: Date()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        store.fetch = { @MainActor [weak store] in
+            store?.fetch = nil
+            store?.set(nil)
+            return payload
+        }
+        await store.refresh(force: true)
+        XCTAssertNil(store.payload)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testOldFailureCannotMarkNewPairingOffline() async throws {
+        let store = GoalsStore(cacheURL: nil)
+        let payload = try fixturePayload()
+        store.fetch = { @MainActor [weak store] in
+            store?.fetch = nil
+            store?.set(nil)
+            store?.fetch = { payload }
+            await store?.refresh(force: true)
+            throw APIError.offline
+        }
+        await store.refresh()
+        XCTAssertEqual(store.payload, payload)
+        XCTAssertFalse(store.lastFailed)
+    }
 }
