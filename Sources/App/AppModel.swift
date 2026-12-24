@@ -179,6 +179,7 @@ final class AppModel {
             Task { await capture.drain() }
         } else {
             engine?.sceneBecameInactive()
+            capture.saveUnsent()
         }
     }
 

@@ -27,17 +27,37 @@ final class CaptureCenter {
 
     @ObservationIgnored private let outbox: CaptureOutbox
     @ObservationIgnored private var isDraining = false
+    /// Something was added while a drain ran: it goes round once more.
+    @ObservationIgnored private var drainAgain = false
+    /// Photos added in the app and not sent yet: the first try says so when it cannot reach the server.
+    @ObservationIgnored private var fresh = Set<String>()
+    /// What was typed in the + sheet and not saved. The sheet opens with it again.
+    @ObservationIgnored var unsent: String
     @ObservationIgnored private var toastToken = 0
     @ObservationIgnored weak var engine: SyncEngine?
 
     init(outbox: CaptureOutbox = .standard) {
         self.outbox = outbox
+        self.unsent = (try? String(contentsOf: CaptureCenter.unsentFile(outbox), encoding: .utf8)) ?? ""
         self.waiting = outbox.count
     }
 
     // MARK: - Making captures
 
-    /// A thought, a task (area optional: without one it waits in the review inbox), or a typed
+    /// Beside the captures, so it is there after a relaunch too. Only .json files are captures.
+    private static func unsentFile(_ outbox: CaptureOutbox) -> URL { outbox.folder.appendingPathComponent("unsent.txt") }
+
+    func saveUnsent() {
+        let file = CaptureCenter.unsentFile(outbox)
+        if unsent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try? FileManager.default.removeItem(at: file)
+        } else {
+            try? FileManager.default.createDirectory(at: outbox.folder, withIntermediateDirectories: true)
+            try? Data(unsent.utf8).write(to: file, options: .atomic)
+        }
+    }
+
+    /// A thought, a task (area optional: without one it waits in Ideas to sort), or a typed
     /// note. Text that is only a web address is sent as a link.
     func add(kind: CaptureKind, text: String, area: String? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,13 +78,26 @@ final class CaptureCenter {
         }
     }
 
-    /// A screenshot or photo: resized, kept in the outbox, then uploaded and queued.
-    func addImage(_ data: Data, fromCamera: Bool) {
-        guard let jpeg = CaptureCenter.prepare(data) else { return }
-        _ = try? outbox.add(type: fromCamera ? "photo" : "image", image: jpeg)
+    /// A screenshot or photo: resized, kept in the outbox, then uploaded and queued. False when it is
+    /// not a picture or could not be kept.
+    @discardableResult
+    func addImage(_ data: Data, fromCamera: Bool) -> Bool {
+        guard let jpeg = CaptureCenter.prepare(data),
+              let entry = try? outbox.add(type: fromCamera ? "photo" : "image", image: jpeg) else { return false }
+        fresh.insert(entry.id)
         waiting = outbox.count
         Task { await drain() }
+        return true
     }
+
+    /// The first try did not get through: say it is safe, or it looks lost.
+    private func sayKept() {
+        guard !fresh.isEmpty else { return }
+        fresh = []
+        show(CaptureToast(id: CaptureCenter.newId(), captureId: "", line: CaptureCenter.keptLine, canUndo: false))
+    }
+
+    nonisolated static let keptLine = "Photo kept on the phone. It sends as soon as it can."
 
     nonisolated static func newId() -> String { UUID().uuidString.lowercased() }
 
@@ -83,12 +116,20 @@ final class CaptureCenter {
     /// add_capture (the action queue keeps it through a relaunch and sends it once), then removes
     /// it. Stops at the first upload that cannot reach the server, and tries again next time.
     func drain() async {
+        if isDraining { drainAgain = true }
         guard let engine, !isDraining else { return }
         isDraining = true
         defer {
             isDraining = false
             waiting = outbox.count
         }
+        repeat {
+            drainAgain = false
+            await drainOnce(engine)
+        } while drainAgain
+    }
+
+    private func drainOnce(_ engine: SyncEngine) async {
         var queued = 0
         for var entry in outbox.entries() {
             var text = entry.text
@@ -103,6 +144,7 @@ final class CaptureCenter {
                         entry.uploadName = try await engine.upload(data, contentType: "image/jpeg")
                         try? outbox.save(entry)
                     } catch {
+                        sayKept()
                         break
                     }
                 }
@@ -120,6 +162,7 @@ final class CaptureCenter {
                                                uploadName: entry.uploadName, area: entry.area)
             if engine.enqueueOnly(draft) {
                 outbox.remove(entry)
+                fresh.remove(entry.id)
                 queued += 1
             }
         }

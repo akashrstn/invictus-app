@@ -81,4 +81,33 @@ final class TabShellUITests: XCTestCase {
         // Sooner than it would go by itself: the press did it.
         XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
     }
+
+    /// Swiped away before Save, the words are there when the sheet opens again.
+    func testTypedTextIsThereWhenTheSheetOpensAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launch()
+        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20))
+        TodayUITests.openAdd("task", in: app)
+        let text = app.textViews["capture.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Post the parcel")
+        // A slow simulator may only bring the sheet down to half height at first.
+        let header = app.staticTexts["screen.capture"]
+        for _ in 0..<3 where header.exists {
+            header.swipeDown(velocity: .fast)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(text.waitForNonExistence(timeout: 10))
+
+        TodayUITests.openAdd("thought", in: app)
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(text.value as? String, "Post the parcel")
+        app.buttons["capture.save"].tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 10))
+        TodayUITests.openAdd("thought", in: app)
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["capture.save"].isEnabled, "saved text does not come back")
+    }
 }
