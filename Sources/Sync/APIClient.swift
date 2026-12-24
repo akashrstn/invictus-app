@@ -241,10 +241,12 @@ struct SyncResponse: Decodable {
     let meals: MealsPayload?
     /// The Sunday week screen's data (N9). Missing: nil, the cached copy stays.
     let week: WeekPayload?
+    /// The welcome back after a gap. Missing or null: there is none.
+    let restart: RestartPayload?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week
+        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week, restart
         case database = "db"
     }
 
@@ -266,6 +268,7 @@ struct SyncResponse: Decodable {
         routines = try? c.decodeIfPresent(RoutinesPayload.self, forKey: .routines)
         meals = try? c.decodeIfPresent(MealsPayload.self, forKey: .meals)
         week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
+        restart = try? c.decodeIfPresent(RestartPayload.self, forKey: .restart)
     }
 }
 

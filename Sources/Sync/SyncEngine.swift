@@ -22,6 +22,8 @@ final class SyncEngine {
     private(set) var isSyncing = false
     /// The night screen's data from the last sync (kept in SyncState, so it shows offline).
     private(set) var night: NightPayload = .empty
+    /// The welcome back after a gap, while there is one (kept in SyncState too).
+    private(set) var restart: RestartPayload?
 
     let queue: ActionQueue
 
@@ -79,6 +81,7 @@ final class SyncEngine {
         let saved = (try? context.fetch(FetchDescriptor<SyncState>()))?.first
         self.lastSyncedAt = saved?.lastSyncedAt
         self.night = NightPayload.fromCache(saved?.nightJSON)
+        self.restart = RestartPayload.fromCache(saved?.restartJSON)
     }
 
     // MARK: - Sync
@@ -441,6 +444,9 @@ final class SyncEngine {
             state.nightJSON = nightNow.cacheData()
             nightWritten = Written(payload: nightNow, data: state.nightJSON)
         }
+        var restartNow = response.restart
+        restartNow?.day = response.lock?.today ?? DayKey.key(for: moment)
+        if RestartPayload.fromCache(state.restartJSON) != restartNow { state.restartJSON = restartNow?.cacheData() }
         // The gym object: kept as it was when the server sends none (an older server).
         if let gym = response.gym {
             if !gymWritten.holds(gym, in: state.gymJSON) {
@@ -477,6 +483,7 @@ final class SyncEngine {
         if night != nightNow { night = nightNow }
         queue.reviewListArrived()
         if let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
+        if restart != restartNow { restart = restartNow }
         if let gym = response.gym { onGym?(gym) }
         if let routines = response.routines { onRoutines?(routines) }
         if let meals = response.meals { onMeals?(meals) }

@@ -46,11 +46,13 @@ struct ActionDraft {
     }
     /// A board chunk onto a day at a time. `title`, `kind` and `first` are only for showing it on
     /// the phone at once; the server reads its own.
-    static func placeChunk(_ chunk: NightChunk, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
-        ActionDraft(type: "place_chunks", data: ["day": day, "items": [
-            ["chunk": chunk.id, "block_id": blockId, "start_at": ISOTime.string(from: start), "minutes": minutes,
-             "title": chunk.title, "kind": chunk.kind, "first": chunk.first] as [String: Any],
-        ]])
+    /// `startsCard`: only a start on it, so ticking the block does not finish a card with more to do.
+    static func placeChunk(_ chunk: NightChunk, blockId: String, day: String, start: Date, minutes: Int,
+                           startsCard: Bool = false) -> ActionDraft {
+        var item: [String: Any] = ["chunk": chunk.id, "block_id": blockId, "start_at": ISOTime.string(from: start),
+                                   "minutes": minutes, "title": chunk.title, "kind": chunk.kind, "first": chunk.first]
+        if startsCard { item["start"] = true }
+        return ActionDraft(type: "place_chunks", data: ["day": day, "items": [item]])
     }
     /// Puts back every row an earlier action wrote. The server names a change by its audit id, which
     /// starts with the action's id. `block_id` is for the phone, which takes that block off the day.

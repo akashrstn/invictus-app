@@ -5,7 +5,7 @@ import SwiftData
 /// `-resetState` (wipe the store and the Keychain item first) and `-unpaired` (start on pairing
 /// even in fixture mode). `-fixtureOffline` makes the fixture server go offline after its first sync.
 /// `-fixtureTomorrow` starts with tomorrow holding only its routines and a fixed event, as the real
-/// server makes it a day early (read by FixtureServer). `-stage2Previews` shows the Stage 2 preview screens in Settings.
+/// server makes it a day early, and `-fixtureAway` with some quiet days behind him (read by FixtureServer). `-stage2Previews` shows the Stage 2 preview screens in Settings.
 struct LaunchOptions: Equatable {
     var fixtureServer: Bool
     var resetState: Bool

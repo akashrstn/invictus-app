@@ -40,9 +40,10 @@ final class SnapshotTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// A store filled from the fixture server (in-process, no network), and a model on it.
-    private func filledModel(plannerTasks: Bool = false, tomorrow: Bool = false) async throws -> AppModel {
+    private func filledModel(plannerTasks: Bool = false, tomorrow: Bool = false, away: Bool = false,
+                             now: @escaping () -> Date = { AppClock.now() }) async throws -> AppModel {
         let container = try makeContainer(inMemory: true)
-        let server = FixtureServer(supportsPlannerTasks: plannerTasks, tomorrow: tomorrow)
+        let server = FixtureServer(supportsPlannerTasks: plannerTasks, tomorrow: tomorrow, away: away, now: now)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: container, api: api)
@@ -75,6 +76,18 @@ final class SnapshotTests: XCTestCase {
         let morning = try XCTUnwrap(DayKey.date(day: day, hour: 8, minute: 20))
         let view = TodayView(now: morning).environment(model).modelContainer(model.container)
         assertRendered(Snapshot.write(view, name: "today-morning"))
+    }
+
+    /// Back after some quiet days, in the gap before the gym: the welcome back stands where the Now card does.
+    func testTodayWelcomeBack() async throws {
+        let moment = try XCTUnwrap(DayKey.date(day: DayKey.key(for: Date()), hour: 16, minute: 10))
+        let model = try await filledModel(away: true, now: { moment })
+        let payload = RestartPayload.fromCache(try SyncState.current(in: model.container.mainContext).restartJSON)
+        let back = try XCTUnwrap(WelcomeBack.make(payload, blocks: try model.container.mainContext.fetch(FetchDescriptor<Block>()),
+                                                  day: DayKey.key(for: moment), now: moment, until: moment.addingTimeInterval(6 * 3600)))
+        let view = WelcomeBackCard(back: back, today: DayKey.key(for: moment), onStart: { _ in }, onElse: {}, onNotNow: {})
+            .padding(Tokens.Space.s4)
+        assertRendered(Snapshot.write(view, name: "today-back"))
     }
 
     /// The day times: the morning question, the two tiles before he set any, the single row after,

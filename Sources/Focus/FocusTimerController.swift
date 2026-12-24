@@ -209,6 +209,17 @@ final class FocusTimerController {
         scheduleEnd(state)
     }
 
+    /// The server turned down the block the timer is on (its card was finished on the laptop, say): the
+    /// block is gone, so its timer stops. After the refusal is dealt with, since this queues an action.
+    func refused(_ draft: ActionDraft) {
+        guard draft.type == "place_chunks", let id = timer?.blockId,
+              let items = draft.data["items"] as? [[String: Any]], items.contains(where: { $0["block_id"] as? String == id }) else { return }
+        Task { @MainActor in
+            guard timer?.blockId == id else { return }
+            finish(outcome: "stopped") { _ in }
+        }
+    }
+
     /// Today's replan sheet should open (set by the timer's Replan, cleared by Today).
     var replanRequested = false
 

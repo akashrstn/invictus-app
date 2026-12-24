@@ -55,6 +55,9 @@ struct TodayView: View {
     @State private var sight = LeadSight()
     /// Set once he has swiped or dragged a block, so the hint goes.
     @AppStorage("today.moveHintSeen") private var moveHintSeen = false
+    /// The day he answered the welcome back, with a start or with Not now.
+    @AppStorage(TodayView.backAwayKey) private var backAwayDay = ""
+    static let backAwayKey = "today.backAwayDay"
 
     struct RanOver: Identifiable {
         let id: String
@@ -194,6 +197,9 @@ struct TodayView: View {
         // By the clock: opening tomorrow early makes nothing overdue.
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
+        let back = offersNewDay || model.focus.timer != nil || backAwayDay == dayKey ? nil
+            : WelcomeBack.make(model.engine?.restart, blocks: today, day: dayKey, now: now,
+                               until: dayEnd(dayKey) ?? now)
         let onNowBlock = summary.isCurrentLead ? today.first { $0.id == summary.featuredId } : nil
         // The ruler is always of the day by the clock, also while the old day still shows above it.
         let rulerDay = TodayView.rulerDay(shown: dayKey, clock: clockDay)
@@ -222,11 +228,22 @@ struct TodayView: View {
                 }
                 TodayTimes(day: rulerDay, now: now, spans: rulerSpans(rulerBlocks),
                            left: TodayView.blocksAhead(rulerBlocks, now: now, summary: rulerSummary).count)
-                if !(offersNewDay && !TodayView.anythingLeft(summary)) {
+                if let back {
+                    WelcomeBackCard(back: back, today: clockDay,
+                                    onStart: { item in
+                                        guard let engine = model.engine else { return }
+                                        backAwayDay = dayKey
+                                        model.startTimer(blockId: engine.putNow(item, in: back, now: currentNow))
+                                    },
+                                    onElse: { slot = Slot(start: DayMoves.roundedUp(now.addingTimeInterval(60)), end: back.end) },
+                                    onNotNow: { withAnimation(Motion.state(reduceMotion)) { backAwayDay = dayKey } })
+                        .transition(.opacity)
+                } else if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     // With tomorrow open already, the day after it is not "tomorrow".
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
                 }
-                if !summary.missed.isEmpty && !isOver {
+                // Not under the welcome back: he has just come back, and it asks for one thing.
+                if back == nil && !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
                               urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })

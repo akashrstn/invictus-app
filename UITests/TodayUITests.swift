@@ -203,3 +203,54 @@ final class ReplanUITests: XCTestCase {
         waitForExpectations(timeout: 15)
     }
 }
+
+/// Back after some quiet days, at 16:10, with the gym at 17:00: Today leads with the welcome back.
+final class WelcomeBackUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10", "-fixtureAway"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["back.title"].waitForExistence(timeout: 30))
+        return app
+    }
+
+    private func waitGone(_ element: XCUIElement) {
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
+        waitForExpectations(timeout: 10)
+    }
+
+    /// One tap puts the card on now and opens its timer; the welcome back does not return.
+    func testOneTapStartsTheFirstStep() {
+        let app = launch()
+        let row = app.buttons["back.start.cmoda-03"]
+        XCTAssertTrue(row.label.contains("Do question 1 on paper"))
+        XCTAssertTrue(row.label.contains("Due in 9 days"))
+        TodayUITests.scrollTo(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 10))
+        app.buttons["timer.close"].tap()
+        let title = app.staticTexts["now.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "Module A: practice set 3")
+        XCTAssertFalse(app.staticTexts["back.title"].exists)
+    }
+
+    func testSomethingElseOpensTheSlotAndNotNowClosesTheCard() {
+        let app = launch()
+        let other = app.buttons["back.else"]
+        TodayUITests.scrollTo(other, in: app)
+        other.tap()
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
+        app.swipeDown(velocity: .fast)
+        waitGone(app.staticTexts["screen.fill"])
+        let notNow = app.buttons["back.notNow"]
+        TodayUITests.scrollTo(notNow, in: app)
+        notNow.tap()
+        waitGone(app.staticTexts["back.title"])
+        XCTAssertEqual(app.staticTexts["now.title"].label, "Gym: upper body")
+    }
+}

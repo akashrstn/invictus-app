@@ -24,6 +24,7 @@ struct InvictusApp: App {
             UserDefaults.standard.removeObject(forKey: FocusTimerController.defaultsKey)
             UserDefaults.standard.removeObject(forKey: DayTimesKeys.morningAnswered)
             UserDefaults.standard.removeObject(forKey: DayTimesKeys.kept)
+            UserDefaults.standard.removeObject(forKey: TodayView.backAwayKey)
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)
