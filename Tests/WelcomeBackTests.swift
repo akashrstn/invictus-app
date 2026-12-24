@@ -71,8 +71,12 @@ final class WelcomeBackTests: XCTestCase {
 
     // MARK: - Synced, and started
 
+    /// Held for the whole test: a fixture server that is let go of stops answering.
+    private var servers: [FixtureServer] = []
+
     private func synced(at moment: Date) async throws -> SyncEngine {
         let server = FixtureServer(away: true, now: { moment })
+        servers.append(server)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api, now: { moment })
