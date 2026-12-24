@@ -129,7 +129,8 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // The gym's own bar shows the rest; a banner would cover the way back.
+        notification.request.identifier == GymRestTimer.endNotificationId ? [.sound] : [.banner, .sound]
     }
 
     @MainActor private func openNight() {

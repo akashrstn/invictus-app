@@ -145,7 +145,11 @@ struct GymExerciseScreen: View {
 
                 if slot.isPickOne {
                     GymChoiceBar(label: "Exercise", options: slot.options, title: { $0 }, selected: gym.chosen(slot),
-                                 accent: accent) { gym.swap(slot: slot, to: $0, split: split.name) }
+                                 accent: accent) { pick in
+                        gym.swap(slot: slot, to: pick, split: split.name)
+                        // The rest named the other one as what comes next.
+                        if model.rest.rest?.next == name { model.rest.setNext(pick) }
+                    }
                     .accessibilityIdentifier("gym.pick")
                 }
 

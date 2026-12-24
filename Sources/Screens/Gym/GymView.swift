@@ -93,7 +93,7 @@ struct GymView: View {
         .onChange(of: isRouteLost(gym)) { _, lost in
             if lost { route = .split }
         }
-        // A tap when the rest ends with the app open; the notification covers a locked phone.
+        // A tap when the rest ends with the app open; the notification adds its sound, and covers a locked phone.
         .task(id: model.rest.rest?.endsAt) { await restEnds() }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
@@ -203,7 +203,7 @@ struct GymSplitScreen: View {
         let accent = GymAccent.color(for: split.name, index: splits.firstIndex(of: split) ?? 0)
         let done = gym.doneCount(split)
         let total = split.slots.count
-        let running = gym.session.map { $0.isRunning && $0.split == split.name } ?? false
+        let running = gym.isTraining(split)
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 HStack(alignment: .firstTextBaseline) {

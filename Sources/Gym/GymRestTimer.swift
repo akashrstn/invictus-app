@@ -32,13 +32,14 @@ struct GymRest: Codable, Equatable {
 final class GymRestTimer {
     static let restKey = "gym.rest"
     static let lengthsKey = "gym.rest.lengths"
-    static let endNotificationId = "gym.rest.end"
+    nonisolated static let endNotificationId = "gym.rest.end"
     /// Two minutes until he changes it.
     static let usual = 120
     static let step = 15
     static let range = 15...600
-    /// "Rest is over" goes by itself after this long.
-    static let lingers: TimeInterval = 120
+    /// "Rest is over" goes by itself after this long. Late enough that the rows under it do not move
+    /// up while he is reaching for one.
+    static let lingers: TimeInterval = 600
 
     private(set) var rest: GymRest?
     /// Exercise name -> seconds.
@@ -67,6 +68,7 @@ final class GymRestTimer {
     /// A set was saved. `next` nil: nothing is left to rest for.
     func start(exercise: String, setNo: Int, next: String?) {
         guard let next else { return stop() }
+        clearDelivered()
         rest = GymRest(exercise: exercise, setNo: setNo, next: next, startedAt: now(), seconds: length(for: exercise))
         save()
         scheduleEnd()
@@ -89,6 +91,16 @@ final class GymRestTimer {
         rest = nil
         save()
         cancelEnd()
+        clearDelivered()
+    }
+
+    /// What follows has changed: he picked the other exercise, or took a set back.
+    func setNext(_ next: String?) {
+        guard var current = rest, let next, current.next != next else { return }
+        current.next = next
+        rest = current
+        save()
+        scheduleEnd()
     }
 
     /// The set was taken back, so there is nothing to rest from.
@@ -137,6 +149,13 @@ final class GymRestTimer {
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: GymRestTimer.endNotificationId, content: message, trigger: trigger)) { _ in }
+    }
+
+    /// An old "Rest is over" on the lock screen.
+    private func clearDelivered() {
+        guard systemFeatures else { return }
+        UNUserNotificationCenter.current()
+            .removeDeliveredNotifications(withIdentifiers: [GymRestTimer.endNotificationId])
     }
 
     private func cancelEnd() {

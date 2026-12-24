@@ -308,6 +308,11 @@ final class GymTests: XCTestCase {
             for setNo in 1...slot.plannedSets { gym.log(exercise: gym.chosen(slot), setNo: setNo, reps: 4, weight: nil, split: "Pull") }
         }
         XCTAssertNil(gym.whatIsNext(after: row, in: pull))
+
+        XCTAssertTrue(gym.isTraining(pull))
+        XCTAssertFalse(gym.isTraining(try split(payload, "Push")))
+        gym.end()
+        XCTAssertFalse(gym.isTraining(pull), "a set filled in after Finish starts no rest")
     }
 
     func testRestCountsDownAndKeepsTheLengthHeGivesAnExercise() {
@@ -345,6 +350,13 @@ final class GymTests: XCTestCase {
         rest.start(exercise: "Cable row", setNo: 2, next: "Set 3 of Cable row")
         rest.start(exercise: "Cable row", setNo: 3, next: nil)
         XCTAssertNil(rest.rest, "the split is done")
+        rest.setNext("Cable curl")
+        XCTAssertNil(rest.rest, "nothing to rename")
+        rest.start(exercise: "Cable row", setNo: 3, next: "Weighted chin-up")
+        rest.setNext("Cable curl")
+        XCTAssertEqual(rest.rest?.next, "Cable curl")
+        rest.setNext(nil)
+        XCTAssertEqual(rest.rest?.next, "Cable curl")
     }
 
     func testRestSurvivesARelaunchUntilItIsLongOver() throws {

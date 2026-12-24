@@ -96,6 +96,7 @@ struct GymLogSetScreen: View {
                     Button("Clear") {
                         gym.clear(exercise: name, setNo: setNo, split: split.name)
                         model.rest.setCleared(exercise: name, setNo: setNo)
+                        if gym.isTraining(split) { model.rest.setNext(gym.whatIsNext(after: slot, in: split)) }
                         route = .exercise(slot: slot.key)
                     }
                     .buttonStyle(PillButtonStyle(primary: false))
@@ -107,7 +108,7 @@ struct GymLogSetScreen: View {
                     let corrects = logged.contains { $0.setNo == setNo }
                     gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
                     Haptics.play(.done)
-                    if !corrects {
+                    if !corrects, gym.isTraining(split) {
                         model.rest.start(exercise: name, setNo: setNo, next: gym.whatIsNext(after: slot, in: split))
                     }
                     route = setNo < planned ? .log(slot: slot.key, setNo: setNo + 1) : .exercise(slot: slot.key)

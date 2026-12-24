@@ -240,6 +240,11 @@ final class GymStore {
         return nextSlot(split).map { chosen($0.slot) }
     }
 
+    /// `split` is the one being trained: a set filled in after Finish, or on another split, has no rest.
+    func isTraining(_ split: GymSplit) -> Bool {
+        session.map { $0.isRunning && $0.split == split.name } ?? false
+    }
+
     /// The target for a set: the accepted or suggested weight and reps.
     func target(for slot: GymSlot, exercise name: String) -> GymSet {
         let ex = exercise(name)

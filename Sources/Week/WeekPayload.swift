@@ -3,7 +3,7 @@ import Foundation
 /// The `week` object of a sync answer (N9): the Sunday week screen's data for the Monday to
 /// Sunday week that today falls in. Read leniently like the night object: a missing or unreadable
 /// part is empty, so an older server (no `week` at all) gives `WeekPayload.empty`.
-/// The gym count is never here: it shows only in Obsidian (spec D63).
+/// The gym count is never here: the Gym tab has it (24 Dec; Obsidian only until then, D63).
 struct WeekPayload: Codable, Equatable {
     /// The week's Monday, "YYYY-MM-DD". Empty when the server sent none.
     var week: String
