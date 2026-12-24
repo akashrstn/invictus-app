@@ -376,6 +376,6 @@ struct NightTray: View {
             .accessibilityIdentifier("night.\(row.id).time")
         }
         .frame(width: 236)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(area.fill(palette)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(area.fill(palette)))
     }
 }
