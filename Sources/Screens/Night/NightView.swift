@@ -54,16 +54,24 @@ struct NightView: View {
     /// The day being planned.
     private var target: String { OpenDay.following(today, now: AppClock.now()) }
 
+    /// The planned day as he would say it.
+    private var nextWord: String {
+        target == DayKey.key(DayKey.key(for: AppClock.now()), addingDays: 1) ? "Tomorrow" : TodayView.weekday(dayKey: target)
+    }
+
     private var times: DayTimes { DayTimes(rows: dayRows, settings: settings) }
 
     // MARK: - Page
 
     var body: some View {
+        // Worked out once a pass: every sync runs this again.
+        let chunks = chunkRows, past = self.past, left = leftOver(past)
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 header
-                LeftOverDeck(items: leftOver, nextDay: TodayView.weekday(dayKey: target), onCarry: carry, onDrop: drop)
-                    .animation(Motion.settle(reduceMotion), value: leftOver)
+                LeftOverDeck(items: left, nextDay: TodayView.weekday(dayKey: target), nextWord: nextWord,
+                             onCarry: carry, onDrop: drop)
+                    .animation(Motion.settle(reduceMotion), value: left)
                 NightTimes(day: target)
                 OverflowRow(day: target, now: AppClock.now(), nextDay: dayAfter)
                 NightStatus()
@@ -71,8 +79,8 @@ struct NightView: View {
                     BannerCard(text: special)
                 }
                 dayList
-                waiting
-                folds
+                waiting(chunks)
+                folds(past)
                 if onClose == nil { doneButton }
             }
             .padding(Tokens.Space.s4)
@@ -82,10 +90,16 @@ struct NightView: View {
         }
         .background(palette.paper.ignoresSafeArea())
         .statusBarPaper(palette.paper)
+        // Over the page, not in the foot: a message must not push what he is holding up the screen.
+        .overlay(alignment: .bottom) { message }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if onClose != nil { foot }
+            if onClose != nil { foot(chunks) }
         }
         .animation(Motion.state(reduceMotion), value: model.undo.toast)
+        .onAppear {
+            // Only the newest message shows here: none may stay because the pile was open on Today.
+            model.undo.close()
+        }
         .task { sendWaitingPicks() }
         .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
             // Tall enough that "Move to" shows without a drag.
@@ -146,20 +160,23 @@ struct NightView: View {
         }
     }
 
-    /// Always in reach. The shell's own undo line is behind this screen when Today opened it, so
-    /// the line shows here.
-    private var foot: some View {
-        VStack(spacing: Tokens.Space.s2) {
-            if let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
-                    Haptics.play(.undo)
-                    model.undo.undo()
-                })
+    /// The shell's own undo line is behind this screen when Today opened it, so the line shows here.
+    @ViewBuilder
+    private var message: some View {
+        if onClose != nil, let toast = model.undo.toast {
+            ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil,
+                      action: { model.undo.press(toast.id) })
                 .id(toast.id)
                 .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Space.s2)
                 .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
-            }
-            if showsTray {
+        }
+    }
+
+    /// Always in reach.
+    private func foot(_ chunkRows: [NightRow]) -> some View {
+        VStack(spacing: Tokens.Space.s2) {
+            if showsTray(chunkRows) {
                 NightTray(rows: chunkRows, onPlace: { place($0) }, onTime: { timing = $0 })
             }
             doneButton
@@ -180,7 +197,9 @@ struct NightView: View {
 
     /// The boards' next chunks stay at the foot, in reach while he looks at the day. In the page itself
     /// at the largest text sizes and under the evening lock, where the + is at the foot.
-    private var showsTray: Bool { onClose != nil && !typeSize.isAccessibilitySize && !chunkRows.isEmpty }
+    private func showsTray(_ chunkRows: [NightRow]) -> Bool {
+        onClose != nil && !typeSize.isAccessibilitySize && !chunkRows.isEmpty
+    }
 
     // MARK: - The day
 
@@ -268,10 +287,11 @@ struct NightView: View {
     private func move(_ block: Block, to start: Date) {
         guard let engine = model.engine, let from = block.start, let end = block.end, start != from else { return }
         let id = block.id, title = block.title
-        withAnimation(Motion.state(reduceMotion)) {
+        // The spring a dragged card lands on, so it and the rows around it move as one.
+        withAnimation(Motion.settle(reduceMotion)) {
             engine.perform(.moveBlock(id, start: start, end: start.addingTimeInterval(end.timeIntervalSince(from))))
         }
-        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", about: title) {
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", about: id) {
             engine.perform(.moveBlock(id, start: from, end: end))
         }
     }
@@ -282,7 +302,7 @@ struct NightView: View {
         let taskId = tasks.first { $0.title == block.link && $0.list == PlannerTaskList.todo.rawValue }?.id
         let minutes = Int(end.timeIntervalSince(start) / 60)
         let listed = withAnimation(Motion.state(reduceMotion)) { takeOff(id, engine: engine) }
-        model.undo.show("\(title) taken off the day", about: title) {
+        model.undo.show("\(title) taken off the day", about: id) {
             if listed, let taskId {
                 model.place(taskId: taskId, start: start, minutes: minutes)
             } else {
@@ -309,7 +329,7 @@ struct NightView: View {
         withAnimation(Motion.state(reduceMotion)) {
             engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
         }
-        model.undo.show("\(title) moved to \(dayAfter)", about: title)
+        model.undo.show("\(title) moved to \(dayAfter)", about: block.id)
     }
 
     private var dayAfter: String { TodayView.weekday(dayKey: DayKey.key(target, addingDays: 1)) }
@@ -323,8 +343,8 @@ struct NightView: View {
             RescheduleSheet(title: block.title, minutes: Int(end.timeIntervalSince(start) / 60), start: start, nextFree: next,
                             nextDay: dayAfter,
                             landing: { landing(block, near: $0) },
-                            onMove: { move(block, to: $0); rescheduleId = nil },
-                            onTomorrow: { moveToNextDay(block); rescheduleId = nil })
+                            onMove: { Haptics.play(.drop); move(block, to: $0); rescheduleId = nil },
+                            onTomorrow: { Haptics.play(.drop); moveToNextDay(block); rescheduleId = nil })
         }
     }
 
@@ -332,11 +352,11 @@ struct NightView: View {
 
     private static let tasksShown = 6
 
-    private var waiting: some View {
-        let chunks = chunkRows, todos = taskRows
+    private func waiting(_ chunks: [NightRow]) -> some View {
+        let todos = taskRows
         let shown = showingAllTasks ? todos : Array(todos.prefix(NightView.tasksShown))
         return VStack(alignment: .leading, spacing: Tokens.Space.s5) {
-            if !showsTray {
+            if !showsTray(chunks) {
                 VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                     NightHeading(text: "From your boards", id: "night.chunks")
                     if chunks.isEmpty {
@@ -395,7 +415,7 @@ struct NightView: View {
         let length = minutes ?? row.minutes
         guard let start = chosen ?? NightPlan.firstStart(minutes: length, window: window, busy: busy()) else {
             Haptics.play(.error)
-            model.undo.show("No \(TimelineLayout.durationText(minutes: length)) free. The clock lets you pick a shorter time.", about: row.title)
+            model.undo.show("No \(TimelineLayout.durationText(minutes: length)) free. The clock lets you pick a shorter time.", isInfo: true)
             return
         }
         let blockId: String = withAnimation(Motion.state(reduceMotion)) {
@@ -405,13 +425,13 @@ struct NightView: View {
             }
         }
         Haptics.play(.drop)
-        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))", about: row.title) { takeOff(blockId, engine: engine) }
+        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))", about: blockId) { takeOff(blockId, engine: engine) }
     }
 
     // MARK: - Folded
 
     @ViewBuilder
-    private var folds: some View {
+    private func folds(_ past: [NightPlan.Past]) -> some View {
         let night = self.night
         let review = NightPlan.review(past)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -445,7 +465,8 @@ struct NightView: View {
             .map { block in
                 NightPlan.Past(id: block.id, title: block.title, state: block.state, kind: block.kind,
                                hasChunk: block.chunkId != nil,
-                               comesBack: block.linkType == "recipe" || isRoutine(block, routines))
+                               comesBack: block.linkType == "recipe" || isRoutine(block, routines),
+                               minutes: block.minutes)
             }
     }
 
@@ -463,28 +484,34 @@ struct NightView: View {
         }
     }
 
+    /// As it is in the store now: a sync can end a block while its card is in the air.
+    private func isStillLeft(_ id: String) -> Bool {
+        let all = (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks
+        return all.first { $0.id == id }.map { !$0.isFinished } ?? false
+    }
+
     private func carry(_ item: NightPlan.Past) {
-        guard let engine = model.engine else { return }
+        guard let engine = model.engine, isStillLeft(item.id) else { return }
         withAnimation(Motion.state(reduceMotion)) {
             engine.perform(.missedTomorrow(item.id, newBlockId: UUID().uuidString.lowercased()))
         }
         Haptics.play(.drop)
-        model.undo.show("\(item.title) carried over to \(TodayView.weekday(dayKey: target))", about: item.title)
+        model.undo.show("Moved to \(TodayView.weekday(dayKey: target))", about: item.id)
     }
 
     /// Today's planned blocks whose time has gone: what the pile at the top goes through. A block still
     /// ahead is not left over yet.
-    private var leftOver: [NightPlan.Past] {
+    private func leftOver(_ past: [NightPlan.Past]) -> [NightPlan.Past] {
         let now = AppClock.now()
         let gone = Set(blocks.filter { $0.day == today && ($0.end.map { $0 <= now } ?? false) }.map(\.id))
         return NightPlan.review(past).left.filter { $0.canCarry && gone.contains($0.id) }
     }
 
     private func drop(_ item: NightPlan.Past) {
-        guard let engine = model.engine else { return }
+        guard let engine = model.engine, isStillLeft(item.id) else { return }
         withAnimation(Motion.state(reduceMotion)) { BlockActions(engine: engine).notNeeded(item.id) }
         Haptics.play(.drop)
-        model.undo.show("\(item.title) not needed", about: item.title) { BlockActions(engine: engine).notDone(item.id) }
+        model.undo.show("\(item.title) not needed", about: item.id) { BlockActions(engine: engine).notDone(item.id) }
     }
 
     private func hasExtras(_ night: NightPayload) -> Bool {
@@ -532,6 +559,11 @@ struct NightView: View {
     }
 }
 
+extension NightView: Equatable {
+    /// Today, behind it, is redrawn by every sync and makes this again each time: only the day counts.
+    nonisolated static func == (lhs: NightView, rhs: NightView) -> Bool { lhs.openDay == rhs.openDay }
+}
+
 /// A short line over the bottom of the screen.
 struct ToastLine: View {
     let text: String
@@ -542,16 +574,20 @@ struct ToastLine: View {
     /// Older messages wait behind this one: VoiceOver's way to them.
     var onShowAll: (() -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s3) {
+        // At the largest text sizes Undo goes under the words, which then show whole.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: Tokens.Space.s3))
+        layout {
             if let onShowAll {
                 words(palette).accessibilityAction(named: "Show all messages", onShowAll)
             } else {
                 words(palette)
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if let actionTitle {
                 Button(actionTitle, action: action)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
@@ -561,7 +597,7 @@ struct ToastLine: View {
             }
         }
         .padding(.horizontal, Tokens.Space.s4)
-        .frame(minHeight: Tokens.Size.control)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
         .padding(.vertical, Tokens.Space.s1)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.button))
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
@@ -571,7 +607,8 @@ struct ToastLine: View {
         Text(text)
             .scaledFont(Tokens.Text.md, weight: .semibold)
             .foregroundStyle(palette.buttonInk)
-            .lineLimit(2)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(id)
     }
 }

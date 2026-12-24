@@ -49,6 +49,8 @@ struct BlockCard: View {
     let role: Role
     let expanded: Bool
     let now: Date
+    /// Its time has gone while another block runs over: it waits behind that one, and is not missed yet.
+    var waits = false
     /// Start is the screen's primary button only when no block is current.
     var startIsPrimary = true
     /// The block has steps to tick (RoutinesPayload.hasSteps): it shows Steps.
@@ -72,9 +74,12 @@ struct BlockCard: View {
         case "recipe": return "Meal"
         case "routine": return "Routine"
         case "split": return "Gym"
-        default: break
+        default: return BlockCard.kindWord(block.kind)
         }
-        switch block.kind {
+    }
+
+    static func kindWord(_ kind: String) -> String {
+        switch kind {
         case "study": return "Study"
         case "health": return "Health"
         case "free": return "Free"
@@ -87,8 +92,10 @@ struct BlockCard: View {
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
     /// Its time has gone and he never started it.
-    private var isMissed: Bool {
-        guard block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
+    private var isMissed: Bool { BlockCard.isMissed(block, now: now, waits: waits) }
+
+    static func isMissed(_ block: Block, now: Date, waits: Bool = false) -> Bool {
+        guard !waits, block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
         return end <= now
     }
 
@@ -114,7 +121,8 @@ struct BlockCard: View {
             .accessibilityIdentifier("block.\(block.id)")
             .accessibilityLabel(block.title)
             .accessibilityValue(BlockCard.stateText(block.state))
-            .accessibilityHint(timeText.map { "\($0). " } ?? "")
+            .accessibilityHint(expanded ? "Closes it" : "Opens it")
+            .modifier(SpokenFacts(time: timeText, isMissed: isMissed))
             .modifier(SwipesAsActions())
 
             if expanded {
@@ -139,7 +147,21 @@ struct BlockCard: View {
     /// "08:00 to 09:30", read by VoiceOver with the block.
     private var timeText: String? {
         guard let start = block.start, let end = block.end else { return nil }
-        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))" + (expanded ? ", tap to close" : ", tap to open")
+        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
+    }
+
+    /// Read out with hints off too: when it is, and that it was missed.
+    private struct SpokenFacts: ViewModifier {
+        let time: String?
+        let isMissed: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .accessibilityCustomContent(AccessibilityCustomContentKey(Text("Time"), id: "time"), time.map { Text($0) },
+                                            importance: .high)
+                .accessibilityCustomContent(AccessibilityCustomContentKey(Text("Status"), id: "status"),
+                                            isMissed ? Text("Missed") : nil, importance: .high)
+        }
     }
 
     /// "done", "not needed", "started" or "planned": what VoiceOver and the UI tests read.

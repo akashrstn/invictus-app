@@ -232,7 +232,7 @@ final class AppModel {
         guard let block else { return }
         if isDone { markMeal(block, eaten: true) }
         let title = block.title
-        undo.show(isDone ? "\(title) done" : "\(title) taken off the day", about: title) { [weak self] in
+        undo.show(isDone ? "\(title) done" : "\(title) taken off the day", about: id) { [weak self] in
             self?.putBack(id, wasStarted: wasStarted, timer: running)
         }
     }

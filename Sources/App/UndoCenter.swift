@@ -28,6 +28,7 @@ final class UndoCenter {
     @ObservationIgnored private var subjects: [Int: String] = [:]
     @ObservationIgnored private var timers: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var count = 0
+    @ObservationIgnored private var lastPress: TimeInterval = 0
 
     /// The newest.
     var toast: Toast? { toasts.first }
@@ -36,16 +37,22 @@ final class UndoCenter {
         self.lasts = lasts
     }
 
-    /// `about` is the one thing that changed (its title). Without it the change reached further, such
-    /// as the whole day, and every older message goes.
-    func show(_ line: String, about: String? = nil, undo: (() -> Void)? = nil) {
+    /// `about` is the one thing that changed (its id: two things can share a title). Without it the
+    /// change reached further, such as the whole day, and every older message goes. `isInfo`: nothing
+    /// changed, so only the last such line goes.
+    func show(_ line: String, about: String? = nil, isInfo: Bool = false, undo: (() -> Void)? = nil) {
         count += 1
         let id = count
-        for old in toasts where about == nil || subjects[old.id] == nil || subjects[old.id] == about { forget(old.id) }
+        let subject = isInfo ? "info" : about
+        for old in toasts where subject == nil || subjects[old.id] == subject || (!isInfo && subjects[old.id] == nil) {
+            forget(old.id)
+        }
         undoActions[id] = undo
-        subjects[id] = about
+        subjects[id] = subject
         toasts.insert(Toast(id: id, line: line, canUndo: undo != nil), at: 0)
         for old in toasts.dropFirst(UndoCenter.most) { forget(old.id) }
+        // The pile he had open is gone: this one goes by itself again.
+        if toasts.count < 2 { isOpen = false }
         AccessibilityNotification.Announcement(line).post()
         expire(id)
     }
@@ -53,6 +60,15 @@ final class UndoCenter {
     /// Undoes the newest.
     func undo() {
         if let id = toast?.id { undo(id) }
+    }
+
+    /// The button. The next message slides in under his finger, so a double tap still undoes one thing.
+    func press(_ id: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastPress > 0.4 else { return }
+        lastPress = now
+        Haptics.play(.undo)
+        undo(id)
     }
 
     func undo(_ id: Int) {
@@ -117,10 +133,7 @@ struct UndoStack: View {
                 let depth = CGFloat(item.offset)
                 ToastLine(text: item.element.line, id: item.offset == 0 ? "undo.toast" : "undo.toast.\(item.offset)",
                           actionTitle: item.element.canUndo ? "Undo" : nil,
-                          action: {
-                              Haptics.play(.undo)
-                              center.undo(item.element.id)
-                          },
+                          action: { center.press(item.element.id) },
                           onShowAll: item.offset == 0 && !open && center.toasts.count > 1 ? { center.open() } : nil)
                 .scaleEffect(open ? 1 : 1 - 0.05 * depth, anchor: .top)
                 .opacity(open ? 1 : 1 - 0.3 * Double(depth))

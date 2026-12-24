@@ -171,7 +171,8 @@ struct NightWaitingRow: View {
             .accessibilityLabel("Pick a time for \(row.title)")
             .accessibilityIdentifier("night.\(row.id).time")
         }
-        .card(fill: area.fill(palette))
+        // A to-do has no area: paper, so its muted words read.
+        .card(fill: area == .neutral ? palette.paper3 : area.fill(palette))
     }
 }
 

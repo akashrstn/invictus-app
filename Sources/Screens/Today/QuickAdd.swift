@@ -268,7 +268,7 @@ struct FillSlotSheet: View {
                             ChoiceRow(title: chunk.title, value: TimelineLayout.durationText(minutes: length),
                                       symbol: "square.stack", id: "fill.chunk.\(chunk.id)") {
                                 let block = model.place(chunk: chunk, start: start, minutes: length)
-                                finished(chunk.title) { [model] in model.takeOff(block) }
+                                finished(chunk.title, about: block) { [model] in model.takeOff(block) }
                             }
                         }
                     }
@@ -280,7 +280,7 @@ struct FillSlotSheet: View {
                                       symbol: "circle", id: "fill.task.\(task.id)") {
                                 let title = task.title
                                 let block = model.place(taskId: task.id, start: start, minutes: min(minutes, room))
-                                finished(title) { [model] in model.takeOff(block) }
+                                finished(title, about: block) { [model] in model.takeOff(block) }
                             }
                         }
                     }
@@ -310,13 +310,13 @@ struct FillSlotSheet: View {
             Haptics.play(.error)
             return
         }
-        finished(title) { [model] in model.engine?.takeBack(added) }
+        finished(title, about: added.blockId) { [model] in model.engine?.takeBack(added) }
     }
 
     /// The same line as after the + sheet, with Undo.
-    private func finished(_ title: String, undo: @escaping () -> Void) {
+    private func finished(_ title: String, about block: String, undo: @escaping () -> Void) {
         Haptics.play(.drop)
-        model.undo.show(QuickWhen.added(title, start: start, today: model.openDay), about: title, undo: undo)
+        model.undo.show(QuickWhen.added(title, start: start, today: model.openDay), about: block, undo: undo)
         onClose()
     }
 }

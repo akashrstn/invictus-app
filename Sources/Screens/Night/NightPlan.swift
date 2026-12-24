@@ -113,6 +113,8 @@ enum NightPlan {
         let hasChunk: Bool
         /// A routine or a meal: tomorrow has its own.
         let comesBack: Bool
+        /// How long it was.
+        var minutes = 0
 
         /// The server moves only a planned block to the next day.
         var canCarry: Bool { state == "planned" && !comesBack }
