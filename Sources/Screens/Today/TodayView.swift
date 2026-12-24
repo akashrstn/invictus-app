@@ -60,6 +60,8 @@ struct TodayView: View {
     struct RanOver: Identifiable {
         let id: String
         let title: String
+        /// When it really began: its timer's start when that was away from its slot.
+        let start: Date
     }
 
     struct Slot: Identifiable {
@@ -723,9 +725,9 @@ struct TodayView: View {
         let now = currentNow
         guard let ended = blocks.first(where: { $0.id == id }), ended.isFinished,
               let start = ended.start, let end = ended.end,
-              ended.day == openDay(now), end < now, now < end.addingTimeInterval(NowSummary.longestOverrun),
-              DayPush.ranInto(pushItems(day: ended.day), endedStart: start, now: now) else { return }
-        ranOver = RanOver(id: id, title: ended.title)
+              let ran = NowSummary.span(ended, timer: model.endedTimer), ended.day == openDay(now),
+              DayPush.shouldAsk(pushItems(day: ended.day), planned: (start: start, end: end), ran: ran, now: now) else { return }
+        ranOver = RanOver(id: id, title: ended.title, start: ran.start)
     }
 
     private func stepsClosed() {
@@ -753,11 +755,11 @@ struct TodayView: View {
     }
 
     /// The push after a block that ended, as it comes out at `now`.
-    private func dayPush(after id: String, reach: DayPush.Reach, now: Date) -> DayPush {
-        guard let ended = blocks.first(where: { $0.id == id }), let start = ended.start else {
+    private func dayPush(after over: RanOver, reach: DayPush.Reach, now: Date) -> DayPush {
+        guard let ended = blocks.first(where: { $0.id == over.id }) else {
             return DayPush(minutes: 0, moves: [], unplaced: [])
         }
-        return DayPush.make(pushItems(day: ended.day), endedStart: start, now: QuickWhen.earliest(on: ended.day, now: now),
+        return DayPush.make(pushItems(day: ended.day), endedStart: over.start, now: QuickWhen.earliest(on: ended.day, now: now),
                             latest: QuickWhen.end(of: ended.day, after: now), reach: reach)
     }
 
@@ -767,9 +769,9 @@ struct TodayView: View {
         return TimelineView(.everyMinute) { context in
             let now = fixedNow ?? AppClock.shifted(context.date)
             RanOverSheet(title: over.title,
-                         everything: dayPush(after: over.id, reach: .everything, now: now),
-                         overlaps: dayPush(after: over.id, reach: .overlapsOnly, now: now),
-                         onPush: { push(after: over.id, reach: $0) },
+                         everything: dayPush(after: over, reach: .everything, now: now),
+                         overlaps: dayPush(after: over, reach: .overlapsOnly, now: now),
+                         onPush: { push(after: over, reach: $0) },
                          onChoose: {
                              replanAfterRanOver = true
                              ranOver = nil
@@ -785,8 +787,8 @@ struct TodayView: View {
         }
     }
 
-    private func push(after id: String, reach: DayPush.Reach) {
-        let push = dayPush(after: id, reach: reach, now: currentNow)
+    private func push(after over: RanOver, reach: DayPush.Reach) {
+        let push = dayPush(after: over, reach: reach, now: currentNow)
         // It no longer fits: the sheet stays, and shows so within the minute.
         guard let engine = model.engine, !push.moves.isEmpty, push.unplaced.isEmpty else {
             Haptics.play(.error)
@@ -798,7 +800,7 @@ struct TodayView: View {
         Haptics.play(.drop)
         Task { await engine.syncNow() }
         // A Done by mistake can still be taken back after the push.
-        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved", keeping: ranOver?.title)
+        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved", keeping: over.title)
         ranOver = nil
     }
 

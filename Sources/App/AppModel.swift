@@ -217,10 +217,15 @@ final class AppModel {
     /// Not needed, from the same places.
     func removeBlock(_ id: String) { end(id, as: .notNeeded(id)) }
 
+    /// The timer that ran on the block he ended last, if one did: when it really ran, which can be away
+    /// from its planned time. Today asks by it what to do with the blocks it ran into.
+    @ObservationIgnored private(set) var endedTimer: FocusTimerState?
+
     private func end(_ id: String, as intent: BlockIntent) {
         guard let actions = focus.actions else { return }
         let block = cachedBlock(id)
         let running = focus.timer?.blockId == id ? focus.timer : nil
+        endedTimer = running
         let wasStarted = block?.state == Block.stateStarted
         let isDone = intent == .done(id)
         if running == nil {

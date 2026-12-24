@@ -177,7 +177,7 @@ struct RanOverSheet: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 SheetHead(title: "That ran over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
                     .padding(.bottom, Tokens.Space.s1)
-                ChoiceRow(title: "Push everything back", value: "\(everything.minutes) min", symbol: "arrow.down.to.line",
+                ChoiceRow(title: "Push everything back", value: ReplanPlanner.lengthText(minutes: everything.minutes), symbol: "arrow.down.to.line",
                           id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
                     onPush(.everything)
                 }
@@ -211,9 +211,9 @@ struct RanOverSheet: View {
         .background(palette.paper.ignoresSafeArea())
     }
 
-    /// "Dam case study went into Lunch, which now starts 20 min late."
+    /// "Dam case study went into Lunch, which is now 20 min late."
     static func detail(title: String, push: DayPush) -> String {
         guard let next = push.moves.first?.title ?? push.unplaced.first else { return title }
-        return "\(title) went into \(next), which is now \(push.minutes) min late."
+        return "\(title) went into \(next), which is now \(ReplanPlanner.lengthText(minutes: push.minutes)) late."
     }
 }
