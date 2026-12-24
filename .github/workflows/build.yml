@@ -41,7 +41,7 @@ jobs:
     # 75 was too tight by 6 Dec: with 54 UI tests a green run reached the archive at 72 min and
     # was cut off there (run 47683580642), and a busy day stretches the UI tests further.
     # 23 Dec: 88 min went on tests alone, before the archive.
-    timeout-minutes: 150
+    timeout-minutes: 175
     steps:
       - uses: actions/checkout@v4
 
@@ -150,7 +150,7 @@ jobs:
       - name: Performance and evidence (fixture day)
         if: always() && inputs.only == ''
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           UDID=$(xcrun simctl list devices booted -j | python3 -c "
           import json,sys
@@ -170,6 +170,11 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
+          # Also when the step above ran out of time.
+          if [ -f build/perf.log ]; then
+            grep -aE "Test Case .*(passed|failed)|error:" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300
+            grep -a -A100 "screen missing" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300 | head -n 110
+          fi
           mkdir -p build/jpg
           find build/snapshots -name "*.png" | sort | while read -r f; do
             name=$(echo "${f#build/snapshots/}" | tr '/' '_' | sed 's/\.png$//')

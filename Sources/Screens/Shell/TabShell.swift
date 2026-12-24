@@ -166,6 +166,9 @@ struct TabShell: View {
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
         }
         .environment(tabBar)
+        .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
+            if model.showsDarkTab != dark { model.showsDarkTab = dark }
+        }
         .sheet(isPresented: $showingCapture, onDismiss: { captureStart = nil }) {
             CaptureSheet(start: captureStart)
                 .presentationDragIndicator(.visible)
