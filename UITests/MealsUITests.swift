@@ -43,6 +43,7 @@ final class MealsUITests: XCTestCase {
         waitForExpectations(timeout: 10)
     }
 
+    /// At 12:00 Plan tomorrow's row lies right under the +, which must take the press itself.
     func testWhatShouldIEatFromThePlusSheet() {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]

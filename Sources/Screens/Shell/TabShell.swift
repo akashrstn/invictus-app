@@ -371,15 +371,24 @@ struct PlusButton: View {
     /// Open into its menu: the + turns to a cross.
     let isOpen: Bool
     let action: () -> Void
+    @State private var lastPress = Date.distantPast
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressed = false
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action,
+        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: press,
                     onPress: { isPressed = $0 })
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+            // SwiftUI looks for its own views under a touch, past the UIKit control: with a row of the
+            // page right under the +, the press opened that row (24 Dec: Plan tomorrow). This catches it.
+            .background {
+                Color.clear
+                    .contentShape(Circle())
+                    .onTapGesture { press() }
+                    .accessibilityHidden(true)
+            }
             .allowsHitTesting(!hidden)
             .overlay {
                 Image(systemName: "plus")
@@ -398,6 +407,14 @@ struct PlusButton: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+    }
+
+    /// One touch can reach both the control and the view behind it: it counts once.
+    private func press() {
+        let now = Date()
+        guard now.timeIntervalSince(lastPress) > 0.3 else { return }
+        lastPress = now
+        action()
     }
 }
 

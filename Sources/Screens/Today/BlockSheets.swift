@@ -83,15 +83,19 @@ struct RescheduleSheet: View {
     let onTomorrow: (() -> Void)?
     /// What the ruler runs over: the block's own day, from now on.
     private let ruler: DayMoves.Span
+    /// When it is now.
+    private let start: Date
 
     @State private var picked: Date
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(title: String, minutes: Int, start: Date, nextFree: Date?, nextDay: String = "Tomorrow",
          landing: @escaping (Date) -> Date?, onMove: @escaping (Date) -> Void, onTomorrow: (() -> Void)?) {
         self.title = title
         self.minutes = minutes
+        self.start = start
         self.nextFree = nextFree
         self.nextDay = nextDay
         self.landing = landing
@@ -113,10 +117,7 @@ struct RescheduleSheet: View {
                 SheetHead(title: title, detail: "Reschedule, \(TimelineLayout.durationText(minutes: minutes))", id: "screen.reschedule")
                     .padding(.bottom, Tokens.Space.s1)
                 // Side by side, or one under the other when the words are too long for that.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Tokens.Space.s2) { choices }
-                    VStack(spacing: Tokens.Space.s2) { choices }
-                }
+                (typeSize > .large ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))) { choices }
                 VStack(spacing: Tokens.Space.s2) {
                     Text("Move to")
                         .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
@@ -144,7 +145,7 @@ struct RescheduleSheet: View {
                     if let lands { onMove(lands) }
                 }
                 .buttonStyle(PillButtonStyle())
-                .disabled(lands == nil)
+                .disabled(lands == nil || lands == start)
                 .accessibilityIdentifier("reschedule.move")
             }
             .padding(Tokens.Space.s4)
@@ -174,6 +175,7 @@ struct RescheduleSheet: View {
     /// What comes of the time on the ruler, said before he presses Move.
     private func note(wanted: Date, lands: Date?) -> String {
         guard let lands else { return "No room left that day." }
+        if lands == start { return "That's when it is now." }
         if let moved = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) { return moved }
         let end = lands.addingTimeInterval(TimeInterval(minutes * 60))
         return "\(TimelineLayout.clock(lands)) to \(TimelineLayout.clock(end)) is free"

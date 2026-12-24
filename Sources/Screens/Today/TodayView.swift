@@ -292,8 +292,8 @@ struct TodayView: View {
 
     /// Something is over Today, so nothing on it needs to move.
     private var isCovered: Bool {
-        showingYou || showingSmallTasks || showingNight || showingReview || showingReplan
-            || routineBlockId != nil || rescheduleId != nil || ranOver != nil || slot != nil
+        // The lower sheets leave the card in view, so its light goes on.
+        showingYou || showingSmallTasks || showingNight || showingReplan || routineBlockId != nil || slot != nil
     }
 
     /// The day's blocks as the ruler shows them.

@@ -327,7 +327,7 @@ struct AreaChips: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
             : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         layout {
             ForEach(SmallTaskRules.areas, id: \.self) { name in

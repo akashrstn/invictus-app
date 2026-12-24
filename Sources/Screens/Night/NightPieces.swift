@@ -26,31 +26,13 @@ struct NightTimes: View {
                 DayTimesCard(day: day)
             } else {
                 VStack(spacing: Tokens.Space.s2) {
+                    // Over the open wheels: under them, the message after a spin covered Close.
+                    if isOpen { foot(book, palette: palette) }
                     HStack(spacing: Tokens.Space.s2) {
                         wheel(.wake, book: book, palette: palette)
                         wheel(.sleep, book: book, palette: palette)
                     }
-                    HStack(spacing: Tokens.Space.s2) {
-                        if let line = problem ?? NightTimes.awake(book, day: day) {
-                            Text(line)
-                                .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                                .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
-                                .contentTransition(reduceMotion ? .opacity : .numericText())
-                                .animation(Motion.state(reduceMotion), value: line)
-                                .accessibilityIdentifier("times.line")
-                        }
-                        if isOpen {
-                            Spacer(minLength: 0)
-                            Button("Close") { toggle(false) }
-                                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
-                                .foregroundStyle(palette.ink)
-                                .buttonStyle(TextButtonStyle())
-                                .accessibilityLabel("Close the wheels")
-                                .accessibilityIdentifier("times.close")
-                        }
-                    }
-                    .padding(.horizontal, Tokens.Space.s2)
-                    .frame(maxWidth: .infinity)
+                    if !isOpen { foot(book, palette: palette) }
                 }
                 .modifier(EditsDayTime(day: day, now: AppClock.now(), book: book, editing: $editing))
                 // Other times now (the finer picker, a sync): what was said was about the old ones.
@@ -59,6 +41,31 @@ struct NightTimes: View {
                 .accessibilityIdentifier("times.card")
             }
         }
+    }
+
+    /// How long he is awake, or what is wrong with the times; and Close, while the wheels are out.
+    private func foot(_ book: DayTimes, palette: Tokens.Palette) -> some View {
+        HStack(spacing: Tokens.Space.s2) {
+            if let line = problem ?? NightTimes.awake(book, day: day) {
+                Text(line)
+                    .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                    .animation(Motion.state(reduceMotion), value: line)
+                    .accessibilityIdentifier("times.line")
+            }
+            if isOpen {
+                Spacer(minLength: 0)
+                Button("Close") { toggle(false) }
+                    .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+                    .foregroundStyle(palette.ink)
+                    .buttonStyle(TextButtonStyle())
+                    .accessibilityLabel("Close the wheels")
+                    .accessibilityIdentifier("times.close")
+            }
+        }
+        .padding(.horizontal, Tokens.Space.s2)
+        .frame(maxWidth: .infinity)
     }
 
     private func wheel(_ field: ActionDraft.DayTimeField, book: DayTimes, palette: Tokens.Palette) -> some View {
@@ -208,7 +215,7 @@ struct LeftOverDeck: View {
                 let depth = isTop ? 0 : CGFloat(item.offset) - share
                 face(item.element, palette: palette)
                     .overlay(alignment: moved.width > 0 ? .leading : .trailing) {
-                        if isTop { stamp(moved.width > 0 ? nextWord : "Not needed", palette: palette).opacity(Double(share)) }
+                        if isTop { stamp(moved.width > 0 ? nextWord : "Not needed", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
                     }
                     .scaleEffect(1 - 0.045 * depth)
                     .offset(x: isTop ? moved.width : 0, y: 9 * depth)
@@ -224,6 +231,12 @@ struct LeftOverDeck: View {
         }
         .padding(.bottom, items.count > 1 ? 14 : 0)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A sync can take the card from under his finger: the next one starts in the middle.
+        .onChange(of: items.first?.id) {
+            guard !leaving else { return }
+            moved = .zero
+            armed = false
+        }
     }
 
     private func stamp(_ word: String, palette: Tokens.Palette) -> some View {

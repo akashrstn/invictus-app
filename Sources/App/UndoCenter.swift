@@ -131,8 +131,10 @@ struct UndoStack: View {
         VStack(spacing: 0) {
             ForEach(Array(center.toasts.enumerated().reversed()), id: \.element.id) { item in
                 let depth = CGFloat(item.offset)
-                ToastLine(text: item.element.line, id: item.offset == 0 ? "undo.toast" : "undo.toast.\(item.offset)",
-                          actionTitle: item.element.canUndo ? "Undo" : nil,
+                // Only its edge shows until the pile is fanned out, so it holds no words to hang out below.
+                let waits = !open && item.offset > 0
+                ToastLine(text: waits ? " " : item.element.line, id: item.offset == 0 ? "undo.toast" : "undo.toast.\(item.offset)",
+                          actionTitle: item.element.canUndo && !waits ? "Undo" : nil,
                           action: { center.press(item.element.id) },
                           onShowAll: item.offset == 0 && !open && center.toasts.count > 1 ? { center.open() } : nil)
                 .scaleEffect(open ? 1 : 1 - 0.05 * depth, anchor: .top)

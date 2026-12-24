@@ -24,7 +24,8 @@ final class GymUITests: XCTestCase {
     /// the shown one. So after 10 s it prints the screen ("screen missing" is what the CI summary
     /// shows) and taps the element's own point on screen; the next assertion checks it worked.
     private func press(_ element: XCUIElement, in app: XCUIApplication) {
-        let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: element)
+        // Its own expectation, not the test's: a later waitForExpectations would wait on it again.
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
         if XCTWaiter().wait(for: [hittable], timeout: 10) == .completed {
             element.tap()
             return
