@@ -32,7 +32,7 @@ sys.exit('no iPhone simulator found')"
 
 tools() {
   set -e
-  XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+  XC=$(ls -d /Applications/Xcode_${XCODE:-26}*.app 2>/dev/null | sort -V | tail -n 1)
   test -n "$XC" || { ls /Applications | grep -i xcode; echo "no Xcode 26 on this image"; exit 1; }
   sudo xcode-select -s "$XC"
   xcodebuild -version

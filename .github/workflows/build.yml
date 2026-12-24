@@ -50,7 +50,7 @@ jobs:
   # code change, for a day when GitHub has no Apple silicon Macs free, as on 1 Dec 2026.
   build:
     needs: privacy
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +95,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.privacy.outputs.shards) }}
     name: ${{ matrix.name }}
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
     # The performance and screenshot runs are for reading, they never hold a release back.
     continue-on-error: ${{ matrix.perf == '1' }}
     timeout-minutes: 60
@@ -140,7 +140,7 @@ jobs:
   archive:
     needs: privacy
     if: inputs.only == ''
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
