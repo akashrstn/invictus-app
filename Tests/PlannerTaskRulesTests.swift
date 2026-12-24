@@ -47,6 +47,17 @@ final class PlannerTaskRulesTests: XCTestCase {
         XCTAssertEqual(PlannerTaskRules.openTodoCount(tasks, held: PlannerTaskRules.Held(blocks, today: "2026-12-24")), 3)
     }
 
+    /// Another block of the same name on a later day (a routine, say) kept a missed to-do off every list.
+    func testAnotherBlockOfTheSameNameDoesNotHoldAMissedToDo() {
+        let water = PlannerTask(id: "w", list: "todo", title: "Water", dueDay: "2026-12-23", anchor: "13:00")
+        let fromServer = Block(id: "r", day: "2026-12-25", startAt: "2026-12-25T08:00:00Z", endAt: "2026-12-25T08:10:00Z",
+                               title: "Water", kind: "health", linkType: "routine", link: "Water", changedAt: "2026-12-24T00:00:00Z")
+        XCTAssertTrue(PlannerTaskRules.isListed(water, held: PlannerTaskRules.Held([fromServer], today: "2026-12-24")))
+        fromServer.changedAt = nil
+        XCTAssertFalse(PlannerTaskRules.isListed(water, held: PlannerTaskRules.Held([fromServer], today: "2026-12-24")),
+                       "carried over on this phone, not yet sent")
+    }
+
     func testADoneToDoWithATimeShowsOnItsBlockOnly() {
         let held = PlannerTaskRules.Held([], today: "2026-12-24")
         func done(at time: String) -> PlannerTask {

@@ -120,8 +120,9 @@ final class TabShellUITests: XCTestCase {
         text.typeText("Post the parcel")
         // A slow simulator may only bring the sheet down to half height at first.
         let header = app.staticTexts["screen.capture"]
-        for _ in 0..<3 where header.exists {
-            header.swipeDown(velocity: .fast)
+        for _ in 0..<6 where header.exists {
+            header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
             Thread.sleep(forTimeInterval: 1)
         }
         XCTAssertTrue(text.waitForNonExistence(timeout: 10))

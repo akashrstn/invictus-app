@@ -169,6 +169,7 @@ struct TodayView: View {
             showingNight = true
         }
         .onChange(of: isCovered) { _, covered in model.undo.cover("today", covered) }
+        .onDisappear { model.undo.cover("today", false) }
         .fullScreenCover(isPresented: $showingNight, onDismiss: stepsClosed) {
             // With tomorrow opened early it is still tomorrow he plans, not the day after it.
             NightView(openDay: min(openDay(currentNow), DayKey.key(for: currentNow)), onClose: { showingNight = false })
@@ -656,14 +657,29 @@ struct TodayView: View {
         moveHintSeen = true
         let id = block.id, title = block.title
         let newId = UUID().uuidString.lowercased()
+        let shown = openingTomorrow(for: block)
         let queued: String? = withAnimation(Motion.state(reduceMotion)) {
-            try? engine.queue.enqueue(.missedTomorrow(id, newBlockId: newId)).id
+            try? engine.queue.enqueue(.missedTomorrow(id, newBlockId: newId, shown: shown)).id
         }
         guard let sent = queued else { return }
         Task { await engine.syncNow() }
         model.undo.show("\(title) moved to tomorrow", about: title) {
             engine.perform(.undoMissedTomorrow(sent, blockId: id, newBlockId: newId))
         }
+    }
+
+    /// Its place tomorrow shows at once, also with no signal, so that time does not look free.
+    private func openingTomorrow(for block: Block) -> DayMoves.Span? {
+        let day = DayKey.key(block.day, addingDays: 1)
+        let all = (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks
+        let held = all.filter { $0.day == day && $0.state != Block.stateNotNeeded }
+        var busy = held.compactMap { other -> DayMoves.Span? in
+            guard let start = other.start, let end = other.end else { return nil }
+            return (start: start, end: end)
+        }
+        if let timer = model.focus.timer { busy.append(timer.span) }
+        return NightPlan.opening(for: block, on: day, held: held, busy: busy, routines: model.routines.payload,
+                                 times: DayTimes(rows: dayRows, settings: settings), now: AppClock.now())
     }
 
     /// By id, looked up fresh: it runs after the card has slid away, and a sync may have dropped the
