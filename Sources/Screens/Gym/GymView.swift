@@ -191,7 +191,7 @@ struct GymSplitScreen: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(split.name)
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xxxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.gym")

@@ -434,13 +434,13 @@ struct TightLabelStyle: LabelStyle {
 }
 
 /// A pill on a row's card, for a block opened in the list or its steps. Primary: the button colour.
-/// Secondary: a wash of ink.
+/// Secondary: a wash of ink, or on a coloured card a pane of white, which keeps the words over 8:1.
 struct OnFillButtonStyle: ButtonStyle {
     let area: BlockArea
     var primary = true
 
     func makeBody(configuration: Configuration) -> some View {
-        PillButtonStyle(primary: primary).makeBody(configuration: configuration)
+        PillButtonStyle(primary: primary, pane: area == .neutral ? nil : .white.opacity(0.34)).makeBody(configuration: configuration)
     }
 }
 
@@ -524,7 +524,7 @@ struct StatusLine: View {
         .padding(.horizontal, Tokens.Space.s3)
         .padding(.vertical, Tokens.Space.s2)
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(palette.paper3))
+        .background(RoundedRectangle(cornerRadius: Tokens.Size.target / 2, style: .continuous).fill(palette.paper3))
         .contentShape(Rectangle())
     }
 }

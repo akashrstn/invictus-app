@@ -23,7 +23,7 @@ struct ActivityLogView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Activity")
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.activity")
@@ -48,7 +48,7 @@ struct ActivityLogView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 {
-                            Rectangle().fill(palette.ink.opacity(Tokens.Alpha.rule)).frame(height: 1)
+                            RowDivider()
                         }
                         rowView(row)
                     }

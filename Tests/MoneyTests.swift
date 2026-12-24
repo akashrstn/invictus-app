@@ -82,8 +82,8 @@ final class MoneyTests: XCTestCase {
     func testLatePayLeadsThenEverythingByDate() throws {
         let items = MoneyTimeline.items(try fixturePayload(), today: "2026-12-04")
         XCTAssertEqual(items.map(\.title), ["Shift pay", "Phone bill", "Gym membership", "Expected pay", "Rent"])
-        XCTAssertEqual(items.map(\.chip), ["Late 5 days", "Fri 4 Dec", "Mon 7 Dec", "Thu 10 Dec", "Tue 15 Dec"])
-        XCTAssertEqual(items.map(\.warns), [true, true, true, false, false])
+        XCTAssertEqual(items.map(\.chip), ["Late 5 days", "Today", "Mon 7 Dec", "Thu 10 Dec", "Tue 15 Dec"])
+        XCTAssertEqual(items.map(\.warns), [true, false, false, false, false])
         XCTAssertEqual(items.map(\.amountPence), [12000, -2000, -2500, 18000, -60000])
     }
 
@@ -98,10 +98,17 @@ final class MoneyTests: XCTestCase {
         XCTAssertNil(items.first?.amountPence)
     }
 
-    func testCrimsonForPastAndUpToThreeDaysAhead() {
-        XCTAssertTrue(MoneyTimeline.warns("2026-12-01", today: "2026-12-04"))
-        XCTAssertTrue(MoneyTimeline.warns("2026-12-07", today: "2026-12-04"))
-        XCTAssertFalse(MoneyTimeline.warns("2026-12-08", today: "2026-12-04"))
+    func testCrimsonOnlyOnceTheDayHasPassed() throws {
+        let payload = try fixturePayload()
+        // The phone bill is due on 4 Dec.
+        func bill(_ today: String) throws -> MoneyTimelineItem {
+            try XCTUnwrap(MoneyTimeline.items(payload, today: today).first { $0.title == "Phone bill" })
+        }
+        XCTAssertEqual(try bill("2026-12-05").chip, "Fri 4 Dec")
+        XCTAssertTrue(try bill("2026-12-05").warns)
+        XCTAssertFalse(try bill("2026-12-04").warns)
+        XCTAssertEqual(try bill("2026-12-03").chip, "Tomorrow")
+        XCTAssertFalse(try bill("2026-12-03").warns)
     }
 
     func testPayWithNoRateShowsNoSum() {
