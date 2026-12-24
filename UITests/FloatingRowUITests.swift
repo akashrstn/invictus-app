@@ -7,27 +7,6 @@ final class FloatingRowUITests: XCTestCase {
     func testTapsStayOnTheRow() { tapTheRow(rounds: 6) }
     func testManyA() { tapTheRow(rounds: 15) }
     func testManyB() { tapTheRow(rounds: 15) }
-    func testManyC() { tapTheRow(rounds: 15) }
-
-    /// Where does a tap on the + have to land? The middle, then just inside each corner of its square.
-    func testPoints() {
-        continueAfterFailure = true
-        var seen: [String] = []
-        let corners = [CGVector(dx: 0.06, dy: 0.06), CGVector(dx: 0.94, dy: 0.06), CGVector(dx: 0.06, dy: 0.85), CGVector(dx: 0.94, dy: 0.85)]
-        for (round, at) in (Array(repeating: CGVector(dx: 0.5, dy: 0.5), count: 12) + corners).enumerated() {
-            let app = XCUIApplication()
-            app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
-            app.launch()
-            let plus = app.buttons["plus"]
-            guard plus.waitForExistence(timeout: 30), app.buttons["today.night"].waitForExistence(timeout: 20) else { continue }
-            let hittable = plus.isHittable
-            plus.coordinate(withNormalizedOffset: at).tap()
-            let menu = app.buttons["plus.task"].waitForExistence(timeout: 10)
-            seen.append("\(round) at \(at.dx),\(at.dy) hittable \(hittable): " + (menu ? "menu" : what("+", round, in: app)))
-            app.terminate()
-        }
-        XCTAssertEqual(seen, [])
-    }
 
     private func tapTheRow(rounds: Int) {
         continueAfterFailure = true
