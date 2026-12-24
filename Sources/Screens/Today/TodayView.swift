@@ -84,6 +84,12 @@ struct TodayView: View {
 
     private var currentNow: Date { fixedNow ?? AppClock.now() }
 
+    /// One of the sheets is up, with the undo messages under it. Not Plan tomorrow, which shows them itself.
+    private var isCovered: Bool {
+        let choosing = showingReplan || rescheduleId != nil || ranOver != nil || slot != nil
+        return choosing || showingYou || showingSmallTasks || showingReview || routineBlockId != nil
+    }
+
     var body: some View {
         Group {
             if let fixedNow {
@@ -155,6 +161,7 @@ struct TodayView: View {
             model.planTomorrowRequested = false
             showingNight = true
         }
+        .onChange(of: isCovered) { _, covered in model.undo.cover("today", covered) }
         .fullScreenCover(isPresented: $showingNight, onDismiss: stepsClosed) {
             // With tomorrow opened early it is still tomorrow he plans, not the day after it.
             NightView(openDay: min(openDay(currentNow), DayKey.key(for: currentNow)), onClose: { showingNight = false })
@@ -511,7 +518,7 @@ struct TodayView: View {
         var choices = planner.suggestedChoices()
         for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
         if choices.isEmpty {
-            model.undo.show("Nothing was missed. Swipe a block right to move it")
+            model.undo.show("Nothing was missed. Swipe a block right to move it", about: "Replan")
             return
         }
         replanChoices = choices
@@ -736,7 +743,8 @@ struct TodayView: View {
 
     /// The sheet follows the clock while it is open.
     private func ranOverSheet(_ over: RanOver) -> some View {
-        TimelineView(.everyMinute) { context in
+        let ended = model.undo.toast(about: over.title).flatMap { $0.canUndo ? $0 : nil }
+        return TimelineView(.everyMinute) { context in
             let now = fixedNow ?? AppClock.shifted(context.date)
             RanOverSheet(title: over.title,
                          everything: dayPush(after: over.id, reach: .everything, now: now),
@@ -746,7 +754,14 @@ struct TodayView: View {
                              replanAfterRanOver = true
                              ranOver = nil
                          },
-                         onLeave: { ranOver = nil })
+                         onLeave: { ranOver = nil },
+                         endedLine: ended?.line,
+                         onUndo: {
+                             guard let ended else { return }
+                             Haptics.play(.undo)
+                             ranOver = nil
+                             model.undo.undo(ended.id)
+                         })
         }
     }
 
@@ -762,7 +777,8 @@ struct TodayView: View {
         }
         Haptics.play(.drop)
         Task { await engine.syncNow() }
-        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved")
+        // A Done by mistake can still be taken back after the push.
+        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved", keeping: ranOver?.title)
         ranOver = nil
     }
 

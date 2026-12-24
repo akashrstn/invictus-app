@@ -179,6 +179,7 @@ struct TabShell: View {
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
         }
         .environment(tabBar)
+        .onChange(of: showingCapture) { _, up in model.undo.cover("capture", up) }
         .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
             if model.showsDarkTab != dark { model.showsDarkTab = dark }
         }

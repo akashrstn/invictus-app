@@ -45,4 +45,46 @@ final class UndoCenterTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1000))
         XCTAssertTrue(center.toasts.isEmpty)
     }
+
+    /// A change to the whole day took both fanned-out messages away and left the pile "open" with one
+    /// line in it, which then never went.
+    func testANewMessageShutsTheFanAndStillGoes() async throws {
+        let center = UndoCenter(lasts: .milliseconds(150))
+        center.show("1", about: "1")
+        center.show("2", about: "2")
+        center.open()
+        center.show("3 blocks moved")
+        XCTAssertFalse(center.isOpen)
+        XCTAssertEqual(center.toasts.map(\.line), ["3 blocks moved"])
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertTrue(center.toasts.isEmpty)
+    }
+
+    /// Done by mistake, and a sheet opens over the message: its seconds wait for the sheet to go.
+    func testUnderASheetTheyWait() async throws {
+        let center = UndoCenter(lasts: .milliseconds(150))
+        var undone = false
+        center.show("Essay done", about: "Essay") { undone = true }
+        center.cover("today", true)
+        center.cover("capture", true)
+        center.cover("today", false)
+        center.show("Gym done", about: "Gym")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(center.toasts.map(\.line), ["Gym done", "Essay done"])
+        center.cover("capture", false)
+        let essay = try XCTUnwrap(center.toast(about: "Essay"))
+        center.undo(essay.id)
+        XCTAssertTrue(undone)
+        XCTAssertNil(center.toast(about: "Essay"))
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertTrue(center.toasts.isEmpty)
+    }
+
+    func testPushingTheDayKeepsTheUndoOfTheBlockThatEnded() {
+        let center = UndoCenter(lasts: .seconds(60))
+        center.show("Essay done", about: "Essay") {}
+        center.show("Gym moved to 11:00", about: "Gym") {}
+        center.show("3 blocks moved", keeping: "Essay")
+        XCTAssertEqual(center.toasts.map(\.line), ["3 blocks moved", "Essay done"])
+    }
 }
