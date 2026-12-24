@@ -63,6 +63,17 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertNotEqual(NowSummary.make(day, now: at(12, 31)).lead, .current(id: "moduleA"))
     }
 
+    /// A shift he started (or its old timer) is over at its end: the next block leads, and is not kept waiting.
+    func testAFixedBlockNeverRunsOver() {
+        var day = blocks
+        day[2] = block("shift", (10, 0), (15, 0), kind: "fixed", state: Block.stateStarted)
+        XCTAssertEqual(NowSummary.make(day, now: at(14, 0)).lead, .current(id: "shift"))
+        XCTAssertEqual(NowSummary.make(day, now: at(15, 20)).lead, .current(id: "lunch"))
+        let after = NowSummary.make(day, now: at(16, 10), timer: timer("shift", from: at(10, 0), minutes: 300))
+        XCTAssertEqual(after.lead, .next(id: "gym"))
+        XCTAssertEqual(after.missed, ["moduleA", "lunch"])
+    }
+
     private func timer(_ id: String, from start: Date, minutes: Int) -> FocusTimerState {
         FocusTimerState(id: "t", blockId: id, title: id, firstStep: nil, area: "education", areaHex: "#E3175B",
                         startedAt: start, plannedMinutes: minutes, extendedMinutes: 0)

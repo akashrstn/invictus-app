@@ -130,6 +130,14 @@ final class NotificationPlanTests: XCTestCase {
                                                      dayTimes: DayTimes(usualWake: "08:00")))
     }
 
+    /// A shift has no timer, so its alert has no "Start timer".
+    func testAFixedBlocksAlertHasNoTimerButton() throws {
+        let blocks = [try dayBlock("2027-01-12", 10, kind: "fixed"), try dayBlock("2027-01-12", 15)]
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar).filter { $0.blockId != nil }
+        XCTAssertEqual(plan.map(\.category), [nil, NotificationPlan.blockCategory])
+        XCTAssertEqual(plan.map(\.blockId), blocks.map(\.id))
+    }
+
     /// Routines and fixed events are put on a day before he plans it.
     func testADayWithOnlyRoutinesIsNotPlanned() throws {
         let blocks = [try dayBlock("2027-01-13", 8, kind: "health", linkType: "routine"),

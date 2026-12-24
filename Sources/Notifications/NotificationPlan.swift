@@ -11,7 +11,8 @@ struct PlannedNotification: Equatable {
     let title: String
     let body: String
     let when: When
-    /// "BLOCK" for a block (it carries the "Start timer" action); nil for the morning and evening ones.
+    /// "BLOCK" for a block (it carries the "Start timer" action); nil for a fixed one and for the
+    /// morning and evening ones.
     let category: String?
     /// The block it is about, sent back in userInfo as `block_id`.
     let blockId: String?
@@ -109,7 +110,9 @@ enum NotificationPlan {
             let body = step.isEmpty ? "Starts at " + clockText(item.start, calendar: calendar) : step
             return PlannedNotification(id: "block-" + item.block.id, title: item.block.title, body: body,
                                        when: .at(item.start.addingTimeInterval(-lead)),
-                                       category: blockCategory, blockId: item.block.id)
+                                       // A shift or a lecture has no timer to start.
+                                       category: item.block.kind == "fixed" ? nil : blockCategory,
+                                       blockId: item.block.id)
         }
         return daily + last + bedtimes + specials + forBlocks
     }

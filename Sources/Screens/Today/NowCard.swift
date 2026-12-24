@@ -38,14 +38,14 @@ struct NowSummary: Equatable {
         // The block his timer runs on is on now, whatever its planned time.
         let timed = timer.flatMap { timer in
             day.first { b, _, _ in
-                b.id == timer.blockId && !b.isFinished && (!timer.isOver(at: now)
+                b.id == timer.blockId && !b.isFinished && b.kind != "fixed" && (!timer.isOver(at: now)
                     || (b.state == Block.stateStarted && now < timer.endsAt.addingTimeInterval(longestOverrun)))
             }
         }
         // A block he started stays the one on now while it runs over; nothing asks for anything
-        // until he ends it (his rule, 23 Dec 2026).
+        // until he ends it (his rule, 23 Dec 2026). A shift or a lecture ends when it ends.
         let started = timed ?? day.last { b, start, end in
-            b.state == Block.stateStarted && start <= now && now < end.addingTimeInterval(longestOverrun)
+            b.state == Block.stateStarted && b.kind != "fixed" && start <= now && now < end.addingTimeInterval(longestOverrun)
         }
         let current = started ?? day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
         let missed = day.filter { b, start, end in

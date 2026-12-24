@@ -89,6 +89,13 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(item?.started, true)
     }
 
+    func testAFixedBlockIsNeverRunningOver() {
+        let shift = Block(id: "s", day: "2027-01-15", startAt: ISOTime.string(from: at(60)), endAt: ISOTime.string(from: at(120)),
+                          title: "Shift", kind: "fixed", state: Block.stateStarted)
+        XCTAssertEqual(WidgetSync.items(from: [shift]).count, 1)
+        XCTAssertNil(WidgetSync.items(from: [shift]).first?.started)
+    }
+
     /// The widget redraws at later moments from the same snapshot: the next block becomes now.
     func testWhatTheWidgetShowsLater() {
         let snapshot = WidgetSnapshot.make(items: day, at: at(90))
