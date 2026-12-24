@@ -191,7 +191,7 @@ final class SyncTests: XCTestCase {
         let delete = try rig.queue.enqueue(.deleteTask(id))
         XCTAssertEqual(delete.dataObject["id"] as? String, id)
         XCTAssertEqual(task.deletedAt, delete.atISO)
-        XCTAssertFalse(PlannerTaskRules.isListed(task))
+        XCTAssertFalse(PlannerTaskRules.isListed(task, held: PlannerTaskRules.Held([], today: DayKey.key(for: Date()))))
         await rig.engine.syncNow()
         XCTAssertNil(try rig.plannerTask(id))
         XCTAssertTrue(try rig.queued().isEmpty)

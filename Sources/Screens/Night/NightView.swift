@@ -382,7 +382,8 @@ struct NightView: View {
     private var taskRows: [NightRow] {
         let clockDay = DayKey.key(for: AppClock.now())
         let placed = Set(ahead.compactMap(\.link))
-        let open = tasks.filter { PlannerTaskRules.isListed($0) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
+        let held = PlannerTaskRules.Held(blocks, today: today)
+        let open = tasks.filter { PlannerTaskRules.isListed($0, held: held) && $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil }
         let todos = open.map { NightPlan.ToDo(id: $0.id, title: $0.title, due: $0.dueDay, rank: $0.sortRank) }
         return NightPlan.waiting(todos, placedTitles: placed, day: target).map { NightRow(todo: $0, today: clockDay) }
     }

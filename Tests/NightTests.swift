@@ -330,7 +330,9 @@ final class NightTests: XCTestCase {
 
     private func isListed(_ id: String, in container: ModelContainer) throws -> Bool {
         let task = try container.mainContext.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
-        return task.map { PlannerTaskRules.isListed($0) } ?? false
+        let blocks = try container.mainContext.fetch(FetchDescriptor<Block>())
+        let held = PlannerTaskRules.Held(blocks, today: DayKey.key(for: Date()))
+        return task.map { PlannerTaskRules.isListed($0, held: held) } ?? false
     }
 
     func testOfflineLine() {
