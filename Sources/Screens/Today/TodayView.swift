@@ -324,7 +324,7 @@ struct TodayView: View {
     }
 
     /// Something is over Today, so nothing on it needs to move.
-    private var isCovered: Bool {
+    private var hidesLight: Bool {
         // The lower sheets leave the card in view, so its light goes on.
         showingYou || showingSmallTasks || showingNight || showingReplan || routineBlockId != nil || slot != nil
     }
@@ -353,7 +353,7 @@ struct TodayView: View {
                             onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
                             quiet: !isCurrent && !summary.missed.isEmpty)
                 }
-                .modifier(LitInSight(sight: sight, id: id, isCovered: isCovered))
+                .modifier(LitInSight(sight: sight, id: id, isCovered: hidesLight))
                 .id(block.id)
                 .transition(.opacity)
                 .onScrollVisibilityChange(threshold: 0.12) { shown in sight.set(id, away: !shown) }
