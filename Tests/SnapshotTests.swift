@@ -129,6 +129,25 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "gym"))
     }
 
+    /// Resting after a set: the bar on the exercise and on the set screen, with last time beside each set.
+    func testGymResting() async throws {
+        let model = try await filledModel()
+        let pull = try XCTUnwrap(model.gym.payload.split(named: "Pull"))
+        let row = pull.slots[0]
+        model.gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 52.5, split: "Pull")
+        model.rest.start(exercise: "Cable row", setNo: 1, next: model.gym.whatIsNext(after: row, in: pull))
+        let screens: [(String, AnyView)] = [
+            ("gym-exercise", AnyView(GymExerciseScreen(split: pull, slot: row, route: .constant(.exercise(slot: row.key))))),
+            ("gym-log", AnyView(GymLogSetScreen(split: pull, slot: row, setNo: 2, route: .constant(.log(slot: row.key, setNo: 2))))),
+        ]
+        for (name, screen) in screens {
+            let view = screen.background(Tokens.Palette.dark.paper).environment(\.colorScheme, .dark)
+                .environment(model).modelContainer(model.container)
+            assertRendered(Snapshot.write(view, name: name))
+        }
+        model.rest.stop()
+    }
+
     func testMoney() async throws {
         let model = try await filledModel()
         let payload = try moneyPayload()

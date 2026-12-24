@@ -24,6 +24,7 @@ final class AppModel {
 
     /// The Gym tab's data and the session being logged (N10).
     let gym: GymStore
+    let rest: GymRestTimer
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
     /// The goals' cached minutes (the You page). Fixture mode and unit tests keep nothing on disk.
@@ -95,6 +96,9 @@ final class AppModel {
         self.undo = UndoCenter(lasts: options.fixtureServer ? .seconds(20) : .seconds(6))
 
         self.gym = GymStore(container: container)
+        // As the focus timer, but a fixture run keeps nothing either: one test's rest is not the next's.
+        let plain = options.fixtureServer || options.isUnitTestHost
+        self.rest = GymRestTimer(defaults: plain ? nil : UserDefaults.standard, systemFeatures: !plain)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -337,8 +341,8 @@ final class AppModel {
     }
 
     /// After a sync, and when a block or a day's times are changed here (online or not): the pending
-    /// notifications are rebuilt from the cached blocks (and the focus timer's end notification put
-    /// back), and the widget gets its new blocks.
+    /// notifications are rebuilt from the cached blocks (and the focus timer's and the gym rest's end
+    /// notifications put back), and the widget gets its new blocks.
     private func refreshSchedule() {
         let context = container.mainContext
         let blocks = (try? context.fetch(FetchDescriptor<Block>())) ?? []
@@ -358,6 +362,7 @@ final class AppModel {
             notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates,
                                    known: known, dayTimes: dayTimes)
             focus.rescheduleEnd()
+            rest.rescheduleEnd()
         }
         // The home screen widget's blocks (not when hosting unit tests).
         if !options.isUnitTestHost {

@@ -96,6 +96,32 @@ final class GymUITests: XCTestCase {
         waitForExpectations(timeout: 15)
     }
 
+    /// Last time's sets on the list and by each set, and the rest that a saved set starts.
+    func testLastTimeShowsAndSavingASetStartsTheRest() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["gym.week"].exists)
+        press(app.buttons["gym.split.Pull"], in: app)
+        let row = app.buttons["gym.row.Cable row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Last time 10, 10, 10 at 50 kg"), row.label)
+        press(row, in: app)
+        let first = app.buttons["gym.set.1"]
+        XCTAssertTrue(appears(first, in: app))
+        XCTAssertTrue(first.label.contains("Last time 10 at 50 kg"), first.label)
+        press(first, in: app)
+
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
+        let any = app.descendants(matching: .any)
+        let rest = any["gym.log.rest.time"]
+        XCTAssertFalse(rest.exists)
+        press(app.buttons["gym.saveSet"], in: app)
+        XCTAssertTrue(appears(rest, in: app))
+        XCTAssertTrue(rest.label.contains("Next: Set 2 of Cable row"), rest.label)
+        XCTAssertTrue(app.buttons["gym.saveSet"].isHittable, "the rest leaves room for Save set")
+        press(app.buttons["gym.log.rest.skip"], in: app)
+        XCTAssertTrue(rest.waitForNonExistence(timeout: 10))
+    }
+
     /// Testers, 5 Dec: sets saved on Push vanished once a set was logged on Pull.
     func testSetsStayAfterLoggingOnAnotherSplit() {
         let app = launch()

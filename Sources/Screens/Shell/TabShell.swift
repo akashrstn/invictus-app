@@ -53,35 +53,33 @@ struct TabShell: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            ZStack {
-                LockGate(state: lock) { screen }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Under the timer, VoiceOver must not walk into Today's blocks.
-                    .accessibilityHidden(model.focus.isShowing || showingAdd)
+            LockGate(state: lock) { screen }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Under the timer, VoiceOver must not walk into Today's blocks.
+                .accessibilityHidden(model.focus.isShowing || showingAdd)
 
-                if model.focus.isShowing, let timer = model.focus.timer {
-                    FocusTimerView(state: timer, actions: focusActions)
-                        .accessibilityHidden(showingAdd)
-                        // It moves as one: without this a button on its own spring trails behind the rest.
-                        .geometryGroup()
-                        // It rises a little and fades in, the way the Now card grows into it, and leaves
-                        // by sliding down whole: two screens fading through each other read as a ghost.
-                        // With Reduce Motion it only fades.
-                        .transition(reduceMotion ? .opacity
-                                    : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
-                                                  removal: .offset(y: 1100)))
-                        .zIndex(1)
-                }
+            if model.focus.isShowing, let timer = model.focus.timer {
+                FocusTimerView(state: timer, actions: focusActions)
+                    .accessibilityHidden(showingAdd)
+                    // It moves as one: without this a button on its own spring trails behind the rest.
+                    .geometryGroup()
+                    // It rises a little and fades in, the way the Now card grows into it, and leaves
+                    // by sliding down whole: two screens fading through each other read as a ghost.
+                    // With Reduce Motion it only fades.
+                    .transition(reduceMotion ? .opacity
+                                : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
+                                              removal: .offset(y: 1100)))
+                    .zIndex(1)
             }
-            // Above every screen, the timer too: he may be on any of them when a change is turned down.
-            // Not around the floating + and tab bar, which stay where they are.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let engine = model.engine, engine.notice != nil {
-                    RefusalLine(engine: engine, id: "app.notice", behindSheets: true)
-                        .padding(.horizontal, Tokens.Space.s4)
-                        .padding(.vertical, Tokens.Space.s1)
-                        .transition(.opacity)
-                }
+        }
+        // Above every screen, the timer too: he may be on any of them when a change is turned down.
+        // Not around the floating + and tab bar, which stay where they are.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let engine = model.engine, engine.notice != nil {
+                RefusalLine(engine: engine, id: "app.notice", behindSheets: true)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, Tokens.Space.s1)
+                    .transition(.opacity)
             }
         }
         // The page is under and the row over by structure, not by zIndex: as siblings in one ZStack, some

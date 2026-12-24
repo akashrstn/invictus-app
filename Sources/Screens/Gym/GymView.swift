@@ -93,6 +93,8 @@ struct GymView: View {
         .onChange(of: isRouteLost(gym)) { _, lost in
             if lost { route = .split }
         }
+        // A tap when the rest ends with the app open; the notification adds its sound, and covers a locked phone.
+        .task(id: model.rest.rest?.endsAt) { await restEnds() }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = now != .split }
@@ -106,6 +108,21 @@ struct GymView: View {
         Binding(get: { route }, set: { next in
             withAnimation(Motion.state(reduceMotion)) { route = next }
         })
+    }
+
+    private func restEnds() async {
+        guard let rest = model.rest.rest else { return }
+        let left = rest.endsAt.timeIntervalSince(AppClock.now())
+        if left > 0 {
+            try? await Task.sleep(for: .seconds(left))
+            if Task.isCancelled { return }
+            // Not when the phone slept through the end and is only now looked at.
+            if AppClock.now().timeIntervalSince(rest.endsAt) < 2 { Haptics.play(.start) }
+        }
+        let shown = rest.endsAt.addingTimeInterval(GymRestTimer.lingers).timeIntervalSince(AppClock.now())
+        if shown > 0 { try? await Task.sleep(for: .seconds(shown)) }
+        if Task.isCancelled { return }
+        withAnimation(Motion.state(reduceMotion)) { model.rest.stop() }
     }
 
     private func turnDay(_ gym: GymStore) {
@@ -175,6 +192,7 @@ private struct GymEmptyScreen: View {
 /// Pick 12A: next exercise leads, the rest grouped by muscle group.
 struct GymSplitScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var asksToFinish = false
     let split: GymSplit
     let splits: [GymSplit]
     @Binding var picked: String?
@@ -186,7 +204,7 @@ struct GymSplitScreen: View {
         let accent = GymAccent.color(for: split.name, index: splits.firstIndex(of: split) ?? 0)
         let done = gym.doneCount(split)
         let total = split.slots.count
-        let running = gym.session.map { $0.isRunning && $0.split == split.name } ?? false
+        let running = gym.isTraining(split)
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 HStack(alignment: .firstTextBaseline) {
@@ -202,9 +220,16 @@ struct GymSplitScreen: View {
                         .accessibilityIdentifier("gym.progress")
                 }
 
+                Text(GymFormat.week(gym.sessionsThisWeek))
+                    .scaledFont(Tokens.Text.sm, digits: true)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("gym.week")
+
                 GymDayStrip(splits: splits, current: split.name) { name in
                     picked = name
                 }
+
+                GymRestBar(accent: accent, id: "gym.split.rest")
 
                 if let next = gym.nextSlot(split) {
                     GymNextCard(split: split, group: next.group, slot: next.slot,
@@ -227,10 +252,18 @@ struct GymSplitScreen: View {
                 }
 
                 if running {
-                    Button("Finish session") { gym.end() }
+                    Button("Finish session") {
+                        if done < total { asksToFinish = true } else { finish(gym) }
+                    }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("gym.finish")
                         .padding(.top, Tokens.Space.s3)
+                        // A finished session cannot be opened again, so a slip is asked about.
+                        .confirmationDialog(GymFormat.finishQuestion(split.name, left: total - done),
+                                            isPresented: $asksToFinish, titleVisibility: .visible) {
+                            Button("Finish \(split.name)") { finish(gym) }
+                            Button("Keep going", role: .cancel) {}
+                        }
                 }
             }
             .padding(.horizontal, Tokens.Space.s4)
@@ -239,6 +272,11 @@ struct GymSplitScreen: View {
             .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s7 * 2)
         }
         .statusBarPaper(Tokens.Palette.dark.paper)
+    }
+
+    private func finish(_ gym: GymStore) {
+        gym.end()
+        model.rest.stop()
     }
 }
 
@@ -304,6 +342,12 @@ struct GymNextCard: View {
                 Text(warmup)
                     .scaledFont(15, relativeTo: .subheadline)
                     .accessibilityIdentifier("gym.next.warmup")
+            }
+            if let last = GymFormat.lastTime(gym.lastTime(name), unit: ex.unit) {
+                Text(last)
+                    .scaledFont(15, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("gym.next.last")
             }
             // At the largest text sizes Start goes under the figures, so the weight is never cut.
             let row = typeSize.isAccessibilitySize
@@ -401,6 +445,12 @@ struct GymGroupSection: View {
                             if slot.isPickOne, !isDone {
                                 Text("or " + slot.options.filter { $0 != name }.joined(separator: ", "))
                                     .scaledFont(Tokens.Text.sm)
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(2)
+                            }
+                            if !isDone, let last = GymFormat.lastTime(gym.lastTime(name), unit: ex.unit) {
+                                Text(last)
+                                    .scaledFont(Tokens.Text.sm, digits: true)
                                     .foregroundStyle(palette.muted)
                                     .lineLimit(2)
                             }
