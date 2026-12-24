@@ -30,6 +30,21 @@ for runtime in sorted((k for k in devices if 'iOS' in k), reverse=True):
 sys.exit('no iPhone simulator found')"
 }
 
+# Turns off the simulator's background services that no test uses (Siri, Health, Photos analysis...),
+# before it boots, so they leave the processor to the app. The list and the method are from
+# appium/appium-workflows, slim-simulator (Apache-2.0); chronod stays on, for the widgets.
+slim() {
+  local dir="$HOME/Library/Developer/CoreSimulator/Devices/$1/data/var/db/com.apple.xpc.launchd"
+  mkdir -p "$dir"
+  python3 - scripts/simulator-off.txt "$dir/disabled.plist" <<'PY'
+import plistlib, sys
+labels = [line.strip() for line in open(sys.argv[1]) if line.strip()]
+with open(sys.argv[2], "wb") as out:
+    plistlib.dump({label: True for label in labels}, out)
+print("simulator services off:", len(labels))
+PY
+}
+
 tools() {
   set -e
   XC=$(ls -d /Applications/Xcode_${XCODE:-26}*.app 2>/dev/null | sort -V | tail -n 1)
@@ -71,6 +86,7 @@ run_tests() {
   mkdir -p build/snapshots
   tar -C build -xzf build/products.tgz
   RUN=$(ls build/Products/*.xctestrun | head -n 1)
+  slim "$UDID"
   # Boot first and wait: a cold simulator made the UI test runner time out
   # ("Timed out waiting for AX loaded notification").
   xcrun simctl boot "$UDID" || true

@@ -18,11 +18,11 @@ final class SmallTasksUITests: XCTestCase {
         app.launch()
 
         let footer = app.buttons["today.footer"]
-        XCTAssertTrue(footer.waitForExistence(timeout: 20))
+        XCTAssertTrue(footer.shows(within: 20))
         XCTAssertEqual(footer.label, "1 to-do")
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
-        XCTAssertTrue(app.staticTexts["screen.tasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.tasks"].shows(within: 5))
         // The job (it has an anchor) is a block on Today, never a row here. Its title is still on the
         // Today screen under the sheet, so look for the row, not the text.
         XCTAssertFalse(app.descendants(matching: .any)["task.planner-job.tick"].exists)
@@ -41,7 +41,7 @@ final class SmallTasksUITests: XCTestCase {
         let tick = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'task.' AND identifier ENDSWITH '.tick' AND label == 'Pears'"
         )).firstMatch
-        XCTAssertTrue(tick.waitForExistence(timeout: 5))
+        XCTAssertTrue(tick.shows(within: 5))
         XCTAssertEqual(tick.value as? String, "open")
         tick.tap()
         expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: tick)
@@ -54,14 +54,14 @@ final class SmallTasksUITests: XCTestCase {
         app.launch()
 
         let footer = app.buttons["today.footer"]
-        XCTAssertTrue(footer.waitForExistence(timeout: 20))
+        XCTAssertTrue(footer.shows(within: 20))
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
-        XCTAssertTrue(app.staticTexts["screen.smalltasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.smalltasks"].shows(within: 5))
 
         // The task carried 5 days shows the chip; the one made today does not.
         let flag = app.descendants(matching: .any)["smalltask.\(oldTaskId).flag"]
-        XCTAssertTrue(flag.waitForExistence(timeout: 5))
+        XCTAssertTrue(flag.shows(within: 5))
         XCTAssertFalse(app.descendants(matching: .any)["smalltask.\(guitarId).flag"].exists)
 
         // Add stays dimmed until there is a title and an area.
@@ -81,7 +81,7 @@ final class SmallTasksUITests: XCTestCase {
 
         // It is listed, open.
         let tick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'smalltask.' AND identifier ENDSWITH '.tick' AND label == 'Buy stamps'")).firstMatch
-        XCTAssertTrue(tick.waitForExistence(timeout: 5))
+        XCTAssertTrue(tick.shows(within: 5))
         XCTAssertTrue(app.staticTexts["Buy stamps"].exists)
         XCTAssertEqual(tick.value as? String, "open")
         XCTAssertFalse(add.isEnabled)
@@ -98,7 +98,7 @@ final class SmallTasksUITests: XCTestCase {
         XCTAssertTrue(menu.exists)
         menu.tap()
         let drop = app.buttons["Drop"]
-        XCTAssertTrue(drop.waitForExistence(timeout: 5))
+        XCTAssertTrue(drop.shows(within: 5))
         drop.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["Restring the old guitar"])
         waitForExpectations(timeout: 10)

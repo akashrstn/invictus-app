@@ -18,14 +18,14 @@ final class AutonomyActivityUITests: XCTestCase {
     func testActivityIsNewestFirstAndUndoes() {
         let app = openSettings()
         let open = app.buttons["settings.activity"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.shows(within: 5))
         open.tap()
-        XCTAssertTrue(app.staticTexts["screen.activity"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.activity"].shows(within: 5))
 
         let newest = app.descendants(matching: .any)["activity.audit-seed-3"]
         let filed = app.descendants(matching: .any)["activity.audit-seed-2"]
         let oldest = app.descendants(matching: .any)["activity.audit-seed-1"]
-        XCTAssertTrue(filed.waitForExistence(timeout: 10))
+        XCTAssertTrue(filed.shows(within: 10))
         XCTAssertTrue(newest.exists && oldest.exists)
         XCTAssertLessThan(newest.frame.minY, filed.frame.minY, "newest first")
         XCTAssertLessThan(filed.frame.minY, oldest.frame.minY)
@@ -34,23 +34,23 @@ final class AutonomyActivityUITests: XCTestCase {
         let undo = app.buttons["activity.audit-seed-2.undo"]
         XCTAssertTrue(undo.exists)
         undo.tap()
-        XCTAssertTrue(app.staticTexts["activity.audit-seed-2.undone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["activity.audit-seed-2.undone"].shows(within: 5))
 
         // Reopened, the server's log has the undo on top and no second Undo.
         app.buttons["activity.done"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.shows(within: 5))
         Thread.sleep(forTimeInterval: 2) // the queued undo reaches the fixture server
         open.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["activity.audit-undo-seed-2"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["activity.audit-undo-seed-2"].shows(within: 10))
         XCTAssertFalse(app.buttons["activity.audit-seed-2.undo"].exists)
     }
 
     func testAutonomyChoiceIsSelectedAndKept() {
         let app = openSettings()
         let open = app.buttons["settings.autonomy"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.shows(within: 5))
         open.tap()
-        XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.autonomy"].shows(within: 5))
         XCTAssertEqual(app.staticTexts["autonomy.link.line"].label, "Default: ask first")
 
         let quiet = app.buttons["autonomy.link.quiet"]
@@ -63,7 +63,7 @@ final class AutonomyActivityUITests: XCTestCase {
 
         // Closed and opened again, the choice is still there (the synced setting).
         app.buttons["autonomy.done"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.shows(within: 5))
         open.tap()
         XCTAssertEqual(app.buttons["autonomy.link.quiet"].value as? String, "selected")
     }

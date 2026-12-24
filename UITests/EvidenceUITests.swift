@@ -25,7 +25,7 @@ final class EvidenceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock, "-scheme", scheme] + extra
         app.launch()
-        _ = TodayUITests.blockRows(in: app).firstMatch.waitForExistence(timeout: 30)
+        _ = TodayUITests.blockRows(in: app).firstMatch.shows(within: 30)
         Thread.sleep(forTimeInterval: 1.5)
         return app
     }
@@ -36,9 +36,9 @@ final class EvidenceUITests: XCTestCase {
             let app = launch(clock: "08:20", scheme: scheme)
             shot("j1-today-\(scheme)")
             let open = PerfUITests.timerButton(in: app)
-            if open.waitForExistence(timeout: 10) {
+            if open.shows(within: 10) {
                 open.tap()
-                _ = app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 10)
+                _ = app.descendants(matching: .any)["timer.screen"].shows(within: 10)
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j1-timer-\(scheme)")
                 app.buttons["timer.close"].tap()
@@ -46,7 +46,7 @@ final class EvidenceUITests: XCTestCase {
                 shot("j3-back-\(scheme)")
             }
             app.buttons["you"].tap()
-            _ = app.descendants(matching: .any)["goals.row.today.0"].waitForExistence(timeout: 10)
+            _ = app.descendants(matching: .any)["goals.row.today.0"].shows(within: 10)
             Thread.sleep(forTimeInterval: 1.0)
             shot("you-\(scheme)")
             app.terminate()
@@ -59,10 +59,10 @@ final class EvidenceUITests: XCTestCase {
             let app = launch(clock: "16:10", scheme: scheme)
             shot("j2-missed-\(scheme)")
             let entry = app.buttons["today.replan"]
-            if entry.waitForExistence(timeout: 5) {
+            if entry.shows(within: 5) {
                 TodayUITests.scrollTo(entry, in: app)
                 entry.tap()
-                _ = app.buttons["replan.confirm"].waitForExistence(timeout: 10)
+                _ = app.buttons["replan.confirm"].shows(within: 10)
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j2-sheet-\(scheme)")
                 app.buttons["replan.confirm"].tap()
@@ -97,11 +97,11 @@ final class EvidenceUITests: XCTestCase {
             let entry = app.buttons["today.night"]
             TodayUITests.scrollTo(entry, in: app)
             entry.tap()
-            XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["screen.night"].shows(within: 10))
             Thread.sleep(forTimeInterval: 2)
             shot("n1-open-\(scheme)")
             let top = app.descendants(matching: .any)["night.left.top"].firstMatch
-            if top.waitForExistence(timeout: 5) {
+            if top.shows(within: 5) {
                 let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
                 from.press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
                 Thread.sleep(forTimeInterval: 1)
@@ -123,7 +123,7 @@ final class EvidenceUITests: XCTestCase {
             tile.tap()
             Thread.sleep(forTimeInterval: 1)
             let wheel = app.descendants(matching: .any)["times.wake.wheel"].firstMatch
-            if wheel.waitForExistence(timeout: 5) {
+            if wheel.shows(within: 5) {
                 let before = wheel.value as? String
                 let from = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
                 from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -72)), withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -153,7 +153,7 @@ final class EvidenceUITests: XCTestCase {
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
             Thread.sleep(forTimeInterval: 1.5)
             let gym = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
-            if gym.waitForExistence(timeout: 5) {
+            if gym.shows(within: 5) {
                 TodayUITests.scrollTo(gym, in: app)
                 shot("p3-rows-\(scheme)")
                 gym.tap()
@@ -164,7 +164,7 @@ final class EvidenceUITests: XCTestCase {
                 gym.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
                     .press(forDuration: 0.05, thenDragTo: gym.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
                 let ruler = app.descendants(matching: .any)["reschedule.picker"].firstMatch
-                if ruler.waitForExistence(timeout: 10) {
+                if ruler.shows(within: 10) {
                     let before = ruler.value as? String
                     let from = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
                     from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -66, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)

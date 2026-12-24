@@ -14,7 +14,7 @@ final class FocusTimerUITests: XCTestCase {
 
         // The big card has Start: "block.<id>.start".
         let start = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.start'")).firstMatch
-        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        XCTAssertTrue(start.shows(within: 20))
         let blockId = String(start.identifier.dropFirst("block.".count).dropLast(".start".count))
         // The block on now is on the card alone, not in the list as well.
         if app.buttons["block." + blockId].exists {
@@ -25,7 +25,7 @@ final class FocusTimerUITests: XCTestCase {
         start.tap()
 
         let screen = app.descendants(matching: .any)["timer.screen"]
-        if !screen.waitForExistence(timeout: 10) {
+        if !screen.shows(within: 10) {
             print("timer screen missing; start hittable: \(start.isHittable)\n\(app.debugDescription)")
             XCTFail("the timer screen did not open")
             return
@@ -57,10 +57,10 @@ final class FocusTimerUITests: XCTestCase {
         expectation(for: gone, evaluatedWith: screen)
         waitForExpectations(timeout: 5)
 
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 5))
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 5))
         let row = app.buttons["block." + blockId]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.shows(within: 5))
         expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: row)
         waitForExpectations(timeout: 10)
     }

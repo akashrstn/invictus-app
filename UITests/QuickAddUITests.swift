@@ -12,19 +12,19 @@ final class QuickAddUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"] + arguments
         app.launch()
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.waitForExistence(timeout: 20))
+        XCTAssertTrue(plus.shows(within: 20))
         // The first sync says whether the server has the planner's tasks.
-        XCTAssertTrue(TodayUITests.blockRows(in: app).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(TodayUITests.blockRows(in: app).firstMatch.shows(within: 20))
         TodayUITests.openAdd("thought", in: app)
         let task = app.buttons["capture.kind.task"]
-        XCTAssertTrue(task.waitForExistence(timeout: 10))
+        XCTAssertTrue(task.shows(within: 10))
         task.tap()
         return app
     }
 
     private func type(_ words: String, in app: XCUIApplication) {
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.shows(within: 5))
         text.tap()
         text.typeText(words)
     }
@@ -38,7 +38,7 @@ final class QuickAddUITests: XCTestCase {
         let app = openTask(["-fixturePlannerTasks"])
         let line = app.staticTexts["capture.when.line"]
         let add = app.buttons["capture.save"]
-        XCTAssertTrue(app.buttons["when.none"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["when.none"].shows(within: 10))
         XCTAssertTrue(app.buttons["when.none"].isSelected)
         XCTAssertFalse(line.exists)
 
@@ -51,7 +51,7 @@ final class QuickAddUITests: XCTestCase {
 
         // The sheet stays, empty, with Undo.
         let toast = app.staticTexts["capture.added"]
-        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertTrue(toast.shows(within: 5))
         XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30")
         app.buttons["capture.added.action"].tap()
         XCTAssertTrue(app.buttons["capture.added.action"].waitForNonExistence(timeout: 2.5), "Undo did nothing")
@@ -61,10 +61,10 @@ final class QuickAddUITests: XCTestCase {
         waitForLabel("Today, 19:15 to 19:45", of: line)
         add.tap()
         let done = app.buttons["capture.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.shows(within: 5))
         done.tap()
         let row = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Post a parcel'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.shows(within: 10))
     }
 
     func testAnOldServerHasNoWhenRow() {

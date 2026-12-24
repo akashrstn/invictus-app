@@ -43,8 +43,8 @@ final class LockUITests: XCTestCase {
     func testRow2NightLockedAndNotTonight() {
         let app = launch(clock: "22:30", inputs: LockUITests.inputsJSON())
 
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("lock.nightScreen", in: app).shows(within: 20))
+        XCTAssertTrue(app.buttons["plus"].shows(within: 5))
         assertTabBarHidden(in: app, "the tab bar is hidden while locked")
         // The same Plan tomorrow as from Today, without a way to close it.
         XCTAssertTrue(app.staticTexts["screen.night"].exists)
@@ -52,14 +52,14 @@ final class LockUITests: XCTestCase {
         XCTAssertFalse(app.buttons["night.close"].exists)
 
         let notTonight = app.buttons["lock.notTonight"]
-        XCTAssertTrue(notTonight.waitForExistence(timeout: 5))
+        XCTAssertTrue(notTonight.shows(within: 5))
         notTonight.tap()
 
-        XCTAssertTrue(element("screen.notTonight", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("screen.notTonight", in: app).shows(within: 5))
         let reason = element("notTonight.reason", in: app)
-        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(reason.shows(within: 5))
         let unlock = app.buttons["notTonight.unlock"]
-        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        XCTAssertTrue(unlock.shows(within: 5))
         XCTAssertFalse(unlock.isEnabled, "Unlock is off with no reason")
 
         reason.tap()
@@ -69,28 +69,28 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(waitUntilEnabled(unlock, true), "three characters unlock")
         unlock.tap()
 
-        XCTAssertTrue(element("lock.skippedBanner", in: app).waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+        XCTAssertTrue(element("lock.skippedBanner", in: app).shows(within: 10))
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 5))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForNonExistence(timeout: 5))
     }
 
     /// Row 4: 22:30 with tomorrow planned. Normal tabs, tomorrow shown under today.
     func testRow4TomorrowPlanned() {
         let app = launch(clock: "22:30", inputs: LockUITests.inputsJSON(planForTargetDay: true))
 
-        XCTAssertTrue(element("lock.tomorrowShown", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+        XCTAssertTrue(element("lock.tomorrowShown", in: app).shows(within: 20))
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 5))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 5))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForNonExistence(timeout: 5))
     }
 
     /// Row 5: 23:30 with a skip logged. Normal tabs; the morning opens on planning.
     func testRow5SkipLogged() {
         let app = launch(clock: "23:30", inputs: LockUITests.inputsJSON(skipLogged: true))
 
-        XCTAssertTrue(element("lock.skippedBanner", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+        XCTAssertTrue(element("lock.skippedBanner", in: app).shows(within: 20))
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 5))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForNonExistence(timeout: 5))
     }
 
     /// Largest text, row 5: the "Not tonight" line is part of Today and scrolls away with it, so
@@ -99,8 +99,8 @@ final class LockUITests: XCTestCase {
         let app = launch(clock: "23:30", inputs: LockUITests.inputsJSON(skipLogged: true), extra: LockUITests.largestText)
 
         let banner = element("lock.skippedBanner", in: app)
-        XCTAssertTrue(banner.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5))
+        XCTAssertTrue(banner.shows(within: 20))
+        XCTAssertTrue(app.buttons["you"].shows(within: 5))
         app.swipeUp()
         app.swipeUp()
         // By its place: asking whether something this far off the screen can be hit is an error.
@@ -115,10 +115,10 @@ final class LockUITests: XCTestCase {
         let app = launch(clock: "22:30", inputs: LockUITests.inputsJSON(), extra: LockUITests.largestText)
 
         let notTonight = app.buttons["lock.notTonight"]
-        XCTAssertTrue(notTonight.waitForExistence(timeout: 20))
+        XCTAssertTrue(notTonight.shows(within: 20))
         notTonight.tap()
         let reason = element("notTonight.reason", in: app)
-        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(reason.shows(within: 5))
         reason.tap()
         reason.typeText("gym test")
         let unlock = app.buttons["notTonight.unlock"]
@@ -130,7 +130,7 @@ final class LockUITests: XCTestCase {
         }
         XCTAssertTrue(unlock.isHittable, "Unlock can be scrolled into reach with the keyboard open")
         unlock.tap()
-        XCTAssertTrue(element("lock.skippedBanner", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("lock.skippedBanner", in: app).shows(within: 10))
     }
 
     /// Row 6: 22:15 with a timer or gym session running. Only that, with "plan after this";
@@ -138,20 +138,20 @@ final class LockUITests: XCTestCase {
     func testRow6RunningOnly() {
         let app = launch(clock: "22:15", inputs: LockUITests.inputsJSON(timerOrGymRunning: true))
 
-        XCTAssertTrue(element("lock.runningOnly", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(element("lock.planAfterThis", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("lock.runningOnly", in: app).shows(within: 20))
+        XCTAssertTrue(element("lock.planAfterThis", in: app).shows(within: 5))
+        XCTAssertTrue(app.buttons["plus"].shows(within: 5))
         assertTabBarHidden(in: app, "the tab bar is hidden")
-        XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForNonExistence(timeout: 5))
     }
 
     /// The night switch off (as shipped): row 2's inputs at 22:30 give the normal tabs.
     func testSwitchOffIsNormal() {
         let app = launch(clock: "22:30", inputs: LockUITests.inputsJSON(), nightLock: "off")
 
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element("lock.nightScreen", in: app).exists)
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 5))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForNonExistence(timeout: 5))
     }
 
     /// Hidden as TabShell hides it (and as the focus timer test checks): faded out, not tappable
