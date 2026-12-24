@@ -146,10 +146,12 @@ struct PressScale: ViewModifier {
 struct CardEdge<S: InsettableShape>: ViewModifier {
     let shape: S
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content.overlay {
-            shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.035), lineWidth: 1)
+            shape.strokeBorder((scheme == .dark ? Color.white : Color.black)
+                .opacity(contrast == .increased ? 0.4 : scheme == .dark ? 0.055 : 0.035), lineWidth: 1)
                 .allowsHitTesting(false)
         }
     }
@@ -324,15 +326,24 @@ enum Haptics {
         }
     }
 
+    // Kept: a new generator each time starts the motor cold, and the tick lags the finger.
+    @MainActor private static let light = UIImpactFeedbackGenerator(style: .light)
+    @MainActor private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    @MainActor private static let selection = UISelectionFeedbackGenerator()
+    @MainActor private static let notice = UINotificationFeedbackGenerator()
+
     @MainActor
     static func play(_ haptic: Haptic, defaults: UserDefaults = .standard) {
         guard isEnabled(defaults) else { return }
         switch kind(haptic) {
-        case .impactLight: UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case .impactSoft: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        case .selection: UISelectionFeedbackGenerator().selectionChanged()
-        case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
+        case .impactLight: light.impactOccurred()
+        case .impactSoft: soft.impactOccurred()
+        case .selection:
+            selection.selectionChanged()
+            // More ticks usually follow.
+            selection.prepare()
+        case .success: notice.notificationOccurred(.success)
+        case .error: notice.notificationOccurred(.error)
         }
     }
 }

@@ -13,6 +13,9 @@ enum StepDrag {
     }
 
     static func landing(_ raw: Double, last: Int) -> Int { min(max(Int(raw.rounded()), 0), max(last, 0)) }
+
+    /// How long it coasts to a step this many steps away: a short spin stops soon, a long one runs on.
+    static func coast(steps: Double) -> Double { min(max(abs(steps).squareRoot() * 0.3 + 0.24, 0.28), 1.7) }
 }
 
 /// A wheel of times. It spins with the finger, keeps its speed and settles on a row.
@@ -26,6 +29,9 @@ struct StepWheel: View {
 
     @State private var position: Double
     @State private var from: Double?
+    /// Let go and still turning: it ticks on by itself. Numbered, so an old spin's end leaves a new one alone.
+    @State private var coasting: Int?
+    @State private var spins = 0
     @GestureState private var isHeld = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -41,7 +47,7 @@ struct StepWheel: View {
     }
 
     var body: some View {
-        WheelFace(values: values, position: position)
+        WheelFace(values: values, position: position, ticks: coasting != nil && from == nil && !reduceMotion)
             .frame(maxWidth: .infinity)
             .frame(height: StepWheel.row * 4.6)
             .clipped()
@@ -82,10 +88,18 @@ struct StepWheel: View {
                 let start = from ?? position
                 from = nil
                 let target = StepDrag.landing(start - Double(touch.predictedEndTranslation.height / StepWheel.row), last: values.count - 1)
-                let spin: Animation = reduceMotion ? Motion.fade : .spring(duration: 0.5, bounce: 0.1)
-                withAnimation(spin) { position = Double(target) }
-                if target != index { Haptics.play(.drop) }
-                if !onSettle(target) { withAnimation(spin) { position = Double(index) } }
+                spins += 1
+                let spin = spins
+                coasting = spin
+                let fits = onSettle(target)
+                withAnimation(reduceMotion ? Motion.fade : .spring(duration: StepDrag.coast(steps: Double(target) - position), bounce: 0.1)) {
+                    position = Double(target)
+                } completion: {
+                    // Caught again on its way.
+                    guard from == nil, coasting == spin else { return }
+                    coasting = nil
+                    if !fits { withAnimation(Motion.settle(reduceMotion)) { position = Double(index) } }
+                }
             }
     }
 
@@ -99,6 +113,7 @@ struct StepWheel: View {
 private struct WheelFace: View, Animatable {
     let values: [String]
     var position: Double
+    let ticks: Bool
     @Environment(\.colorScheme) private var scheme
 
     var animatableData: Double {
@@ -125,6 +140,7 @@ private struct WheelFace: View, Animatable {
                     .offset(y: 96 * sin(away * 21 * .pi / 180))
             }
         }
+        .onChange(of: middle) { if ticks { Haptics.play(.drop) } }
     }
 }
 
@@ -137,6 +153,9 @@ struct TimeRuler: View {
 
     @State private var position: Double
     @State private var from: Double?
+    /// Let go and still turning: it ticks on by itself. Numbered, so an old spin's end leaves a new one alone.
+    @State private var coasting: Int?
+    @State private var spins = 0
     @GestureState private var isHeld = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -151,7 +170,7 @@ struct TimeRuler: View {
     }
 
     var body: some View {
-        RulerFace(start: start, steps: steps, position: position, gap: TimeRuler.gap)
+        RulerFace(start: start, steps: steps, position: position, gap: TimeRuler.gap, ticks: coasting != nil && from == nil && !reduceMotion)
             .frame(height: 64)
             .contentShape(Rectangle())
             .highPriorityGesture(drag)
@@ -190,9 +209,16 @@ struct TimeRuler: View {
             .onEnded { touch in
                 let begun = from ?? position
                 let target = StepDrag.landing(begun - Double(touch.predictedEndTranslation.width / TimeRuler.gap), last: steps)
-                withAnimation(reduceMotion ? Motion.fade : .spring(duration: 0.5, bounce: 0.1)) { position = Double(target) }
-                set(target)
                 from = nil
+                spins += 1
+                let spin = spins
+                coasting = spin
+                withAnimation(reduceMotion ? Motion.fade : .spring(duration: StepDrag.coast(steps: Double(target) - position), bounce: 0.1)) {
+                    position = Double(target)
+                } completion: {
+                    if coasting == spin { coasting = nil }
+                }
+                set(target)
             }
     }
 
@@ -207,6 +233,7 @@ private struct RulerFace: View, Animatable {
     let steps: Int
     var position: Double
     let gap: CGFloat
+    let ticks: Bool
     @Environment(\.colorScheme) private var scheme
 
     var animatableData: Double {
@@ -241,6 +268,7 @@ private struct RulerFace: View, Animatable {
             context.fill(Path(needle.insetBy(dx: -2, dy: 0)), with: .color(palette.paper3))
             context.fill(Path(roundedRect: needle, cornerRadius: 1.5), with: .color(palette.ink))
         }
+        .onChange(of: Int(position.rounded())) { if ticks { Haptics.play(.drop) } }
     }
 }
 

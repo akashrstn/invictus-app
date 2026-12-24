@@ -92,8 +92,9 @@ struct AreaLight: View, Animatable {
     }
 
     var body: some View {
-        let still = !moving || reduceMotion || isSnapshot || !isFront
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { context in
+        let still = !moving || reduceMotion || isSnapshot
+        // Out of sight it stops where it is, so it does not jump when it is seen again.
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still || !isFront)) { context in
             mesh(at: still ? 4 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
         }
         .overlay { grain }
