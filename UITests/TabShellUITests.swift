@@ -74,12 +74,15 @@ final class TabShellUITests: XCTestCase {
         save.tap()
 
         let toast = app.descendants(matching: .any)["capture.toast"]
-        XCTAssertTrue(toast.waitForExistence(timeout: 20))
+        // Straight to the button: the message goes after 10 seconds, and a slow Mac took 8 over one look.
         let undo = app.buttons["capture.toast.action"]
-        XCTAssertTrue(undo.exists)
+        XCTAssertTrue(undo.waitForExistence(timeout: 20))
         undo.tap()
-        // Sooner than it would go by itself: the press did it.
-        XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
+        // The thought waits with the 4 things the fixture has to sort: only Undo puts it there.
+        expectation(for: NSPredicate(format: "exists == true AND label BEGINSWITH '5 things to sort'"),
+                    evaluatedWith: app.buttons["today.review"])
+        waitForExpectations(timeout: 20)
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 15))
     }
 
     /// The visible + must take the tap, even when Plan tomorrow lies directly behind it.
