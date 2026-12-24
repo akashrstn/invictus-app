@@ -45,4 +45,42 @@ final class UndoCenterTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1000))
         XCTAssertTrue(center.toasts.isEmpty)
     }
+
+    /// A pile he had open when the whole day changed does not leave the next message up for good.
+    func testAfterAFannedOutPileIsReplacedTheNextGoesByItself() async throws {
+        let center = UndoCenter(lasts: .milliseconds(150))
+        center.show("1", about: "1")
+        center.show("2", about: "2")
+        center.open()
+        center.show("Whole day moved")
+        XCTAssertFalse(center.isOpen)
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertTrue(center.toasts.isEmpty)
+    }
+
+    func testAnInfoLineTakesNoUndoAway() {
+        let center = UndoCenter(lasts: .seconds(60))
+        center.show("Gym moved", about: "b1") {}
+        center.show("No room there", isInfo: true)
+        center.show("Still no room", isInfo: true)
+        XCTAssertEqual(center.toasts.map(\.line), ["Still no room", "Gym moved"])
+        XCTAssertEqual(center.toasts.last?.canUndo, true)
+    }
+
+    func testTwoThingsWithOneTitleKeepAnUndoEach() {
+        let center = UndoCenter(lasts: .seconds(60))
+        center.show("Study moved to 09:00", about: "b1") {}
+        center.show("Study moved to 14:00", about: "b2") {}
+        XCTAssertEqual(center.toasts.count, 2)
+    }
+
+    func testADoubleTapUndoesOne() {
+        let center = UndoCenter(lasts: .seconds(60))
+        var undone: [String] = []
+        center.show("1", about: "1") { undone.append("1") }
+        center.show("2", about: "2") { undone.append("2") }
+        center.press(center.toasts[0].id)
+        center.press(center.toasts[0].id)
+        XCTAssertEqual(undone, ["2"])
+    }
 }

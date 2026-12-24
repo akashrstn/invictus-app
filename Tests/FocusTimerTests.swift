@@ -412,4 +412,30 @@ final class FocusTimerTests: XCTestCase {
         long.extend(by: 50)
         XCTAssertEqual(long.clockLeft(at: start), "1:15:00")
     }
+
+    // MARK: - The dial
+
+    func testAQuarterTurnAddsFifteen() {
+        var turn = DialTurn()
+        XCTAssertFalse(turn.move(angle: 0.25, left: 15), "the first touch only takes hold")
+        for angle in [0.3, 0.35, 0.4, 0.45, 0.5] { _ = turn.move(angle: angle, left: 15) }
+        XCTAssertEqual(turn.end(left: 15), 15)
+        XCTAssertNil(turn.minutes)
+    }
+
+    func testACancelledTurnAddsNothingToTheNextTouch() {
+        var turn = DialTurn()
+        _ = turn.move(angle: 0.25, left: 15)
+        _ = turn.move(angle: 0.5, left: 15)
+        turn.cancel()
+        _ = turn.move(angle: 0.9, left: 15)
+        XCTAssertEqual(turn.end(left: 15), 0)
+    }
+
+    func testTheDialTurnsPastTheTop() {
+        var turn = DialTurn()
+        _ = turn.move(angle: 0.9, left: 54)
+        _ = turn.move(angle: 0.1, left: 54)
+        XCTAssertEqual(turn.minutes ?? 0, 66, accuracy: 0.001)
+    }
 }

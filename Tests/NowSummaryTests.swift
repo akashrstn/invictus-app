@@ -138,4 +138,35 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertEqual(start(.tomorrow), DayKey.date(day: "2027-01-13", hour: 9, minute: 0))
         XCTAssertEqual(start(.pick, picked: at(20, 15)), at(20, 15))
     }
+
+    /// Started late, its timer still runs past its slot: not missed.
+    @MainActor
+    func testABlockItsTimerWaitsForIsNotMissed() {
+        let late = blocks[1]
+        XCTAssertTrue(BlockCard.isMissed(late, now: at(9, 56)))
+        XCTAssertFalse(BlockCard.isMissed(late, now: at(9, 56), waits: true))
+        XCTAssertFalse(BlockCard.isMissed(blocks[2], now: at(16, 0)), "a fixed block is never missed")
+    }
+
+    @MainActor
+    func testTheRulerShowsTheDayTheClockIsIn() {
+        XCTAssertEqual(TodayView.rulerDay(shown: "2027-01-12", clock: "2027-01-13"), "2027-01-13", "past midnight")
+        XCTAssertEqual(TodayView.rulerDay(shown: "2027-01-13", clock: "2027-01-12"), "2027-01-13", "opened early")
+    }
+
+    @MainActor
+    func testOnlyTheCardThatLeftComesBack() {
+        let sight = LeadSight()
+        sight.set("a", away: true)
+        sight.set("b", away: false)
+        XCTAssertEqual(sight.awayId, "a")
+        sight.set("a", away: false)
+        XCTAssertNil(sight.awayId)
+    }
+
+    func testALongSpinCoastsLonger() {
+        XCTAssertEqual(StepDrag.coast(steps: 0), 0.28, accuracy: 0.001)
+        XCTAssertEqual(StepDrag.coast(steps: -4), 0.84, accuracy: 0.001)
+        XCTAssertEqual(StepDrag.coast(steps: 60), 1.7, accuracy: 0.001)
+    }
 }
