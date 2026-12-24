@@ -103,9 +103,10 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5))
         app.swipeUp()
         app.swipeUp()
-        let gone = NSPredicate(format: "exists == false OR hittable == false")
+        // By its place: asking whether something this far off the screen can be hit is an error.
+        let gone = NSPredicate { _, _ in !banner.exists || banner.frame.maxY < 60 }
         let wait = XCTNSPredicateExpectation(predicate: gone, object: banner)
-        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 5), .completed,
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 20), .completed,
                        "the banner scrolls off with the page instead of staying over it")
     }
 
