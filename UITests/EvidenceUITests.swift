@@ -42,6 +42,7 @@ final class EvidenceUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j1-timer-\(scheme)")
                 app.buttons["timer.close"].tap()
+                XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForNonExistence(timeout: 10), "the timer closes")
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j3-back-\(scheme)")
             }
@@ -68,6 +69,7 @@ final class EvidenceUITests: XCTestCase {
                 app.buttons["replan.confirm"].tap()
                 Thread.sleep(forTimeInterval: 3.0)
                 shot("j2-after-\(scheme)")
+                XCTAssertFalse(entry.exists, "nothing is missed any more")
             }
             app.terminate()
         }
@@ -102,10 +104,12 @@ final class EvidenceUITests: XCTestCase {
             shot("n1-open-\(scheme)")
             let top = app.descendants(matching: .any)["night.left.top"].firstMatch
             if top.waitForExistence(timeout: 5) {
+                let before = top.label
                 let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
                 from.press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
                 Thread.sleep(forTimeInterval: 1)
                 shot("n2-flung-\(scheme)")
+                XCTAssertNotEqual(top.label, before, "the card goes")
             }
             shot("n2b-shut-\(scheme)")
             app.swipeUp(velocity: .slow)
@@ -174,6 +178,7 @@ final class EvidenceUITests: XCTestCase {
                     app.buttons["reschedule.move"].tap()
                     Thread.sleep(forTimeInterval: 1.5)
                     shot("p6-moved-\(scheme)")
+                    XCTAssertFalse(app.buttons["reschedule.move"].exists, "the move closes the sheet")
                 } else {
                     XCTFail("no ruler")
                 }
