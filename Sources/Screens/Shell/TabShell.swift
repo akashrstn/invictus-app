@@ -82,8 +82,7 @@ struct TabShell: View {
                     .transition(.opacity)
             }
         }
-        // The page is under and the row over by structure, not by zIndex: as siblings in one ZStack, some
-        // starts of the app gave a tap on the row to the page under it (24 Dec: Plan tomorrow opened).
+        // The page is under and the floating row over it by structure, not by zIndex.
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 if lock.screen == .runningOnly {
@@ -412,6 +411,8 @@ struct PlusButton: View {
 
 /// A sibling of the native scroll views. A touch in the visible circle belongs to this
 /// control from touch-down, including while the content underneath is decelerating.
+/// It takes its whole square, not only the circle: a press at a corner went to the page under it,
+/// and at 11:00 that is the "Plan tomorrow" row (24 Dec).
 private struct PlusControl: UIViewRepresentable {
     let hidden: Bool
     let captureRequested: Bool
@@ -428,10 +429,6 @@ private struct PlusControl: UIViewRepresentable {
         }
 
         @objc func activate() { onActivate?() }
-
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            UIBezierPath(ovalIn: bounds).contains(point)
-        }
     }
 
     func makeUIView(context: Context) -> Control {
