@@ -347,6 +347,7 @@ final class AppModel {
         made.queue.onRefused = { [weak self] draft, later in
             routineStore.refused(draft, later: later)
             mealStore.refused(draft, later: later)
+            self?.focus.refused(draft)
             // An Undo still on offer is for a change that never counted. No Undo is ever about a
             // timer or a gym session, and the app stops those by itself.
             if !["stop_timer", "end_gym_session"].contains(draft.type) { self?.undo.clear() }

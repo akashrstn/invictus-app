@@ -51,7 +51,7 @@ struct TodayView: View {
     @State private var leadIsAway = false
     /// Set once he has swiped or dragged a block, so the hint goes.
     @AppStorage("today.moveHintSeen") private var moveHintSeen = false
-    /// The day he answered the welcome back with Not now.
+    /// The day he answered the welcome back, with a start or with Not now.
     @AppStorage(TodayView.backAwayKey) private var backAwayDay = ""
     static let backAwayKey = "today.backAwayDay"
 
@@ -212,16 +212,21 @@ struct TodayView: View {
                            left: TodayView.blocksAhead(today, now: now).count)
                 if let back {
                     WelcomeBackCard(back: back, today: clockDay,
-                                    onStart: { model.startBack($0, in: back) },
+                                    onStart: { item in
+                                        guard let engine = model.engine else { return }
+                                        backAwayDay = dayKey
+                                        model.startTimer(blockId: engine.putNow(item, in: back, now: currentNow))
+                                    },
                                     onElse: { slot = Slot(start: DayMoves.roundedUp(now.addingTimeInterval(60)), end: back.end) },
                                     onNotNow: { withAnimation(Motion.state(reduceMotion)) { backAwayDay = dayKey } })
                         .transition(.opacity)
                 } else if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
                 }
-                if !summary.missed.isEmpty && !isOver {
+                // Not under the welcome back: he has just come back, and it asks for one thing.
+                if back == nil && !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
-                              urgent: !summary.isCurrentLead && back == nil,
+                              urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })
                 }
                 if !isOver { OverflowRow(day: dayKey, now: now) }

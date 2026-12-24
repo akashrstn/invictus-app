@@ -60,6 +60,8 @@ final class WelcomeBackTests: XCTestCase {
     func testAQuietEveningIsLeftAlone() {
         XCTAssertNotNil(make(payload(), [], now: at(17)))
         XCTAssertNil(make(payload(), [], now: at(19)))
+        let past = at(0, 30)
+        XCTAssertNil(WelcomeBack.make(payload(), blocks: [], day: day, now: past, until: past.addingTimeInterval(7200)), "after midnight is still the evening")
         XCTAssertNotNil(make(payload(), [block("late", at(21), at(22))], now: at(19)))
     }
 
@@ -91,6 +93,60 @@ final class WelcomeBackTests: XCTestCase {
         await engine.syncNow()
         XCTAssertNil(engine.restart)
         XCTAssertNil(try SyncState.current(in: context).restartJSON)
+    }
+
+    /// The block of `id` after a start at 16:12 on `item`, and what leads Today a minute later.
+    private func start(_ engine: SyncEngine, _ item: RestartPayload.Item) throws -> (Block, NowSummary) {
+        let context = engine.container.mainContext
+        let back = try XCTUnwrap(WelcomeBack.make(RestartPayload(items: [item], day: day),
+                                                  blocks: try context.fetch(FetchDescriptor<Block>()), day: day, now: at(16, 12), until: at(23)))
+        let id = engine.putNow(item, in: back, now: at(16, 12))
+        XCTAssertTrue(engine.enqueueOnly(.startBlock(id)))
+        let blocks = try context.fetch(FetchDescriptor<Block>())
+        return (try XCTUnwrap(blocks.first { $0.id == id }), NowSummary.make(blocks.filter { $0.day == day }, now: at(16, 13)))
+    }
+
+    func testAStartPutsTheCardOnNowForAShortWhile() async throws {
+        let engine = try await synced(at: at(16, 12))
+        let before = try engine.container.mainContext.fetchCount(FetchDescriptor<Block>())
+        let (block, summary) = try start(engine, try XCTUnwrap(engine.restart?.items.first))
+        XCTAssertEqual([block.start, block.end], [at(16, 10), at(16, 40)])
+        XCTAssertEqual(block.chunkId, "cmoda-03")
+        XCTAssertEqual(summary.lead, .current(id: block.id))
+        XCTAssertEqual(try engine.container.mainContext.fetchCount(FetchDescriptor<Block>()), before + 1)
+        await engine.syncNow()
+        XCTAssertNil(engine.notice)
+        XCTAssertNil(engine.restart)
+    }
+
+    func testAStartSaysItIsOnlyAStart() throws {
+        let chunk = NightChunk(id: "c", board: "", code: "", title: "C", min: 30, first: "", kind: "study")
+        func flag(_ draft: ActionDraft) -> Bool? { (draft.data["items"] as? [[String: Any]])?.first?["start"] as? Bool }
+        XCTAssertEqual(flag(.placeChunk(chunk, blockId: "b", day: day, start: at(10), minutes: 30, startsCard: true)), true)
+        XCTAssertNil(flag(.placeChunk(chunk, blockId: "b", day: day, start: at(10), minutes: 30)))
+    }
+
+    /// Its own block, missed this morning or waiting for later, comes to now and keeps its id.
+    func testItsOwnBlockComesToNow() async throws {
+        for (title, end) in [("Module A: read chapter 2", at(17)), ("Laundry and tidy up", at(16, 42))] {
+            let engine = try await synced(at: at(16, 12))
+            let context = engine.container.mainContext
+            let own = try XCTUnwrap(try context.fetch(FetchDescriptor<Block>()).first { $0.title == title })
+            let before = try context.fetchCount(FetchDescriptor<Block>())
+            let (block, summary) = try start(engine, .init(chunkId: "x", title: title, blockId: own.id))
+            XCTAssertEqual(block.id, own.id)
+            XCTAssertEqual([block.start, block.end], [at(16, 12), end], "its length, but not into the gym at 17:00")
+            XCTAssertEqual(summary.lead, .current(id: own.id))
+            XCTAssertEqual(try context.fetchCount(FetchDescriptor<Block>()), before)
+        }
+    }
+
+    func testAnOwnBlockHeTookOffGetsANewOne() async throws {
+        let engine = try await synced(at: at(16, 12))
+        let own = try XCTUnwrap(try engine.container.mainContext.fetch(FetchDescriptor<Block>()).first { $0.title == "Laundry and tidy up" })
+        XCTAssertTrue(engine.enqueueOnly(.notNeededBlock(own.id)))
+        let (block, _) = try start(engine, .init(chunkId: "cmodb-01", title: "B", blockId: own.id))
+        XCTAssertNotEqual(block.id, own.id)
     }
 
     func testABadOneKeepsTheSyncWorking() throws {

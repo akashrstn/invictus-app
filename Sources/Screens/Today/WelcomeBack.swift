@@ -25,7 +25,9 @@ struct WelcomeBack: Equatable {
         let open = blocks.filter { $0.state != Block.stateNotNeeded }
         if open.contains(where: { ($0.start ?? .distantFuture) <= now && now < ($0.end ?? .distantPast) }) { return nil }
         let next = open.compactMap(\.start).filter { $0 > now }.min()
-        if next == nil, DayKey.calendar.component(.hour, from: now) >= QuickWhen.eveningHour { return nil }
+        let hour = DayKey.calendar.component(.hour, from: now)
+        // The day runs to 04:00.
+        if next == nil, hour >= QuickWhen.eveningHour || hour < 4 { return nil }
         // On a 5 minute mark, but never over the block that has just ended.
         let before = open.compactMap(\.end).filter { $0 <= now }.max()
         let start = max(DayMoves.roundedDown(now), before ?? .distantPast)
@@ -132,19 +134,26 @@ struct WelcomeBackCard: View {
     }
 }
 
-extension AppModel {
-    /// Straight into a card from the welcome back: its own block when it is on today, else a new one now.
-    func startBack(_ item: RestartPayload.Item, in back: WelcomeBack) {
+extension SyncEngine {
+    /// Puts a card from the welcome back on now, and answers with its block's id. Its own block when it
+    /// is still planned today, moved here with its id, so the server knows the suggestion it made;
+    /// else a new one, marked as only a start: ticking it leaves the rest of the card on its board.
+    func putNow(_ item: RestartPayload.Item, in back: WelcomeBack, now: Date) -> String {
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
-        if let id = item.blockId, blocks.contains(where: { $0.id == id && $0.state == Block.statePlanned }) {
-            startTimer(blockId: id)
-            return
+        if let id = item.blockId, let own = blocks.first(where: { $0.id == id && $0.state == Block.statePlanned }) {
+            // The server takes no move to a time gone by, so it starts with the next minute.
+            let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.up) * 60)
+            let length = own.start.flatMap { from in own.end.map { $0.timeIntervalSince(from) } } ?? TimeInterval(back.minutes * 60)
+            perform(.moveBlock(id, start: start, end: min(start.addingTimeInterval(length), back.end)))
+            return id
         }
-        let known = engine?.night.chunks.first { $0.id == item.chunkId }
+        let known = night.chunks.first { $0.id == item.chunkId }
         let length = known.map { $0.min > 0 ? min($0.min, back.minutes) : back.minutes } ?? back.minutes
         // The kind is only its colour until the server's own row comes.
         let chunk = NightChunk(id: item.chunkId, board: "", code: "", title: item.title, min: length,
                                first: item.firstStep ?? "", kind: known?.kind ?? "study")
-        startTimer(blockId: place(chunk: chunk, start: back.start, minutes: length))
+        let id = UUID().uuidString.lowercased()
+        perform(.placeChunk(chunk, blockId: id, day: DayKey.key(for: now), start: back.start, minutes: length, startsCard: true))
+        return id
     }
 }
