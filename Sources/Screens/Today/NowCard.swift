@@ -18,6 +18,11 @@ struct NowSummary: Equatable {
     /// Planned, not fixed blocks whose start has passed, other than the one on now: the ones
     /// Replan asks about.
     var missed: [String]
+    /// Blocks whose start has passed too, behind one he started: they wait until he ends it, and nothing
+    /// calls them missed.
+    var waiting: [String] = []
+    /// The block on now is one he started, or his timer runs on it.
+    var isHis = false
 
     /// A started block still counts as on now for this long past its end; after that he has most
     /// likely forgotten to end it.
@@ -56,7 +61,12 @@ struct NowSummary: Equatable {
             if let started { return start < (span(started.0, timer: timer)?.start ?? started.1) }
             return true
         }.map { $0.0.id }
-        if let current { return NowSummary(lead: .current(id: current.0.id), missed: missed) }
+        if let current {
+            let waiting = started == nil ? [] : day.filter { b, start, _ in
+                b.state == Block.statePlanned && b.kind != "fixed" && start < now && b.id != current.0.id && !missed.contains(b.id)
+            }.map { $0.0.id }
+            return NowSummary(lead: .current(id: current.0.id), missed: missed, waiting: waiting, isHis: started != nil)
+        }
         if let next = day.first(where: { !$0.0.isFinished && $0.1 > now }) {
             return NowSummary(lead: .next(id: next.0.id), missed: missed)
         }

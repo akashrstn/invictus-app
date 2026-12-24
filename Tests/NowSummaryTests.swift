@@ -51,6 +51,7 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertEqual(NowSummary.make([], now: at(9, 0)).lead, .noPlan)
     }
 
+    @MainActor
     func testAStartedBlockLeadsWhileItRunsOver() {
         var day = blocks
         day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateStarted)
@@ -59,8 +60,55 @@ final class NowSummaryTests: XCTestCase {
         let over = NowSummary.make(day, now: at(9, 50))
         XCTAssertEqual(over.lead, .current(id: "moduleA"))
         XCTAssertEqual(over.missed, [])
+        // After its own end the block behind still waits, and counts as left like the one on now.
+        let later = NowSummary.make(day, now: at(10, 5))
+        XCTAssertEqual(later.missed, [])
+        XCTAssertEqual(later.waiting, ["reading"])
+        XCTAssertEqual(TodayView.blocksAhead(Array(day.prefix(3)), now: at(10, 5), summary: later).map(\.id), ["moduleA", "reading"])
         // Hours later he has most likely forgotten to end it.
         XCTAssertNotEqual(NowSummary.make(day, now: at(12, 31)).lead, .current(id: "moduleA"))
+    }
+
+    /// One word for a row, on the screen and in VoiceOver, and it is Today's.
+    @MainActor
+    func testAWaitingBlockIsNotMarkedMissed() {
+        var day = blocks
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateStarted)
+        day.insert(block("reading", (9, 30), (9, 55)), at: 2)
+        let summary = NowSummary.make(day, now: at(10, 5))
+        func row(_ block: Block, _ summary: NowSummary?) -> BlockCard {
+            BlockCard(block: block, height: 0, role: .plain, expanded: false, now: at(10, 5), summary: summary)
+        }
+        let waiting = row(day[2], summary)
+        XCTAssertFalse(waiting.isMissed)
+        XCTAssertTrue(waiting.isWaiting)
+        XCTAssertEqual(waiting.spokenState, "waiting")
+        // He ends it: now it was missed.
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateDone)
+        let missed = row(day[2], NowSummary.make(day, now: at(10, 5)))
+        XCTAssertTrue(missed.isMissed)
+        XCTAssertEqual(missed.spokenState, "missed")
+        XCTAssertEqual(row(day[1], summary).spokenState, "done")
+        XCTAssertTrue(row(day[2], nil).isMissed, "with no summary the clock decides")
+    }
+
+    /// Started late or early, a timer uses time its block was not planned for: that is not free either.
+    func testTheTimeATimerUsesIsTaken() {
+        var day = blocks
+        day[1] = block("moduleA", (8, 0), (9, 30), state: Block.stateStarted)
+        let late = timer("moduleA", from: at(15, 0), minutes: 60)
+        func next(_ timer: FocusTimerState?) -> Date? {
+            QuickWhen.next.start(minutes: 15, picked: at(15, 10), blocks: Array(day.prefix(3)), today: self.day,
+                                 now: at(15, 10), timer: timer)
+        }
+        XCTAssertEqual(next(nil), at(15, 15))
+        XCTAssertEqual(next(late), at(16, 0))
+        // Gym at 17:00 started early: its planned hour is still held by the server.
+        day[4] = block("gym", (17, 0), (18, 0), kind: "health", state: Block.stateStarted)
+        let busy = QuickWhen.busy(day, day: self.day, except: "lunch", timer: timer("gym", from: at(15, 50), minutes: 60))
+        XCTAssertFalse(DayMoves.isFree(at(16, 0), length: 900, busy: busy))
+        XCTAssertFalse(DayMoves.isFree(at(17, 30), length: 900, busy: busy))
+        XCTAssertTrue(DayMoves.isFree(at(18, 0), length: 900, busy: busy))
     }
 
     /// A shift he started (or its old timer) is over at its end: the next block leads, and is not kept waiting.

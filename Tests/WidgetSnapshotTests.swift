@@ -78,6 +78,18 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetSnapshot.make(items: items, at: at(160)).current?.title, "Module A: read chapter 2")
     }
 
+    /// Email at 150 and Reading at 165 wait behind Module A: next is Email, as in Today's list.
+    func testTheBlockWaitingBehindIsNext() {
+        var items = day
+        items[1].started = true
+        items += [item("Email", 150, 165), item("Reading", 165, 178)]
+        let snapshot = WidgetSnapshot.make(items: items, at: at(152))
+        XCTAssertEqual(snapshot.next?.title, "Email")
+        XCTAssertEqual(snapshot.shown(at: at(160)).next?.title, "Email")
+        XCTAssertEqual(snapshot.shown(at: at(170)).next?.title, "Reading")
+        XCTAssertEqual(snapshot.shown(at: at(179)).next?.title, "Shift at Example Cafe")
+    }
+
     func testTheTimersBlockHasTheTimersTimes() {
         let block = Block(id: "g", day: "2027-01-15", startAt: ISOTime.string(from: at(60)), endAt: ISOTime.string(from: at(120)),
                           title: "Gym", kind: "health", state: Block.stateStarted)

@@ -193,9 +193,11 @@ struct NightView: View {
         let day = dayBlocks()
         return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             NightHeading(text: "The day", id: "night.day.heading")
-            AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end, moves: moves) { block in
+            AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end,
+                       timerEnd: model.focus.timer?.endsAt, moves: moves) { block in
                 // Tapping a block offers another time: nothing on it can be started or ticked yet.
                 BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
+                          tapHint: canMove(block) ? "tap to reschedule" : "",
                           onToggle: { if canMove(block) { rescheduleId = block.id } })
             }
             .accessibilityElement(children: .contain)
@@ -234,7 +236,9 @@ struct NightView: View {
             guard let start = block.start, let end = block.end else { return nil }
             return (start, end)
         }
-        return spans + missingEvents(held).map { ($0.start, $0.end) }
+        // A timer that runs past midnight, or into a day being planned while it is on.
+        let running = model.focus.timer.map { [$0.span] } ?? []
+        return spans + running + missingEvents(held).map { ($0.start, $0.end) }
     }
 
     private func canMove(_ block: Block) -> Bool { block.state == Block.statePlanned && block.kind != "fixed" }

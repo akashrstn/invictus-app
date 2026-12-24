@@ -35,6 +35,10 @@ struct TodayView: View {
     @State private var showingEarlier = false
     @State private var justFinished: Set<String> = []
     @State private var replanChoices: [String: ReplanChoice] = [:]
+    /// What the sheet suggested when it was last opened: only what differs from it is his own choice.
+    @State private var replanSuggested: [String: ReplanChoice] = [:]
+    /// The moment a tap found the sheet out of date: it shows the day from then on.
+    @State private var replanFrom = Date.distantPast
     /// "Moved 2 blocks" for a few seconds after he confirms.
     @State private var replannedLine: String?
     /// The block whose other time he is choosing.
@@ -188,6 +192,10 @@ struct TodayView: View {
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
         let onNowBlock = summary.isCurrentLead ? today.first { $0.id == summary.featuredId } : nil
+        // The ruler is always of the day by the clock, also while the old day still shows above it.
+        let rulerDay = max(dayKey, clockDay)
+        let rulerBlocks = isOver ? todayBlocks(dayKey: rulerDay) : today
+        let rulerSummary = isOver ? NowSummary.make(rulerBlocks, now: now, timer: model.focus.timer) : summary
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
@@ -209,8 +217,8 @@ struct TodayView: View {
                 if offersNewDay {
                     NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
                 }
-                TodayTimes(day: max(dayKey, clockDay), now: now, spans: rulerSpans(today),
-                           left: TodayView.blocksAhead(today, now: now).count)
+                TodayTimes(day: rulerDay, now: now, spans: rulerSpans(rulerBlocks),
+                           left: TodayView.blocksAhead(rulerBlocks, now: now, summary: rulerSummary).count)
                 if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     // With tomorrow open already, the day after it is not "tomorrow".
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
@@ -248,7 +256,7 @@ struct TodayView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityHidden(true)
                             }
-                            timeline(shown, dayKey: dayKey, now: now, onNow: onNow, featured: summary.featuredId)
+                            timeline(shown, dayKey: dayKey, now: now, onNow: onNow, summary: summary)
                         }
                     }
                 }
@@ -394,8 +402,7 @@ struct TodayView: View {
                     .foregroundStyle(palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("today.date")
-                // Tomorrow opened early is that day by its name, not "Today".
-                Text(dayKey > clockDay ? TodayView.weekday(dayKey: dayKey) : "Today")
+                Text(TodayView.heading(dayKey: dayKey, clockDay: clockDay))
                     .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .foregroundStyle(palette.ink)
                     .contentTransition(.opacity)
@@ -417,7 +424,7 @@ struct TodayView: View {
         }
     }
 
-    private func timeline(_ today: [Block], dayKey: String, now: Date, onNow: String?, featured: String?) -> some View {
+    private func timeline(_ today: [Block], dayKey: String, now: Date, onNow: String?, summary: NowSummary) -> some View {
         // Read here, not inside the row closure, so Today redraws when the routines object lands
         // after the blocks (the Steps button on a meal or study block depends on it).
         let stepsPayload = model.routines.payload
@@ -431,12 +438,13 @@ struct TodayView: View {
         let early = dayKey > DayKey.key(for: now)
         let freeFrom = early ? DayTimes(rows: dayRows, settings: settings).wakeDate(dayKey) ?? timed.first?.start : nil
         return AgendaList(blocks: timed, now: now, hiddenId: onNow, freeFrom: freeFrom,
-                          freeUntil: dayEnd(dayKey), moves: moves(dayKey: dayKey)) { block in
+                          freeUntil: dayEnd(dayKey), timerEnd: model.focus.timer?.endsAt, moves: moves(dayKey: dayKey)) { block in
             let role: BlockCard.Role = block.id == current ? .current : (block.id == firstOpen ? .firstOpen : .plain)
             let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
-                                        tapped: toggled.contains(block.id), featured: block.id == featured)
+                                        tapped: toggled.contains(block.id), featured: block.id == summary.featuredId)
             BlockCard(block: block, height: 0, role: role, expanded: open,
                       now: now, startIsPrimary: current == nil, hasSteps: stepsPayload.hasSteps(block),
+                      summary: summary,
                       actions: blockActions(),
                       onToggle: { toggle(block.id) })
         }
@@ -508,20 +516,20 @@ struct TodayView: View {
 
     private func replanPlanner(at now: Date) -> ReplanPlanner {
         let day = openDay(now)
-        return ReplanPlanner.forDay(blocks, day: day, now: now, bedtime: dayEnd(day))
+        return ReplanPlanner.forDay(blocks, day: day, now: now, bedtime: dayEnd(day), timer: model.focus.timer)
     }
 
-    /// Opens the sheet on the suggestion (Now where it fits, else Later or Keep), keeping his
-    /// earlier choices for blocks still missed.
+    /// Opens the sheet on the suggestion (Now where it fits, else Later or Keep; Keep for the one on
+    /// now), keeping what he chose himself earlier for blocks still asked about.
     private func openReplan() {
-        let planner = replanPlanner
-        var choices = planner.suggestedChoices()
-        for (id, choice) in replanChoices where choices[id] != nil { choices[id] = choice }
+        let suggested = replanPlanner.suggestedChoices()
+        let choices = ReplanPlanner.reopened(suggested, earlier: replanChoices, suggestedThen: replanSuggested)
         if choices.isEmpty {
             model.undo.show("Nothing was missed. Swipe a block right to move it", about: "Replan")
             return
         }
         replanChoices = choices
+        replanSuggested = suggested
         showingReplan = true
     }
 
@@ -529,16 +537,23 @@ struct TodayView: View {
     /// the time he confirms (the server refuses the whole replan if one does).
     private var replanSheet: some View {
         TimelineView(.everyMinute) { context in
-            let now = fixedNow ?? AppClock.shifted(context.date)
+            let now = fixedNow ?? max(AppClock.shifted(context.date), replanFrom)
             let planner = replanPlanner(at: now)
             ReplanSheet(
                 planner: planner,
                 choices: $replanChoices,
                 offline: model.engine?.isOffline ?? false,
-                onConfirm: { _ in
-                    // Worked out again at the moment of the tap, from the same choices.
+                onConfirm: { shown in
+                    // Worked out again at the moment of the tap. A slot that has gone since moves nothing:
+                    // the sheet stays and shows the new one.
                     let current = replanPlanner
-                    confirmReplan(current.preview(replanChoices), day: openDay(current.now))
+                    let entries = current.preview(replanChoices)
+                    guard entries == shown else {
+                        Haptics.play(.error)
+                        replanFrom = current.now
+                        return
+                    }
+                    confirmReplan(entries, day: openDay(current.now))
                 },
                 onCancel: { showingReplan = false })
         }
@@ -613,7 +628,7 @@ struct TodayView: View {
         guard let start = block.start, let end = block.end else { return nil }
         let now = currentNow
         return DayMoves.landing(near: near, length: end.timeIntervalSince(start),
-                                busy: QuickWhen.busy(blocks, day: block.day, except: block.id),
+                                busy: QuickWhen.busy(blocks, day: block.day, except: block.id, timer: model.focus.timer),
                                 earliest: QuickWhen.earliest(on: block.day, now: now),
                                 latest: QuickWhen.end(of: block.day, after: now))
     }
@@ -676,7 +691,7 @@ struct TodayView: View {
                 // Later than it is now, so "next" always moves it.
                 let from = max(QuickWhen.earliest(on: block.day, now: now), start.addingTimeInterval(DayMoves.step))
                 let next = DayMoves.nextFree(length: end.timeIntervalSince(start), from: from,
-                                             busy: QuickWhen.busy(blocks, day: block.day, except: id),
+                                             busy: QuickWhen.busy(blocks, day: block.day, except: id, timer: model.focus.timer),
                                              latest: QuickWhen.end(of: block.day, after: now))
                 RescheduleSheet(title: block.title, minutes: Int(end.timeIntervalSince(start) / 60), start: start, nextFree: next,
                                 landing: { landing(block, near: $0) },
@@ -726,10 +741,15 @@ struct TodayView: View {
     }
 
     private func pushItems(day: String) -> [DayPush.Item] {
-        todayBlocks(dayKey: day).compactMap { block -> DayPush.Item? in
+        var items = todayBlocks(dayKey: day).compactMap { block -> DayPush.Item? in
             guard !block.isFinished, let from = block.start, let to = block.end else { return nil }
             return DayPush.Item(id: block.id, title: block.title, start: from, end: to, movable: canMove(block))
         }
+        // A timer on another block: nothing is pushed onto the time it uses.
+        if let timer = model.focus.timer {
+            items.append(DayPush.Item(id: timer.id, title: timer.title, start: timer.startedAt, end: timer.endsAt, movable: false))
+        }
+        return items
     }
 
     /// The push after a block that ended, as it comes out at `now`.
@@ -869,10 +889,22 @@ struct TodayView: View {
         TodayView.showsNightEntry(now: now, fixture: model.options.fixtureServer)
     }
 
-    /// Blocks not ticked off that have not ended yet. Missed blocks (ended, not done) are left out,
-    /// so "N blocks left" and "Free from" never contradict "That's today done".
-    static func blocksAhead(_ today: [Block], now: Date) -> [Block] {
-        today.filter { !$0.isFinished && ($0.end.map { $0 > now } ?? false) }
+    /// Blocks not ticked off that have not ended yet, and with `summary` the one he is still on past its
+    /// end and those waiting behind it. Missed blocks (ended, not done) are left out, so "N left" never
+    /// contradicts "That's today done".
+    static func blocksAhead(_ today: [Block], now: Date, summary: NowSummary? = nil) -> [Block] {
+        var still = Set(summary?.waiting ?? [])
+        if let summary, summary.isCurrentLead, let id = summary.featuredId { still.insert(id) }
+        return today.filter { block in
+            if block.isFinished { return false }
+            return still.contains(block.id) || (block.end.map { $0 > now } ?? false)
+        }
+    }
+
+    /// "Today" is the day by the clock only: tomorrow opened early, and yesterday before his wake time,
+    /// go by their names.
+    static func heading(dayKey: String, clockDay: String) -> String {
+        dayKey == clockDay ? "Today" : weekday(dayKey: dayKey)
     }
 
     /// The line under "That's today done". `offersNight`: the Plan tomorrow row is on the page.

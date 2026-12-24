@@ -95,6 +95,33 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertEqual(AgendaList<EmptyView>.rows([], now: evening, freeFrom: eight, freeUntil: eleven).map(\.id), ["gap-last"])
     }
 
+    /// A timer started at 12:05 runs to 12:40, away from its block's own time: free from there, not from now.
+    @MainActor
+    func testFreeTimeBeginsWhenTheTimerEnds() throws {
+        func at(_ time: String) throws -> Date { try XCTUnwrap(ISOTime.parse("2027-01-12T\(time)Z")) }
+        let gym = Block(id: "gym", day: "2027-01-12", startAt: "2027-01-12T14:00:00Z", endAt: "2027-01-12T15:00:00Z",
+                        title: "gym", kind: "health")
+        func gaps(_ timerEnd: Date?) throws -> [Date] {
+            AgendaList<EmptyView>.rows([gym], now: try at("12:10:00"), freeUntil: try at("16:00:00"), timerEnd: timerEnd)
+                .compactMap { row -> Date? in
+                    if case .gap(_, let start, _) = row { return start }
+                    return nil
+                }
+        }
+        XCTAssertEqual(try gaps(nil), [try at("12:10:00"), try at("15:00:00")])
+        XCTAssertEqual(try gaps(try at("12:38:20")), [try at("12:40:00"), try at("15:00:00")])
+        XCTAssertEqual(try gaps(try at("12:05:00")), [try at("12:10:00"), try at("15:00:00")], "it is over")
+        XCTAssertEqual(try gaps(try at("13:30:00")), [try at("15:00:00")], "half an hour is only space")
+    }
+
+    /// At 07:30 with a wake time of 08:00 the day before is still open: it goes by its name.
+    @MainActor
+    func testOnlyTheClocksDayIsCalledToday() {
+        XCTAssertEqual(TodayView.heading(dayKey: "2027-01-12", clockDay: "2027-01-12"), "Today")
+        XCTAssertEqual(TodayView.heading(dayKey: "2027-01-12", clockDay: "2027-01-13"), "Tuesday")
+        XCTAssertEqual(TodayView.heading(dayKey: "2027-01-13", clockDay: "2027-01-12"), "Wednesday")
+    }
+
     @MainActor
     func testATimeTakenOffTheDayIsFree() {
         func block(_ id: String, _ start: String, _ end: String, state: String = Block.statePlanned) -> Block {
