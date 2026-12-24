@@ -287,7 +287,10 @@ struct BlockCard: View {
                     }
                     // N12: a meal block's Done reads "Ate it" (it also marks the meal plan).
                     let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
-                    Button(doneTitle) { actions.done(block.id) }
+                    Button(doneTitle) {
+                        Haptics.play(.done)
+                        actions.done(block.id)
+                    }
                         .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).done")
                         .accessibilityLabel("\(doneTitle): \(block.title)")

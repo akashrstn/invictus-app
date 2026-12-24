@@ -77,6 +77,8 @@ struct AgendaList<Card: View>: View {
     nonisolated private static var space: String { "agenda" }
 
     @State private var drag: Drag?
+    /// Just let go: it stays above its neighbours until it has landed.
+    @State private var landingId: String?
     @State private var finger = DragOffset()
     @State private var frames = Frames()
 
@@ -165,7 +167,7 @@ struct AgendaList<Card: View>: View {
                         frames.byId[row.id] = frame
                     }
                     .modifier(HeldOffset(finger: finger, held: drag?.id == row.id))
-                    .zIndex(drag?.id == row.id ? 1 : 0)
+                    .zIndex(drag?.id == row.id || landingId == row.id ? 1 : 0)
                     .padding(.top, item.offset == 0 ? 0 : (joinsAbove ? 2 : Tokens.Space.s2))
             }
         }
@@ -219,7 +221,7 @@ struct AgendaList<Card: View>: View {
                 card(block)
             }
             .scaleEffect(held && !reduceMotion ? 1.03 : 1)
-            .shadow(color: Color.black.opacity(held ? 0.35 : 0), radius: 18, x: 0, y: 10)
+            .shadow(color: Color.black.opacity(held ? 0.35 : 0), radius: held ? 18 : 0, x: 0, y: held ? 10 : 0)
             .modifier(HoldToMove(enabled: canMove, onBegin: { begin(block) },
                                  onMove: { moved(block, by: $0) }, onEnd: { ended(block, dropped: $0) }))
         } else {
@@ -293,10 +295,13 @@ struct AgendaList<Card: View>: View {
 
     private func ended(_ block: Block, dropped: Bool) {
         guard let held = drag, held.id == block.id else { return }
+        landingId = held.id
         withAnimation(Motion.settle(reduceMotion)) {
             drag = nil
             finger.distance = 0
             if dropped, let landing = held.landing, landing != block.start { moves?.move(block, landing) }
+        } completion: {
+            if landingId == held.id { landingId = nil }
         }
         if dropped, held.landing == nil { moves?.noRoom(block) }
     }
@@ -334,11 +339,11 @@ struct DetailSwitch: View {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(on ? palette.ink : palette.muted)
-                .frame(width: 42, height: 34)
+                .frame(width: 44, height: 34)
                 .background {
                     if on {
                         Capsule().fill(palette.neutral)
-                            .matchedGeometryEffect(id: "thumb", in: thumb)
+                            .modifier(Glides(id: "thumb", in: thumb))
                     }
                 }
                 // The touch area is taller than the capsule.
@@ -468,6 +473,8 @@ struct BannerCard: View {
             Spacer(minLength: 0)
         }
         .scaledFont(Tokens.Text.md, weight: .semibold)
+        // Context, not the task: larger than this it pushed the Now card off the first screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .foregroundStyle(palette.ink)
         .padding(Tokens.Space.s4)
         .card(fill: palette.paper3)

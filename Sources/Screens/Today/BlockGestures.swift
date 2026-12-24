@@ -254,6 +254,8 @@ struct SwipeCard<Content: View>: View {
     @Environment(\.isSnapshot) private var isSnapshot
     @State private var offset: CGFloat = 0
     @State private var armed = false
+    /// With Reduce Motion the card fades instead of flying off.
+    @State private var faded = false
     @State private var width: CGFloat = 400
 
     init(onRight: (() -> Void)?, onLeft: (() -> Void)?, radius: CGFloat = Tokens.Radius.card,
@@ -271,6 +273,7 @@ struct SwipeCard<Content: View>: View {
             content
                 .environment(\.cardSwipes, CardSwipes(reschedule: onRight, remove: onLeft))
                 .offset(x: offset)
+                .opacity(faded ? 0 : 1)
                 .background { behind }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .gesture(SidewaysPan(onChange: moved, onEnd: ended))
@@ -314,7 +317,9 @@ struct SwipeCard<Content: View>: View {
         let outcome = SwipeRule.outcome(distance: distance, speed: speed, right: onRight != nil, left: onLeft != nil)
         switch outcome {
         case .left:
-            withAnimation(Motion.settle(reduceMotion)) { offset = -width - 40 } completion: {
+            withAnimation(Motion.settle(reduceMotion, speed: -speed, distance: width + 40 - abs(offset))) {
+                if reduceMotion { faded = true } else { offset = -width - 40 }
+            } completion: {
                 onLeft?()
                 // Out of sight until the row has faded. If the row stays, the card comes back.
                 Task { @MainActor in
@@ -322,6 +327,7 @@ struct SwipeCard<Content: View>: View {
                     withAnimation(Motion.state(reduceMotion)) {
                         offset = 0
                         armed = false
+                        faded = false
                     }
                 }
             }

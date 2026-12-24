@@ -47,8 +47,7 @@ struct TodayView: View {
     @State private var replanAfterRanOver = false
     /// The free slot he tapped.
     @State private var slot: Slot?
-    /// The big card has scrolled off the top: a small pill keeps what is on now in sight.
-    @State private var leadIsAway = false
+    @State private var sight = LeadSight()
     /// Set once he has swiped or dragged a block, so the hint goes.
     @AppStorage("today.moveHintSeen") private var moveHintSeen = false
 
@@ -284,13 +283,17 @@ struct TodayView: View {
         }
         .statusBarPaper(palette.paper)
         .overlay(alignment: .top) {
-            if leadIsAway, let onNowBlock {
-                NowPill(block: onNowBlock, end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
-                    .padding(.top, Tokens.Space.s1)
-                    .transition(reduceMotion ? .opacity : .offset(y: -16).combined(with: .opacity).combined(with: .scale(scale: 0.92)))
+            if let onNowBlock {
+                NowPillOverlay(sight: sight, block: onNowBlock,
+                               end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
             }
         }
-        .animation(Motion.settle(reduceMotion), value: leadIsAway)
+    }
+
+    /// Something is over Today, so nothing on it needs to move.
+    private var isCovered: Bool {
+        showingYou || showingSmallTasks || showingNight || showingReview || showingReplan
+            || routineBlockId != nil || rescheduleId != nil || ranOver != nil || slot != nil
     }
 
     /// The day's blocks as the ruler shows them.
@@ -317,10 +320,11 @@ struct TodayView: View {
                             onSteps: model.routines.payload.hasSteps(block) ? { routineBlockId = block.id } : nil,
                             quiet: !isCurrent && !summary.missed.isEmpty)
                 }
+                .modifier(LitInSight(sight: sight, id: id, isCovered: isCovered))
                 .id(block.id)
                 .transition(.opacity)
-                .onScrollVisibilityChange(threshold: 0.12) { shown in leadIsAway = !shown }
-                .onDisappear { leadIsAway = false }
+                .onScrollVisibilityChange(threshold: 0.12) { shown in sight.set(id, away: !shown) }
+                .onDisappear { sight.set(id, away: false) }
             }
         case .dayDone:
             // Not "done" beside a list of what he missed.
@@ -447,7 +451,7 @@ struct TodayView: View {
             // The block's own Done and Not done, so a meal's "Eat it" step marks it eaten too.
             let actions = blockActions()
             RoutineSheet(block: block, routines: model.routines,
-                         onDone: { actions.done($0) }, onUndo: { actions.undo($0) },
+                         onDone: { Haptics.play(.done); actions.done($0) }, onUndo: { actions.undo($0) },
                          onClose: { routineBlockId = nil })
         }
     }
@@ -456,11 +460,11 @@ struct TodayView: View {
     private func blockActions() -> BlockCardActions {
         guard model.engine != nil else { return BlockCardActions() }
         return BlockCardActions(
+            // Whoever is pressed plays Done's haptic, each at its own moment.
             // Start and Open timer both open the focus timer (Start also marks the block started).
             start: { id in model.startTimer(blockId: id) },
             done: { id in
                 withAnimation(Motion.state(reduceMotion)) { model.finishBlock(id) }
-                Haptics.play(.done)
             },
             undo: { id in
                 Haptics.play(.undo)
@@ -930,6 +934,7 @@ struct HeaderButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
     }
@@ -943,6 +948,65 @@ struct YouButton: View {
     var body: some View {
         HeaderButton(symbol: "person", label: warning ? "You, the app needs refreshing soon" : "You", id: "you",
                      dot: warning, action: action)
+    }
+}
+
+/// Whether the big card has scrolled off the top. Kept apart from the page, so passing it redraws only
+/// the pill and not the whole day in the middle of a scroll.
+@MainActor
+@Observable
+final class LeadSight {
+    private(set) var awayId: String?
+
+    /// By block: the card that leaves must not speak for the one that takes its place.
+    func set(_ id: String, away: Bool) {
+        if away {
+            if awayId != id { awayId = id }
+        } else if awayId == id {
+            awayId = nil
+        }
+    }
+}
+
+/// The card's light rests while nobody can see it.
+private struct LitInSight: ViewModifier {
+    let sight: LeadSight
+    let id: String
+    let isCovered: Bool
+    @Environment(\.isFrontScreen) private var isFront
+
+    func body(content: Content) -> some View {
+        content.environment(\.isFrontScreen, isFront && !isCovered && sight.awayId != id)
+    }
+}
+
+/// The small pill that keeps what is on now in sight once its card is away, on a fade of the page.
+private struct NowPillOverlay: View {
+    let sight: LeadSight
+    let block: Block
+    let end: Date?
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let paper = Tokens.Palette.for(scheme).paper
+        let shown = sight.awayId == block.id
+        ZStack(alignment: .top) {
+            if shown {
+                LinearGradient(stops: [.init(color: paper, location: 0), .init(color: paper.opacity(0.86), location: 0.55),
+                                       .init(color: paper.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 72)
+                    .transition(.opacity)
+                NowPill(block: block, end: end, now: now)
+                    .padding(.top, Tokens.Space.s1)
+                    .transition(reduceMotion ? .opacity : .offset(y: -16).combined(with: .opacity).combined(with: .scale(scale: 0.92)))
+            }
+        }
+        .animation(Motion.settle(reduceMotion), value: shown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -964,7 +1028,7 @@ struct NowPill: View {
                 .lineLimit(1)
                 .foregroundStyle(palette.ink)
             if let end {
-                Text(end > now ? TimelineLayout.durationText(minutes: Int((end.timeIntervalSince(now) / 60).rounded(.up))) : "over")
+                Text(end > now ? TimelineLayout.durationText(minutes: Int((end.timeIntervalSince(now) / 60).rounded(.up))) + " left" : "over")
                     .foregroundStyle(palette.muted)
                     .fixedSize()
             }
@@ -975,9 +1039,8 @@ struct NowPill: View {
         .frame(height: 40)
         .frame(maxWidth: 300)
         .fixedSize(horizontal: true, vertical: false)
-        .modifier(FloatingGlass())
-        .allowsHitTesting(false)
-        // The card itself is still in the list for VoiceOver.
-        .accessibilityHidden(true)
+        // Paper, not glass: over a green block the glass turned bright cyan.
+        .card(Tokens.Radius.pill, fill: palette.paper2)
+        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
     }
 }

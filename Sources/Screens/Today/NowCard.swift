@@ -103,6 +103,7 @@ struct NowCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
     @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 64
+    @ScaledMetric(relativeTo: .subheadline) private var tile: CGFloat = 34
     @State private var finish = Finish()
 
     /// How far the Done animation is.
@@ -161,13 +162,16 @@ struct NowCard: View {
     private var surface: some View {
         let shape = ClosingShape(radius: NowCard.radius, closed: finish.closed)
         return AreaLight(area: block.area, level: level, flood: finish.flood, moving: isCurrent)
+            .animation(Motion.screen(reduceMotion), value: level)
             .clipShape(shape)
             .overlay {
                 shape.stroke(scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04), lineWidth: 1)
                     .opacity(finish.words)
             }
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0 : 0.08), radius: 18, x: 0, y: 8)
-            .animation(Motion.screen(reduceMotion), value: level)
+            // The shadow of a still shape: under the moving light it was blurred again 24 times a second.
+            .background {
+                if scheme == .light { shape.fill(.white).shadow(color: .black.opacity(0.08), radius: 18, x: 0, y: 8) }
+            }
     }
 
     /// The light stands higher as the block goes on, and a little more while its timer runs.
@@ -180,12 +184,16 @@ struct NowCard: View {
 
     private var top: some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
-            AreaTile(symbol: block.symbol, area: block.area, size: 34)
+            AreaTile(symbol: block.symbol, area: block.area, size: min(tile, 48))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Tokens.Space.s2) { whenWords }
                 VStack(alignment: .leading, spacing: 0) { whenWords }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .scaledFont(15, relativeTo: .subheadline, digits: true)
+            // The title and the number carry the card at the largest sizes: these stay on their lines.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(kicker.left.isEmpty ? kicker.when : "\(kicker.when), \(kicker.left)")
             .accessibilityIdentifier("now.when")
@@ -358,6 +366,7 @@ struct NowCard: View {
     private func end() {
         guard !finish.running else { return }
         if reduceMotion || isSnapshot {
+            Haptics.play(.done)
             onDone()
             return
         }
@@ -367,7 +376,9 @@ struct NowCard: View {
         withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.38).delay(0.12)) { finish.closed = 1 }
         withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.24).delay(0.4)) { finish.tick = 1 }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(760))
+            try? await Task.sleep(for: .milliseconds(640))
+            Haptics.play(.done)
+            try? await Task.sleep(for: .milliseconds(140))
             withAnimation(.easeIn(duration: 0.18)) { finish.gone = true }
             onDone()
             // The block stayed (the change was turned down): the card comes back.
