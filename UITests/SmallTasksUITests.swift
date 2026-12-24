@@ -14,7 +14,7 @@ final class SmallTasksUITests: XCTestCase {
 
     func testAddToShoppingAndTick() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let footer = app.buttons["today.footer"]
@@ -50,7 +50,7 @@ final class SmallTasksUITests: XCTestCase {
 
     func testAddTickAndDrop() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let footer = app.buttons["today.footer"]

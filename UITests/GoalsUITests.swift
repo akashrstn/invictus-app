@@ -9,7 +9,7 @@ final class GoalsUITests: XCTestCase {
 
     func testYouShowsGoalsAndOpensSettings() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let you = app.buttons["you"]

@@ -9,7 +9,7 @@ final class TabShellUITests: XCTestCase {
     /// The + slides away while Today scrolls down, and is back and usable once scrolling stops.
     func testPlusIsBackAfterAScroll() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         app.swipeUp()
@@ -34,7 +34,7 @@ final class TabShellUITests: XCTestCase {
     func testTabsAndPlus() {
         let app = XCUIApplication()
         // Fixture mode is paired at launch.
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let today = app.buttons["tab.today"]
@@ -59,7 +59,7 @@ final class TabShellUITests: XCTestCase {
     /// N6: a thought typed in the + sheet is saved, sorted by the server, and Undo is offered.
     func testPlusSavesAThoughtAndOffersUndo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let plus = app.buttons["plus"]

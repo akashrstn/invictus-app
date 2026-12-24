@@ -9,7 +9,7 @@ final class MoneyUITests: XCTestCase {
 
     func testMoneyTimelineAndAccountsPage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let tab = app.buttons["tab.money"]

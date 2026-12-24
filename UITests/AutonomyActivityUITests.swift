@@ -9,7 +9,7 @@ final class AutonomyActivityUITests: XCTestCase {
 
     private func openSettings() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
         TodayUITests.openSettings(in: app)
         return app
