@@ -321,6 +321,18 @@ final class TimelineLayoutTests: XCTestCase {
         XCTAssertTrue(TodayView.blocksAhead([missed, done, ahead], now: late).isEmpty)
     }
 
+    func testPlanTomorrowStaysOnceTomorrowIsPlanned() {
+        func offers(_ day: String, _ planned: Bool) -> Bool {
+            TodayView.offersNight(dayKey: day, clockDay: "2027-01-12", nextPlanned: planned)
+        }
+        XCTAssertTrue(offers("2027-01-12", false))
+        XCTAssertTrue(offers("2027-01-12", true), "he may still change it")
+        XCTAssertFalse(offers("2027-01-13", false), "opened early")
+        // Before his wake time the old day shows: today can still be planned, a planned one is opened.
+        XCTAssertTrue(offers("2027-01-11", false))
+        XCTAssertFalse(offers("2027-01-11", true))
+    }
+
     func testDayDoneLineSaysWhetherTomorrowIsPlanned() {
         XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: true, offersNight: false), "Nothing left to start. Tomorrow is planned.")
         XCTAssertEqual(TodayView.dayDoneDetail(tomorrowPlanned: false, offersNight: true), "Nothing left to start. Plan tomorrow below.")

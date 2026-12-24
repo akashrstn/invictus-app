@@ -88,7 +88,7 @@ final class NotificationPlanTests: XCTestCase {
     }
 
     func testAPlannedTomorrowHasAMorningAndNoEveningTonight() throws {
-        let known = PlanKnowledge(through: "2027-01-13")
+        let known = PlanKnowledge(plannedDays: ["2027-01-13"], through: "2027-01-13")
         let blocks = [try dayBlock("2027-01-13", 9), try dayBlock("2027-01-13", 11)]
         let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known,
                                          dayTimes: DayTimes(usualWake: "07:30"))
@@ -136,6 +136,25 @@ final class NotificationPlanTests: XCTestCase {
         let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar).filter { $0.blockId != nil }
         XCTAssertEqual(plan.map(\.category), [nil, NotificationPlan.blockCategory])
         XCTAssertEqual(plan.map(\.blockId), blocks.map(\.id))
+    }
+
+    /// A missed block sent to tomorrow, or the one block the server suggests, plans nothing there.
+    func testABlockAloneDoesNotPlanADay() throws {
+        let blocks = [try dayBlock("2027-01-13", 9)]
+        let known = PlanKnowledge(through: "2027-01-13")
+        let plan = NotificationPlan.make(blocks: blocks, now: now, calendar: calendar, known: known)
+        XCTAssertEqual(evening("2027-01-12", in: plan)?.body, "Time to plan tomorrow.")
+        XCTAssertEqual(morning("2027-01-13", in: plan)?.body, "Today is not planned yet. Open Invictus to plan it.")
+    }
+
+    /// Set with no signal: it counts at once, before the server has heard of it.
+    func testAPlanStillWaitingToBeSentCounts() throws {
+        let known = PlanKnowledge(night: .empty, lock: nil, queued: ["2027-01-13"])
+        XCTAssertTrue(known.isPlanned("2027-01-13"))
+        XCTAssertFalse(known.isPlanned("2027-01-14"))
+        let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, known: known)
+        XCTAssertNil(evening("2027-01-12", in: plan))
+        XCTAssertNotNil(evening("2027-01-13", in: plan))
     }
 
     /// Routines and fixed events are put on a day before he plans it.
@@ -409,6 +428,14 @@ final class NotificationPlanTests: XCTestCase {
                                             known: PlanKnowledge(plannedDays: ["2027-01-13"]), dayTimes: eleven)
         XCTAssertNil(evening("2027-01-12", in: planned))
         XCTAssertEqual(bedtimes(planned), ["bed-2027-01-12"])
+        let quiet = try XCTUnwrap(planned.first { $0.id == "bed-2027-01-12" })
+        XCTAssertEqual(quiet.title, "Bed in an hour")
+        XCTAssertEqual(quiet.body, "Tomorrow is planned.")
+        XCTAssertNil(quiet.opens, "nothing to do there")
+        // Not tonight: it asks nothing again.
+        let skipped = NotificationPlan.make(blocks: [], now: now, calendar: calendar,
+                                            known: PlanKnowledge(skippedDays: ["2027-01-13"]), dayTimes: eleven)
+        XCTAssertEqual(skipped.first { $0.id == "bed-2027-01-12" }?.body, "")
 
         // A new time makes a new schedule.
         var later = set

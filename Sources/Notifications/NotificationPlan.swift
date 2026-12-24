@@ -23,8 +23,9 @@ struct PlannedNotification: Equatable {
 }
 
 /// What the phone knows about the days ahead, beyond their blocks: it holds only today and tomorrow.
+/// Today, the 22:00 reminder and the morning alert all ask it whether a day is planned.
 struct PlanKnowledge: Equatable {
-    /// Days the server says are planned (it does not count a day that only holds routines).
+    /// Days the server says are planned, or that a plan made here will have planned once it is sent.
     var plannedDays: Set<String> = []
     /// The last day the server has told the phone about; nothing is known of the days after it.
     var through: String? = nil
@@ -40,9 +41,11 @@ struct PlanKnowledge: Equatable {
         self.openDay = openDay
     }
 
-    /// From the last sync's night and lock objects.
-    init(night: NightPayload, lock: LockCache?, openDay: String? = nil) {
+    /// From the last sync's night and lock objects, and the days planned here since (`queued`:
+    /// ActionQueue.plannedDays).
+    init(night: NightPayload, lock: LockCache?, openDay: String? = nil, queued: Set<String> = []) {
         self.openDay = openDay
+        plannedDays = queued
         if night.hasDay && night.plan.isAccepted { plannedDays.insert(night.day) }
         if let lock {
             if lock.planForToday, let day = lock.serverToday { plannedDays.insert(day) }
@@ -54,6 +57,10 @@ struct PlanKnowledge: Equatable {
         }
         through = night.hasDay ? night.day : lock?.serverTargetDay
     }
+
+    /// The server's rule: a day is planned once he has planned it. Blocks on it say nothing, as routines,
+    /// events, a block carried over, a to-do with a time and a suggested block all stand on unplanned days.
+    func isPlanned(_ day: String) -> Bool { plannedDays.contains(day) }
 }
 
 /// Works out which notifications should be pending: one 5 minutes before each planned block, the
@@ -98,9 +105,12 @@ enum NotificationPlan {
         }
         let bedtimes = dayTimes.nudges(after: now).filter { nudge in
             !evenings.contains { abs(nudge.at.timeIntervalSince($0)) < 15 * 60 }
-        }.prefix(bedtimeLimit).map { nudge in
-            PlannedNotification(id: "bed-" + nudge.day, title: "Bed in an hour", body: "Plan tomorrow?",
-                                when: .at(nudge.at), category: nil, blockId: nil, opens: opensNight)
+        }.prefix(bedtimeLimit).map { nudge -> PlannedNotification in
+            let next = DayKey.key(nudge.day, addingDays: 1)
+            let isSettled = known.isPlanned(next) || known.skippedDays.contains(next)
+            let body = known.isPlanned(next) ? "Tomorrow is planned." : (isSettled ? "" : "Plan tomorrow?")
+            return PlannedNotification(id: "bed-" + nudge.day, title: "Bed in an hour", body: body,
+                                       when: .at(nudge.at), category: nil, blockId: nil, opens: isSettled ? nil : opensNight)
         }
 
         let last = [lastNotification(now: now)].compactMap { $0 }
@@ -130,7 +140,7 @@ enum NotificationPlan {
             let next = DayKey.key(day, addingDays: 1)
             let morning = morningNotification(day: day, blocks: byDay[day] ?? [], known: known,
                                               wake: dayTimes.wake(day))
-            let evening = eveningNotification(day: day, next: next, nextBlocks: byDay[next] ?? [], known: known)
+            let evening = eveningNotification(day: day, next: next, known: known)
             for item in [morning, evening].compactMap({ $0 }) {
                 if case .at(let moment) = item.when, moment > now, moment <= last { items.append(item) }
             }
@@ -158,7 +168,7 @@ enum NotificationPlan {
                 ?? DayKey.date(day: day, hour: 6, minute: 0) else { return nil }
         let first = blocks.filter { $0.state != Block.stateNotNeeded }.compactMap { $0.start }.min()
         let body: String
-        if first != nil && isPlanned(day: day, blocks: blocks, known: known) {
+        if first != nil && known.isPlanned(day) {
             body = "Your day is ready."
         } else if first != nil && isKnown(day, known: known) {
             body = "Today is not planned yet. Open Invictus to plan it."
@@ -173,21 +183,14 @@ enum NotificationPlan {
     }
 
     /// At 22:00, unless the next day is planned or he said not tonight.
-    private static func eveningNotification(day: String, next: String, nextBlocks: [Block],
-                                            known: PlanKnowledge) -> PlannedNotification? {
-        if known.skippedDays.contains(next) || isPlanned(day: next, blocks: nextBlocks, known: known) { return nil }
+    private static func eveningNotification(day: String, next: String, known: PlanKnowledge) -> PlannedNotification? {
+        if known.skippedDays.contains(next) || known.isPlanned(next) { return nil }
         guard let moment = DayKey.date(day: day, hour: 22, minute: 0) else { return nil }
         // Routines may stand on a day the last sync said nothing else about.
         let isSure = isKnown(next, known: known)
         return PlannedNotification(id: eveningId + day, title: "Good evening",
                                    body: isSure ? "Time to plan tomorrow." : "Is tomorrow planned? Open Invictus to check.",
                                    when: .at(moment), category: nil, blockId: nil, opens: opensNight)
-    }
-
-    /// The server's word, or a block only a plan makes: routines and fixed events are put on a day
-    /// before he has planned it.
-    private static func isPlanned(day: String, blocks: [Block], known: PlanKnowledge) -> Bool {
-        known.plannedDays.contains(day) || blocks.contains { $0.linkType != "routine" && $0.kind != "fixed" }
     }
 
     private static func isKnown(_ day: String, known: PlanKnowledge) -> Bool {

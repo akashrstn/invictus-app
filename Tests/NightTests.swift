@@ -220,6 +220,43 @@ final class NightTests: XCTestCase {
                        ["Morning", chunk.title, "Return the library book", "Module B lab", "Evening reset"])
     }
 
+    /// One missed block sent to tomorrow and one to-do put there: tomorrow is still to plan, on the server
+    /// and on the phone. Setting the plan counts at once, also with no signal.
+    func testOnlyAPlanPlansTomorrow() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        func isPlanned() throws -> Bool {
+            let lock = try container.mainContext.fetch(FetchDescriptor<LockCache>()).first
+            return PlanKnowledge(night: engine.night, lock: lock, queued: engine.queue.plannedDays).isPlanned(day)
+        }
+        let lunch = try XCTUnwrap(server.blockId(titled: "Rice and beans"))
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try engine.queue.enqueue(.missedTomorrow(lunch, newBlockId: "b-lunch"))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        XCTAssertFalse(try isPlanned(), "waiting to be sent")
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertTrue(try titles(on: day, in: container).contains("Rice and beans"))
+        XCTAssertFalse(try isPlanned())
+
+        server.goOffline()
+        var rebuilds = 0
+        engine.queue.onBlocksChanged = { rebuilds += 1 }
+        try engine.queue.enqueue(.sendInbox(day: day))
+        XCTAssertTrue(try isPlanned())
+        XCTAssertEqual(rebuilds, 1, "the 22:00 reminder goes at once")
+        server.goOnline()
+        try await engine.queue.flush(force: true)
+        XCTAssertTrue(try isPlanned(), "sent, and the next sync has not come yet")
+        await engine.syncNow(force: true)
+        XCTAssertTrue(engine.night.plan.isAccepted)
+        XCTAssertTrue(try isPlanned())
+        XCTAssertEqual(engine.queue.plannedDays, [], "from here on it is the server's word")
+    }
+
     /// Undo puts a to-do back on the list, so it can be placed again.
     func testUndoAfterPlacingAToDoPutsItBack() async throws {
         let server = FixtureServer(tomorrow: true)

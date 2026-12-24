@@ -16,6 +16,7 @@ struct TodayView: View {
     @Query private var syncStates: [SyncState]
     @Query private var settings: [Setting]
     @Query private var dayRows: [DaySetting]
+    @Query private var lockRows: [LockCache]
 
     @State private var showingYou = false
     @State private var showingSearch = false
@@ -185,8 +186,7 @@ struct TodayView: View {
         let offersNewDay = OpenDay.canStartNew(shown: dayKey, now: now,
                                                anythingLeft: TodayView.anythingLeft(summary),
                                                nextIsPlanned: nextPlanned)
-        // Tomorrow is the day on show once he has opened it early; the one after waits.
-        let offersNight = !offersNewDay && dayKey <= clockDay && !isGettingFirstDay
+        let offersNight = TodayView.offersNight(dayKey: dayKey, clockDay: clockDay, nextPlanned: nextPlanned) && !isGettingFirstDay
         let nightFirst = showsNightEntry(now: now)
         // By the clock: opening tomorrow early makes nothing overdue.
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
@@ -818,16 +818,17 @@ struct TodayView: View {
         }
     }
 
-    /// A day counts as planned once it holds something besides its routines and fixed events,
-    /// which the server puts there by itself.
+    /// By the same rule as the alerts.
     private func isPlanned(_ day: String) -> Bool {
-        // He pressed Done planning, even with only its routines on it.
-        if let night = model.engine?.night, night.day == day, night.plan.isAccepted { return true }
-        let routines = model.routines.payload
-        return blocks.contains { block in
-            block.day == day && block.kind != "fixed" && block.state != Block.stateNotNeeded
-                && !(block.linkType == "routine" && routines.routine(named: block.link, title: block.title) != nil)
-        }
+        guard let engine = model.engine else { return false }
+        return PlanKnowledge(night: engine.night, lock: lockRows.first, queued: engine.queue.plannedDays).isPlanned(day)
+    }
+
+    /// Plan tomorrow is there all day, also once tomorrow is planned, as he may still change it. Not with
+    /// tomorrow opened early (the one after waits), nor where Start new day already opens a planned day
+    /// before his wake time.
+    static func offersNight(dayKey: String, clockDay: String, nextPlanned: Bool) -> Bool {
+        dayKey == clockDay || (dayKey < clockDay && !nextPlanned)
     }
 
     /// Folded under Earlier: over and finished, or taken off the day.

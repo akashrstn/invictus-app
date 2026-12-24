@@ -342,7 +342,8 @@ final class AppModel {
         let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
         let dayTimes = DayTimes(rows: dayRows, settings: settings)
         let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first,
-                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()))
+                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()),
+                                  queued: engine?.queue.plannedDays ?? [])
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
                                                    known: known, dayTimes: dayTimes, timer: focus.timer)
         if signature == lastScheduleSignature { return }
