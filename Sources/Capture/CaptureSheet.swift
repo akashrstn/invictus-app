@@ -193,7 +193,7 @@ struct CaptureSheet: View {
         let now = AppClock.now(), today = openDay
         let title = draft.title(for: text)
         guard let start = draft.when.start(minutes: draft.minutes, picked: draft.picked, blocks: blocks, today: today,
-                                           now: now, morning: morning) else {
+                                           now: now, morning: morning, timer: model.focus.timer) else {
             return Landing(start: nil, line: draft.when.noRoom(picked: draft.picked, today: today))
         }
         if title.utf16.count > CaptureSheet.longestTitle {

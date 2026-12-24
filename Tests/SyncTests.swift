@@ -1088,6 +1088,21 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try SyncState.current(in: context).marker, 2)
     }
 
+    /// Time given to the timer on the laptop comes in its own table.
+    func testTheTimersOfASyncAreHandedOn() throws {
+        let server = FixtureServer()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api)
+        var seen: [TimerRow] = []
+        engine.onTimers = { seen += $0 }
+        let row = #"{"id": "t1", "block_id": null, "started_at": "x", "ended_at": null, "extended_minutes": 15, "state": "running"}"#
+        try engine.apply(answer(#"{"marker": 1, "full": false, "changed": {"timer_sessions": [\#(row)]}, "gone": {}}"#))
+        try engine.apply(answer(#"{"marker": 2, "full": false, "changed": {}, "gone": {}}"#))
+        XCTAssertEqual(seen.map(\.id), ["t1"])
+        XCTAssertEqual(seen.first?.extendedMinutes, 15)
+        XCTAssertNil(seen.first?.endedAt)
+    }
+
     /// The other side: a changed row, a row gone and a full answer all still arrive.
     func testChangedAndGoneRowsStillArrive() throws {
         let server = FixtureServer()

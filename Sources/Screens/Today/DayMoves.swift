@@ -136,6 +136,15 @@ struct DayPush: Equatable {
         items.contains { $0.movable && $0.start >= endedStart && $0.start < now }
     }
 
+    /// Whether to ask at all, at the moment he ends one. `planned` is its slot, `ran` when it really ran:
+    /// it went on past its slot or began before it, over a block that should have begun meanwhile, and
+    /// it was not forgotten hours ago.
+    static func shouldAsk(_ items: [Item], planned: DayMoves.Span, ran: DayMoves.Span, now: Date) -> Bool {
+        guard now > planned.end || ran.start < planned.start else { return false }
+        guard now < max(planned.end, ran.end).addingTimeInterval(NowSummary.longestOverrun) else { return false }
+        return ranInto(items, endedStart: ran.start, now: now)
+    }
+
     /// `items` are the day's unfinished blocks. Whatever began before the ended one stays put, and
     /// its time is taken (a long shift he is still on).
     static func make(_ items: [Item], endedStart: Date, now: Date, latest: Date, reach: Reach) -> DayPush {

@@ -10,7 +10,8 @@ enum WidgetSync {
     static func items(from blocks: [Block], timer: FocusTimerState? = nil) -> [WidgetSnapshot.Item] {
         blocks.compactMap { block in
             guard !block.isFinished, let span = NowSummary.span(block, timer: timer) else { return nil }
-            let started = block.state == Block.stateStarted || timer?.blockId == block.id
+            // A fixed block ends when it ends: it never runs over.
+            let started = block.kind != "fixed" && (block.state == Block.stateStarted || timer?.blockId == block.id)
             return WidgetSnapshot.Item(title: block.title, start: span.start, end: span.end,
                                        areaHex: block.area.activityHex, firstStep: block.firstStep,
                                        started: started ? true : nil)

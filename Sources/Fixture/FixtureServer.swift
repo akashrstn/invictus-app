@@ -1138,8 +1138,8 @@ final class FixtureServer: @unchecked Sendable {
         guard (block["state"] as? String) == "planned" else { return "not planned" }
         guard let from = ISOTime.parse(block["start_at"] as? String ?? ""),
               let to = ISOTime.parse(block["end_at"] as? String ?? "") else { return "bad slot" }
+        // Carrying one block over does not plan the day, on the real server either.
         let day = DayKey.key(block["day"] as? String ?? today, addingDays: 1)
-        plannedDays.insert(day)
         let minutes = Int(to.timeIntervalSince(from) / 60)
         guard let start = firstGapLocked(day: day, minutes: minutes) else { return "no room" }
         let dropped = addBlockLocked(id: newId, day: day, start: ISOTime.string(from: start),
@@ -1230,7 +1230,6 @@ final class FixtureServer: @unchecked Sendable {
             ($0["day"] as? String) == day && ($0["link_type"] as? String) == "routine" && ($0["link"] as? String) == title
         }
         if onDay { return "job already placed" }
-        plannedDays.insert(day)
         let dropped = addBlockLocked(id: id, day: day, start: start, minutes: minutes, title: title, kind: "health",
                                      extra: ["link_type": "routine", "link": title])
         if dropped != nil { return dropped }

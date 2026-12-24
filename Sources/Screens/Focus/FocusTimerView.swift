@@ -146,6 +146,8 @@ struct FocusClock: View {
     /// The minutes left he has turned the dial to, while his finger is on it.
     @State private var turned: Double?
     @State private var lastAngle: Double?
+    /// His finger is on the dial: this goes back by itself, also when the system takes the touch away.
+    @GestureState private var isHeld = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 58
@@ -195,8 +197,15 @@ struct FocusClock: View {
             // Only the ring turns: the middle is left to the page.
             .contentShape(Circle().inset(by: FocusClock.line / 2).stroke(lineWidth: 56))
             .highPriorityGesture(turn(left: left))
+            .onChange(of: isHeld) { _, held in
+                // The touch was taken away (a call, Control Centre): no end was reported, so nothing is added.
+                if !held, turned != nil {
+                    lastAngle = nil
+                    withAnimation(Motion.settle(reduceMotion)) { turned = nil }
+                }
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(over ? "Time is up" : "\(state.minutesLeft(at: now)) minutes left, until \(TimelineLayout.clock(state.endsAt))")
+            .accessibilityLabel(state.spokenLeft(at: now))
             .accessibilityIdentifier("timer.clock")
             // UI tests read the whole minutes left here, as before.
             .accessibilityValue("\(state.minutesLeft(at: now))")
@@ -264,6 +273,7 @@ struct FocusClock: View {
 
     private func turn(left: Double) -> some Gesture {
         DragGesture(minimumDistance: 3)
+            .updating($isHeld) { _, held, _ in held = true }
             .onChanged { touch in
                 let middle = FocusClock.size / 2
                 let angle = atan2(touch.location.x - middle, middle - touch.location.y) / (2 * .pi)

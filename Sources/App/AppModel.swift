@@ -197,7 +197,9 @@ final class AppModel {
     func startTimer(blockId: String) {
         if lockHoldsScreen { return }
         guard let block = (try? container.mainContext.fetch(FetchDescriptor<Block>()))?
-            .first(where: { $0.id == blockId }), !block.isFinished else { return }
+            .first(where: { $0.id == blockId }), !block.isFinished,
+              // A shift or a lecture has no timer, whichever button or alert asked.
+              block.kind != "fixed" else { return }
         let resuming = block.state == Block.stateStarted
         if block.state == Block.statePlanned {
             focus.actions?.start(blockId)
@@ -215,10 +217,15 @@ final class AppModel {
     /// Not needed, from the same places.
     func removeBlock(_ id: String) { end(id, as: .notNeeded(id)) }
 
+    /// The timer that ran on the block he ended last, if one did: when it really ran, which can be away
+    /// from its planned time. Today asks by it what to do with the blocks it ran into.
+    @ObservationIgnored private(set) var endedTimer: FocusTimerState?
+
     private func end(_ id: String, as intent: BlockIntent) {
         guard let actions = focus.actions else { return }
         let block = cachedBlock(id)
         let running = focus.timer?.blockId == id ? focus.timer : nil
+        endedTimer = running
         let wasStarted = block?.state == Block.stateStarted
         let isDone = intent == .done(id)
         if running == nil {
@@ -340,7 +347,8 @@ final class AppModel {
         let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
         let dayTimes = DayTimes(rows: dayRows, settings: settings)
         let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first,
-                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()))
+                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()),
+                                  queued: engine?.queue.plannedDays ?? [])
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
                                                    known: known, dayTimes: dayTimes, timer: focus.timer)
         if signature == lastScheduleSignature { return }
@@ -399,6 +407,7 @@ final class AppModel {
         focus.actions = BlockActions(engine: made)
         focus.onChange = { [weak self] in self?.refreshScheduleSoon() }
         let gymStore = gym
+        made.onTimers = { [weak self] rows in self?.focus.serverTimers(rows) }
         made.onGym = { payload in gymStore.serverUpdate(payload) }
         gym.perform = { [weak made] draft in made?.perform(draft) }
         money.fetch = { try await api.money() }

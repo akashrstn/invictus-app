@@ -58,6 +58,8 @@ final class SyncEngine {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
+    /// Called with the focus timers a sync brings (FocusTimerController takes them).
+    @ObservationIgnored var onTimers: (@MainActor ([TimerRow]) -> Void)?
     /// Called with each gym object a sync brings (GymStore takes it).
     @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
     /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
@@ -474,6 +476,7 @@ final class SyncEngine {
         // Only now: a store that saves something of its own must not save half an answer.
         if night != nightNow { night = nightNow }
         queue.reviewListArrived()
+        if let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
         if let gym = response.gym { onGym?(gym) }
         if let routines = response.routines { onRoutines?(routines) }
         if let meals = response.meals { onMeals?(meals) }

@@ -132,11 +132,11 @@ final class FocusTimerController {
             firstStep: block.firstStep, area: area.rawValue, areaHex: area.activityHex,
             startedAt: over ?? moment,
             plannedMinutes: FocusTimerState.plannedMinutes(blockStart: block.start, blockEnd: block.end, now: over ?? moment),
-            extendedMinutes: 0)
+            extendedMinutes: 0, isUntold: over == nil ? nil : true)
         timer = state
         isPresented = true
         save()
-        actions?.perform(draft: .startTimer(id: state.id, blockId: block.id, minutes: state.plannedMinutes))
+        if over == nil { tellStart(state) }
         startActivity(state)
         scheduleEnd(state)
     }
@@ -145,8 +145,12 @@ final class FocusTimerController {
     func extend(by minutes: Int = FocusTimerState.extendStep) {
         guard var state = timer else { return }
         let added = state.extend(by: minutes, at: now())
+        let wasUntold = state.isUntold == true
+        state.isUntold = nil
         timer = state
         save()
+        // More time on a block that had run over: from here on it counts like any other timer.
+        if wasUntold { tellStart(state) }
         // The server takes 1 to 120 minutes at a time.
         var left = added
         while left > 0 {
@@ -181,10 +185,27 @@ final class FocusTimerController {
         guard timer == nil else { return }
         var state = old
         state.id = UUID().uuidString.lowercased()
+        // The server's new one begins with nothing added, so what the laptop adds counts from there.
+        state.plannedMinutes = state.totalMinutes
+        state.extendedMinutes = 0
         timer = state
         save()
-        actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, state.minutesLeft(at: now()))))
+        if state.isUntold != true {
+            actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, state.minutesLeft(at: now()))))
+        }
         startActivity(state)
+        scheduleEnd(state)
+    }
+
+    /// The timers a sync brought. More time given on the laptop makes this one longer too; a smaller
+    /// number is one of his own +25 still on its way.
+    func serverTimers(_ rows: [TimerRow]) {
+        guard var state = timer, let row = rows.first(where: { $0.id == state.id }), row.endedAt == nil,
+              let extended = row.extendedMinutes, extended > state.extendedMinutes else { return }
+        state.extendedMinutes = extended
+        timer = state
+        save()
+        updateActivity(state)
         scheduleEnd(state)
     }
 
@@ -212,9 +233,13 @@ final class FocusTimerController {
 
     // MARK: - Pieces
 
+    private func tellStart(_ state: FocusTimerState) {
+        actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: state.plannedMinutes))
+    }
+
     private func stopForgotten() {
         guard let old = forgotten, let actions else { return }
-        guard actions.perform(draft: .stopTimer(id: old.id, outcome: "stopped")) else { return }
+        guard old.isUntold == true || actions.perform(draft: .stopTimer(id: old.id, outcome: "stopped")) else { return }
         forgotten = nil
         if timer == nil { defaults?.removeObject(forKey: FocusTimerController.defaultsKey) }
     }
@@ -225,7 +250,7 @@ final class FocusTimerController {
         timer = nil
         isPresented = false
         save()
-        actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome))
+        if state.isUntold != true { actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome)) }
         then(state.blockId)
         endActivity()
         cancelEnd()

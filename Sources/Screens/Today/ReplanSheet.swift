@@ -77,7 +77,7 @@ struct ReplanSheet: View {
     }
 
     private func binding(for id: String) -> Binding<ReplanChoice> {
-        Binding(get: { choices[id] ?? .now }, set: { choices[id] = $0 })
+        Binding(get: { choices[id] ?? planner.usualChoice(for: id) }, set: { choices[id] = $0 })
     }
 }
 

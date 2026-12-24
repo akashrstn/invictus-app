@@ -201,6 +201,8 @@ final class ActionQueue {
     private(set) var pendingCount = 0
     /// Review inbox choices the server took since the last sync, whose answer does not know them yet.
     private var choicesSent = ReviewChoices()
+    /// Days whose plan the server took since the last sync, whose answer does not know them yet.
+    private var plannedSent = Set<String>()
 
     private let context: ModelContext
     private let api: APIClient
@@ -306,9 +308,25 @@ final class ActionQueue {
         return choices
     }
 
-    /// A sync brought the server's own list.
+    /// The days planned on this phone that the last sync does not know of: a board's chunk put on it, or
+    /// the plan set. The other ways onto a day (a to-do, a block carried over) plan nothing on the server.
+    var plannedDays: Set<String> {
+        // Read for the screens that show it, as above.
+        guard pendingCount > 0 else { return plannedSent }
+        return ((try? pending()) ?? []).reduce(into: plannedSent) { days, action in
+            if let day = ActionQueue.plannedDay(action) { days.insert(day) }
+        }
+    }
+
+    private static func plannedDay(_ action: QueuedAction) -> String? {
+        guard ["place_chunks", "send_inbox"].contains(action.type) else { return nil }
+        return action.dataObject["day"] as? String
+    }
+
+    /// A sync brought the server's own list, and its word on which days are planned.
     func reviewListArrived() {
         if choicesSent != ReviewChoices() { choicesSent = ReviewChoices() }
+        if !plannedSent.isEmpty { plannedSent = [] }
     }
 
     // MARK: - Enqueue
@@ -337,9 +355,9 @@ final class ActionQueue {
     }
 
     /// Whether an action changes what the notifications and the widget show: a block, a day's times, the
-    /// day that is open, or a night he will not plan.
+    /// day that is open, or a night he has planned or will not plan.
     private static func changesBlocks(_ action: QueuedAction) -> Bool {
-        if action.type == "skip_plan" || (action.type == "set_setting" && action.targetId == OpenDay.settingKey) {
+        if ["skip_plan", "send_inbox"].contains(action.type) || (action.type == "set_setting" && action.targetId == OpenDay.settingKey) {
             return true
         }
         return [QueuedAction.targetBlock, QueuedAction.targetBlockTime, QueuedAction.targetNewBlock,
@@ -934,6 +952,7 @@ final class ActionQueue {
                             try askForEverything()
                         }
                         choicesSent.add(type: action.type, data: action.dataObject)
+                        if let day = ActionQueue.plannedDay(action) { plannedSent.insert(day) }
                         context.delete(action)
                     case "dropped":
                         // The server never did it, so there is nothing of it to undo.
