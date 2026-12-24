@@ -19,18 +19,19 @@ final class QuickAddUITests: XCTestCase {
         let task = app.buttons["capture.kind.task"]
         XCTAssertTrue(task.waitForExistence(timeout: 10))
         task.tap()
+        XCTAssertTrue(task.wait(for: \.isSelected, toEqual: true, timeout: 15))
         return app
     }
 
     private func type(_ words: String, in app: XCUIApplication) {
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 15))
         text.tap()
         text.typeText(words)
     }
 
     private func waitForLabel(_ label: String, of element: XCUIElement) {
-        expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: element)
+        expectation(for: NSPredicate(format: "exists == true AND label == %@", label), evaluatedWith: element)
         waitForExpectations(timeout: 10)
     }
 
@@ -51,17 +52,21 @@ final class QuickAddUITests: XCTestCase {
 
         // The sheet stays, empty, with Undo.
         let toast = app.staticTexts["capture.added"]
-        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertTrue(toast.waitForExistence(timeout: 15))
         XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30")
         app.buttons["capture.added.action"].tap()
-        XCTAssertTrue(app.buttons["capture.added.action"].waitForNonExistence(timeout: 2.5), "Undo did nothing")
+        // The time is free again: another one can have it. (Taken, it would land after it.)
+        type("Post a letter tomorrow 14:30 20 min", in: app)
+        waitForLabel("Tomorrow, 14:30 to 14:50", of: line)
+        add.tap()
+        waitForLabel("Post a letter is on tomorrow at 14:30", of: toast)
 
         // The next one, without closing the sheet.
         type("Post a parcel 19:15", in: app)
         waitForLabel("Today, 19:15 to 19:45", of: line)
         add.tap()
         let done = app.buttons["capture.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: 15))
         done.tap()
         let row = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Post a parcel'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))

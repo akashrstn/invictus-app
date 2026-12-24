@@ -36,7 +36,7 @@ final class MealsUITests: XCTestCase {
         TodayUITests.scrollTo(swap, in: app, above: 300)
         swap.tap()
         let choice = app.buttons["Lentil soup"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        XCTAssertTrue(choice.waitForExistence(timeout: 15))
         choice.tap()
         let dinner = app.staticTexts["night.mealplan.dinner"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: dinner)
@@ -58,6 +58,7 @@ final class MealsUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: next)
         waitForExpectations(timeout: 10)
         app.buttons["whattoeat.close"].tap()
+        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForNonExistence(timeout: 15))
     }
 
     /// At 15:05 lunch (15:15) is next: its card has "Ate it" and the list shows it done after.
@@ -68,7 +69,7 @@ final class MealsUITests: XCTestCase {
         XCTAssertTrue(meal.waitForExistence(timeout: 20))
         let id = meal.identifier
         let ate = app.buttons[id + ".done"]
-        XCTAssertTrue(ate.waitForExistence(timeout: 5))
+        XCTAssertTrue(ate.waitForExistence(timeout: 15))
         XCTAssertEqual(ate.label, "Ate it: Rice and beans")
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()
@@ -79,5 +80,11 @@ final class MealsUITests: XCTestCase {
             TodayUITests.report("the meal is not done; row \(row.exists ? row.value as? String ?? "no value" : "absent")", in: app)
             XCTFail("the meal does not show as done")
         }
+        // The meal plan knows as well: dinner is what comes next. (The + is away while the page scrolls.)
+        XCTAssertTrue(app.buttons["plus"].wait(for: \.isHittable, toEqual: true, timeout: 15))
+        TodayUITests.openAdd("eat", in: app)
+        expectation(for: NSPredicate(format: "exists == true AND label == 'Lentil soup'"),
+                    evaluatedWith: app.staticTexts["whattoeat.next"])
+        waitForExpectations(timeout: 15)
     }
 }

@@ -5,7 +5,7 @@ import XCTest
 final class LaunchUITests: XCTestCase {
     func testAppLaunches() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
     }

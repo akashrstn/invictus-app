@@ -9,9 +9,10 @@ final class NightUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(_ extra: [String] = []) -> XCUIApplication {
+    /// In the evening, when he plans: with the gym over and the free evening on.
+    private func launch(_ extra: [String] = [], at clock: String = "20:30") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"] + extra
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock] + extra
         app.launch()
         return app
     }
@@ -33,7 +34,7 @@ final class NightUITests: XCTestCase {
         TodayUITests.scrollTo(step, in: app, above: 300)
         step.tap()
         expectation(for: NSPredicate(format: "value == 'open'"), evaluatedWith: step)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 15)
     }
 
     private func element(_ app: XCUIApplication, prefix: String, label: String) -> XCUIElement {
@@ -84,6 +85,29 @@ final class NightUITests: XCTestCase {
         waitGone(row)
     }
 
+    private func waitFor(_ format: String, _ element: XCUIElement, line: UInt = #line) {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 15), .completed, format, line: line)
+    }
+
+    /// A block on the day being planned; Today, behind this screen, can have one of the same name.
+    private func onTheDay(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["night.day"].firstMatch.descendants(matching: .button)
+            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
+    /// The one that can be tapped: Today, behind this screen, has a button with the same name.
+    private func front(_ id: String, value: String, in app: XCUIApplication) -> XCUIElement? {
+        for _ in 0..<15 {
+            let found = app.buttons.matching(identifier: id).allElementsBoundByIndex
+                .first { $0.isHittable && $0.value as? String == value }
+            if let found { return found }
+            Thread.sleep(forTimeInterval: 1.0)
+        }
+        TodayUITests.report("no \(id) at \(value) to tap", in: app)
+        return nil
+    }
+
     private func waitValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 10) {
         expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
         waitForExpectations(timeout: timeout)
@@ -91,9 +115,10 @@ final class NightUITests: XCTestCase {
 
     // MARK: - Planning
 
-    /// The routines are already there: the screen still plans. Three taps fill the morning.
+    /// The routines are already there: the screen still plans. Three taps fill the morning. With today
+    /// over and tomorrow planned, tomorrow can be opened there and then, and shut again.
     func testOneTapPlacesInTheFirstFreeTime() {
-        let app = launch(NightUITests.planned)
+        let app = launch(NightUITests.planned, at: "22:30")
         openNight(app)
         // The earlier pick is on the day (10:00), so its row has gone.
         waitGone(app.buttons["night.chunk.cmoda-03"])
@@ -105,6 +130,17 @@ final class NightUITests: XCTestCase {
         NightUITests.slideDone(in: app)
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 10))
         waitGone(app.staticTexts["screen.night"])
+
+        let newDay = app.buttons["today.newDay"]
+        XCTAssertTrue(newDay.waitForExistence(timeout: 15), "the new day is not offered")
+        TodayUITests.scrollTo(newDay, in: app)
+        newDay.tap()
+        // Tomorrow goes by its weekday.
+        let title = app.staticTexts["screen.today"]
+        waitFor("exists == true AND label != 'Today'", title)
+        waitFor("exists == true AND label ENDSWITH 'is open'", app.staticTexts["undo.toast"])
+        app.buttons["undo.toast.action"].tap()
+        waitFor("exists == true AND label == 'Today'", title)
     }
 
     func testUndoPutsAToDoBack() {
@@ -156,7 +192,7 @@ final class NightUITests: XCTestCase {
         slot.tap()
         XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
         let chunk = app.buttons["fill.chunk.cmodb-01"]
-        XCTAssertTrue(chunk.waitForExistence(timeout: 5))
+        XCTAssertTrue(chunk.waitForExistence(timeout: 15))
         TodayUITests.scrollTo(chunk, in: app, above: 300)
         chunk.tap()
         XCTAssertTrue(app.buttons["today.free.12:00"].waitForExistence(timeout: 10))
@@ -172,28 +208,72 @@ final class NightUITests: XCTestCase {
         bring(clock, in: app)
         clock.tap()
         XCTAssertTrue(app.staticTexts["screen.place"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["place.at.08:15"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["place.at.08:15"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["place.confirm"].isEnabled)
         app.buttons["place.at.11:30"].tap()
         waitGone(app.staticTexts["screen.place"])
+        waitFor("exists == true AND label == 'Module B: lab write-up intro at 11:30'", app.staticTexts["night.toast"])
         waitGone(app.buttons["night.chunk.cmodb-01"])
         XCTAssertTrue(app.staticTexts["screen.night"].exists)
+        // Its 30 minutes are taken on the day.
+        XCTAssertTrue(app.buttons["today.free.12:00"].waitForExistence(timeout: 15))
     }
 
     // MARK: - Folded under it
 
+    /// At 20:30 Module A and the gym are left over: the pile at the top drops one, takes it back and
+    /// carries it. The wake wheel then sets tomorrow's time, and the review carries the gym.
     func testReviewCarriesOverWhatIsLeft() {
-        let app = launch(["-fixtureTomorrow"])
+        let chapter = "Module A: read chapter 2", gym = "Gym: upper body"
+        let app = launch(["-fixtureTomorrow", "-fixtureDayTimes"])
         openNight(app)
+
+        let top = app.descendants(matching: .any)["night.left.top"].firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 15))
+        waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
+        app.buttons["night.left.drop"].tap()
+        waitFor("exists == true AND label CONTAINS '\(gym)'", top)
+        waitFor("exists == true AND label == '\(chapter) not needed'", app.staticTexts["night.toast"])
+        app.buttons["night.toast.action"].tap()
+        waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
+        app.buttons["night.left.carry"].tap()
+        waitFor("exists == true AND label CONTAINS '\(gym)'", top)
+        XCTAssertTrue(onTheDay(chapter, in: app).waitForExistence(timeout: 20), "\(chapter) is not on tomorrow")
+
+        spinTheWakeWheel(app)
+
         XCTAssertEqual(app.buttons["night.step.review"].value as? String, "closed", "planning comes first")
         openStep("review", in: app)
         XCTAssertTrue(element(app, prefix: "night.review.done.", label: "Porridge").waitForExistence(timeout: 10))
-        let left = element(app, prefix: "night.review.left.", label: "Module A: read chapter 2")
-        XCTAssertTrue(left.exists)
-        let carry = app.buttons["Carry over: Module A: read chapter 2"]
+        XCTAssertTrue(element(app, prefix: "night.review.left.", label: gym).exists)
+        let carry = app.buttons["Carry over: \(gym)"]
         TodayUITests.scrollTo(carry, in: app, above: 300)
         carry.tap()
         waitGone(carry)
+        XCTAssertTrue(onTheDay(gym, in: app).waitForExistence(timeout: 20), "\(gym) is not on tomorrow")
+    }
+
+    /// Up two rows on the wheel, half an hour later (36 points a row; it may roll on a row).
+    private func spinTheWakeWheel(_ app: XCUIApplication) {
+        guard let tile = front("times.wake", value: "08:00", in: app) else { return XCTFail("no wake time to tap") }
+        // High on the page: the wheel opens under it, and must stay clear of the foot of the screen.
+        // Scrolling once it is open could turn it.
+        TodayUITests.scrollTo(tile, in: app, above: 420)
+        tile.tap()
+        let wheel = app.descendants(matching: .any)["times.wake.wheel"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 15))
+        XCTAssertEqual(wheel.value as? String, "08:00")
+        Thread.sleep(forTimeInterval: 1.0)
+        let grip = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -72)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitFor("value != '08:00'", wheel)
+        let up = wheel.value as? String ?? ""
+        XCTAssertGreaterThan(up, "08:00", "pulled up is later")
+        waitFor("exists == true AND label == 'Wake up set to \(up)'", app.staticTexts["night.toast"])
+        app.buttons["times.close"].tap()
+        waitGone(wheel)
+        XCTAssertNotNil(front("times.wake", value: up, in: app), "the tile does not show \(up)")
     }
 
     func testGymSplit() {
@@ -231,7 +311,7 @@ final class NightUITests: XCTestCase {
         let toggle = app.buttons["night.review.rvc-cap-seed-3.summary.toggle"]
         TodayUITests.scrollTo(toggle, in: app, above: 300)
         toggle.tap()
-        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].waitForExistence(timeout: 15))
 
         let approve = app.buttons["night.review.draft-cmoda-04.approve"]
         TodayUITests.scrollTo(approve, in: app, above: 300)
@@ -241,7 +321,7 @@ final class NightUITests: XCTestCase {
 
         let loft = app.descendants(matching: .any)["night.review.item.rv-seed-ns"]
         let bin = app.buttons["night.review.rv-seed-ns.bin"]
-        XCTAssertTrue(bin.waitForExistence(timeout: 5))
+        XCTAssertTrue(bin.waitForExistence(timeout: 15))
         TodayUITests.scrollTo(bin, in: app, above: 300)
         bin.tap()
         if !loft.waitForNonExistence(timeout: 15) {

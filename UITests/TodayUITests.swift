@@ -64,7 +64,7 @@ final class TodayUITests: XCTestCase {
     static func openAdd(_ kind: String, in app: XCUIApplication) {
         app.buttons["plus"].tap()
         let row = app.buttons["plus." + kind]
-        if !row.waitForExistence(timeout: 5) {
+        if !row.waitForExistence(timeout: 15) {
             report("the + did not open", in: app)
             XCTFail("the + did not open")
         }
@@ -78,7 +78,7 @@ final class TodayUITests: XCTestCase {
         you.tap()
         XCTAssertTrue(app.staticTexts["screen.you"].waitForExistence(timeout: 10))
         let gear = app.buttons["gear"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        XCTAssertTrue(gear.waitForExistence(timeout: 15))
         var tries = 0
         while !gear.isHittable && tries < 6 {
             app.swipeUp()
@@ -122,15 +122,34 @@ final class TodayUITests: XCTestCase {
         XCTAssertFalse(undo.exists)
         TodayUITests.scrollTo(porridge, in: app)
         porridge.tap()
-        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.waitForExistence(timeout: 15))
         porridge.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 15)
+
+        // Not done after all: planned again, and missed, as its time has gone.
+        TodayUITests.scrollTo(porridge, in: app)
+        porridge.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 15))
+        TodayUITests.scrollTo(undo, in: app)
+        undo.tap()
+        expectation(for: NSPredicate(format: "value == 'planned'"), evaluatedWith: porridge)
+        waitForExpectations(timeout: 15)
+        XCTAssertTrue(app.buttons["today.replan"].waitForExistence(timeout: 15), "Porridge does not count as missed")
 
         // Due lists the coursework (in 2 days), not the quiz (in 9).
         XCTAssertTrue(app.staticTexts["today.due"].exists)
         XCTAssertTrue(app.buttons["deadline.module-a-cw1"].exists)
         XCTAssertFalse(app.buttons["deadline.module-b-quiz"].exists)
+        // It ticks and unticks where it is.
+        let coursework = app.buttons["deadline.module-a-cw1"]
+        TodayUITests.scrollTo(coursework, in: app)
+        XCTAssertEqual(coursework.value as? String, "not ticked")
+        for value in ["ticked", "not ticked"] {
+            coursework.tap()
+            expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: coursework)
+            waitForExpectations(timeout: 15)
+        }
 
         // The quiet foot line opens Small tasks.
         let footer = app.buttons["today.footer"]
@@ -138,7 +157,7 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(footer.label.contains("2 small tasks"))
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
-        XCTAssertTrue(app.staticTexts["screen.smalltasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.smalltasks"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Return the library book"].exists)
     }
 }
@@ -165,11 +184,18 @@ final class ReplanUITests: XCTestCase {
         let later = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.later' AND identifier BEGINSWITH 'replan.'")).firstMatch
         XCTAssertTrue(later.exists)
         later.tap()
-        XCTAssertEqual(confirm.label, "Move 1, take 1 off")
+        expectation(for: NSPredicate(format: "label == 'Move 1, take 1 off'"), evaluatedWith: confirm)
+        waitForExpectations(timeout: 15)
         confirm.tap()
 
-        XCTAssertTrue(app.staticTexts.matching(identifier: "today.replanned").firstMatch.waitForExistence(timeout: 10)
-                      || app.otherElements["today.replanned"].exists)
+        // Lunch (Now) is the next thing on the card, where the gym was; Module A (Later) is off the day.
+        // The line that says so stays only 6 seconds, less than a slow simulator needs to look.
+        let title = app.staticTexts["now.title"]
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: title)
+        waitForExpectations(timeout: 20)
+        let chapter = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Module A: read chapter 2'")).firstMatch
+        XCTAssertTrue(chapter.waitForNonExistence(timeout: 15), "Module A is still on the day")
         // Nothing is missed any more.
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: app.buttons["today.replan"])

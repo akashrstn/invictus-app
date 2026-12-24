@@ -18,8 +18,8 @@ struct CaptureToast: Equatable, Identifiable {
 @MainActor
 @Observable
 final class CaptureCenter {
-    /// How long the undo toast stays.
-    static let toastSeconds: Double = 10
+    /// How long the undo toast stays; longer on fixtures, as UndoCenter's (a slow simulator has to press it).
+    static let toastSeconds: Double = LaunchOptions.current.fixtureServer ? 20 : 10
 
     private(set) var toast: CaptureToast?
     /// Captures still in the outbox (an image waiting for signal).
