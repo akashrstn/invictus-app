@@ -178,6 +178,31 @@ final class WeekTests: XCTestCase {
         XCTAssertEqual(WeekPayload.fromCache(try SyncState.current(in: container.mainContext).weekJSON).state, "done")
     }
 
+    /// "Monday" and "Drop", as the server keeps them: the two buttons of the carried tasks' sheet.
+    func testTheServerKeepsMondayAndDrop() async throws {
+        let container = try makeContainer(inMemory: true)
+        let server = FixtureServer()
+        let token = server.issueToken()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+        let engine = SyncEngine(container: container, api: api)
+        let store = WeekStore(container: container)
+        engine.onWeek = { store.serverUpdate($0) }
+        store.perform = { engine.perform($0) }
+        await engine.syncNow()
+        store.decide(try XCTUnwrap(store.carried.first { $0.id == "wt-1" }), decision: "do")
+        store.decide(try XCTUnwrap(store.carried.first { $0.id == "wt-2" }), decision: "drop")
+        await engine.syncNow()
+        await engine.syncNow()
+        // `payload` is the server's own answer, without the choices made on the phone.
+        let monday = try XCTUnwrap(store.payload.carried.first { $0.id == "wt-1" })
+        XCTAssertEqual(monday.decision, "do")
+        XCTAssertEqual(monday.day, store.payload.next.start)
+        let dropped = try XCTUnwrap(store.payload.carried.first { $0.id == "wt-2" })
+        XCTAssertEqual(dropped.decision, "drop")
+        XCTAssertNil(dropped.day)
+        XCTAssertTrue(store.localDecisions.isEmpty, "the server agrees with both")
+    }
+
     /// The week screen as built from design.md pick 11C, light and dark, for his review.
     func testWeekScreenSnapshot() throws {
         let (store, _) = try makeStore()

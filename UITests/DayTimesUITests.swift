@@ -16,7 +16,12 @@ final class DayTimesUITests: XCTestCase {
 
     private func waitUntilGone(_ element: XCUIElement) {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 15)
+    }
+
+    private func waitFor(_ format: String, _ element: XCUIElement) {
+        expectation(for: NSPredicate(format: format), evaluatedWith: element)
+        waitForExpectations(timeout: 15)
     }
 
     func testOneTapWhenTheMorningIsAsPlanned() {
@@ -26,19 +31,29 @@ final class DayTimesUITests: XCTestCase {
         yes.tap()
         waitUntilGone(yes)
         // The row to change them by stays.
-        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["times.wake"].value as? String, "08:00")
-        XCTAssertEqual(app.buttons["times.sleep"].value as? String, "00:00")
+        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 15))
+        waitFor("value == '08:00'", app.buttons["times.wake"])
+        let sleep = app.buttons["times.sleep"]
+        waitFor("value == '00:00'", sleep)
+
+        // Yes also saved tonight's bedtime: only a saved time has a way back to the usual one.
+        TodayUITests.scrollTo(sleep, in: app)
+        sleep.tap()
+        let usual = app.buttons["dayTime.usual"]
+        XCTAssertTrue(usual.waitForExistence(timeout: 15), "Yes saved no bedtime")
+        usual.tap()
+        waitFor("exists == true AND label ENDSWITH 'back to the usual time'", app.staticTexts["undo.toast"])
     }
 
     func testUpLaterThanPlanned() {
-        let app = launch(at: "09:42")
+        // The clock starts within half a minute of this, and the time given rounds down to 5 minutes:
+        // 09:41 leaves the test the most time before 09:45 without starting before 09:40.
+        let app = launch(at: "09:41")
         let upNow = app.buttons["times.morning.now"]
         XCTAssertTrue(upNow.waitForExistence(timeout: 30))
         upNow.tap()
         waitUntilGone(upNow)
-        // The minute may turn while the test runs, but not past the next 5 minute mark.
-        XCTAssertEqual(app.buttons["times.wake"].value as? String, "09:40")
+        waitFor("exists == true AND value == '09:40'", app.buttons["times.wake"])
     }
 
     func testAnEarlierBedtimeAsksWhatGoes() {
@@ -49,12 +64,14 @@ final class DayTimesUITests: XCTestCase {
         sleep.tap()
         XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 10))
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "21")
-        app.buttons["dayTime.set"].tap()
+        let set = app.buttons["dayTime.set"]
+        waitFor("label ENDSWITH '21:00'", set)
+        set.tap()
 
         // The free evening runs to 21:30.
         let open = app.buttons["overflow.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
-        XCTAssertEqual(sleep.value as? String, "21:00")
+        waitFor("value == '21:00'", sleep)
         TodayUITests.scrollTo(open, in: app)
         open.tap()
         let confirm = app.buttons["overflow.confirm"]
@@ -62,5 +79,8 @@ final class DayTimesUITests: XCTestCase {
         XCTAssertEqual(confirm.label, "Move 1 block to tomorrow")
         confirm.tap()
         waitUntilGone(open)
+        waitFor("exists == true AND label CONTAINS[c] 'moved to '", app.staticTexts["undo.toast"])
+        let evening = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Free evening'")).firstMatch
+        waitUntilGone(evening)
     }
 }

@@ -322,6 +322,47 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(engine.toSort, engine.night.reviewItems, "from here the server's own list")
     }
 
+    /// Approve and Bin each take their item off the list, so what was asked for is checked as sent.
+    func testApproveAndBinSendWhatHeChose() throws {
+        let approve = ActionDraft.approveDraft("draft-cmoda-04", choice: "approve")
+        XCTAssertEqual(approve.type, "approve_draft")
+        XCTAssertEqual(approve.data["item_id"] as? String, "draft-cmoda-04")
+        XCTAssertEqual(approve.data["choice"] as? String, "approve")
+        XCTAssertNil(approve.data["title"], "only an edit sends a title")
+        let edit = ActionDraft.approveDraft("draft-cmoda-04", choice: "edit", title: "Practice set 3")
+        XCTAssertEqual(edit.data["choice"] as? String, "edit")
+        XCTAssertEqual(edit.data["title"] as? String, "Practice set 3")
+
+        let bin = ActionDraft.resolveReview("rv-seed-ns", choice: "bin")
+        XCTAssertEqual(bin.type, "resolve_review")
+        XCTAssertEqual(bin.data["item_id"] as? String, "rv-seed-ns")
+        XCTAssertEqual(bin.data["choice"] as? String, "bin")
+        XCTAssertNil(bin.data["area"])
+    }
+
+    /// Binned, a next step is gone; made a task, it is on the list in the area he gave it.
+    func testANextStepIsBinnedOrBecomesATask() async throws {
+        for choice in ["bin", "task"] {
+            let server = FixtureServer()
+            let token = server.issueToken()
+            let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
+            let container = try makeContainer(inMemory: true)
+            let engine = SyncEngine(container: container, api: api)
+            await engine.syncNow()
+            XCTAssertTrue(server.reviewIds.contains("rv-seed-ns"))
+
+            try engine.queue.enqueue(.resolveReview("rv-seed-ns", choice: choice, area: choice == "task" ? "Free time" : nil))
+            XCTAssertFalse(engine.toSort.contains { $0.id == "rv-seed-ns" })
+            try await engine.queue.flush()
+            await engine.syncNow(force: true)
+            XCTAssertFalse(server.reviewIds.contains("rv-seed-ns"))
+            XCTAssertNil(engine.notice)
+
+            let tasks = try container.mainContext.fetch(FetchDescriptor<SmallTask>()).filter { $0.title == "Sort the loft" }
+            XCTAssertEqual(tasks.map(\.area), choice == "task" ? ["Free time"] : [])
+        }
+    }
+
     func testARefusedChoiceShowsItsItemAgain() async throws {
         let server = FixtureServer()
         let token = server.issueToken()

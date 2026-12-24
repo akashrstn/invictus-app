@@ -9,14 +9,14 @@ final class StuckUITests: XCTestCase {
 
     func testStuckListShowsWhatWhereSinceAndClears() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         TodayUITests.openSettings(in: app)
         let row = app.buttons["settings.stuck"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
-        XCTAssertTrue(app.staticTexts["screen.stuck"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.stuck"].waitForExistence(timeout: 15))
 
         // Oldest first: the board (3 Dec) above the plan file (4 Dec).
         let what = app.staticTexts["stuck.what.stuck-fixture-2"]

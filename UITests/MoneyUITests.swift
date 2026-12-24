@@ -9,7 +9,7 @@ final class MoneyUITests: XCTestCase {
 
     func testMoneyTimelineAndAccountsPage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let tab = app.buttons["tab.money"]
@@ -23,7 +23,7 @@ final class MoneyUITests: XCTestCase {
 
         let any = app.descendants(matching: .any)
         let late = any.matching(NSPredicate(format: "identifier BEGINSWITH 'money.row.late-'")).firstMatch
-        XCTAssertTrue(late.waitForExistence(timeout: 5))
+        XCTAssertTrue(late.waitForExistence(timeout: 15))
         XCTAssertTrue(late.label.contains("Late 5 days"), late.label)
         let phone = any["money.row.bill-fixture-phone"]
         XCTAssertTrue(phone.exists)
@@ -32,7 +32,7 @@ final class MoneyUITests: XCTestCase {
         XCTAssertLessThan(late.frame.minY, phone.frame.minY)
 
         app.buttons["money.accounts"].tap()
-        XCTAssertTrue(app.staticTexts["screen.money.accounts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.money.accounts"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Invented current"].exists || any["Invented current"].exists
                       || any.matching(NSPredicate(format: "label CONTAINS 'Invented current'")).firstMatch.exists)
         let lisa = any["money.lisa"]
@@ -41,7 +41,8 @@ final class MoneyUITests: XCTestCase {
         XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS 'Groceries'")).firstMatch.exists)
 
         app.buttons["money.back"].tap()
-        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.money.accounts"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(total.waitForExistence(timeout: 15))
         // the tab bar stays on both pages
         XCTAssertTrue(tab.isHittable)
     }
@@ -58,20 +59,22 @@ final class MoneyUITests: XCTestCase {
         XCTAssertTrue(accounts.waitForExistence(timeout: 15))
         accounts.tap()
         let page = app.staticTexts["screen.money.accounts"]
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.waitForExistence(timeout: 15))
 
         app.buttons["tab.gym"].tap()
         let start = app.buttons["gym.next.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
         let exercise = app.staticTexts["screen.gym.exercise"]
-        XCTAssertTrue(exercise.waitForExistence(timeout: 5))
+        XCTAssertTrue(exercise.waitForExistence(timeout: 15))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45))
-        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
-        XCTAssertTrue(exercise.waitForNonExistence(timeout: 5))
+        // Held at the end, so only the distance counts.
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
+                   withVelocity: .default, thenHoldForDuration: 0.3)
+        XCTAssertTrue(exercise.waitForNonExistence(timeout: 15))
 
-        XCTAssertTrue(money.waitForExistence(timeout: 5))
+        XCTAssertTrue(money.waitForExistence(timeout: 15))
         money.tap()
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.waitForExistence(timeout: 15))
     }
 }

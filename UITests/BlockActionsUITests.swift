@@ -29,7 +29,11 @@ final class BlockActionsUITests: XCTestCase {
 
         let shownDone = NSPredicate(format: "value == 'done'")
         expectation(for: shownDone, evaluatedWith: row)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 15)
+        // Really offline: the Done waits on the phone.
+        let status = app.descendants(matching: .any)["today.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        waitFor("label BEGINSWITH 'Offline. 1 change'", status)
     }
 
     /// The gym block (17:00 to 18:00, free time from 15:45 before it), one touch after another in
@@ -45,7 +49,7 @@ final class BlockActionsUITests: XCTestCase {
         XCTAssertTrue(gym.waitForExistence(timeout: 30))
         let slot = app.buttons["today.free.15:45"]
         let untouched = "Free from 15:45 to 17:00"
-        XCTAssertTrue(slot.waitForExistence(timeout: 5))
+        XCTAssertTrue(slot.waitForExistence(timeout: 15))
         XCTAssertEqual(slot.label, untouched)
         TodayUITests.scrollTo(gym, in: app)
 
@@ -57,6 +61,30 @@ final class BlockActionsUITests: XCTestCase {
         next.tap()
         expectToast("Gym: upper body moved to 17:05", in: app)
         waitFor("exists == true AND label == 'Free from 15:45 to 17:05'", slot)
+        undo(in: app)
+        waitFor("exists == true AND label == '\(untouched)'", slot)
+
+        // The ruler: pulled left, a later time (11 points for 5 minutes; it opens on 17:05). Laundry
+        // at 18:30 leaves room up to 17:30.
+        TodayUITests.scrollTo(gym, in: app)
+        swipe(gym, from: 0.2, to: 0.8)
+        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 15))
+        let ruler = app.descendants(matching: .any)["reschedule.picker"].firstMatch
+        XCTAssertTrue(ruler.waitForExistence(timeout: 15))
+        // The sheet is still coming up when its parts first exist.
+        Thread.sleep(forTimeInterval: 1.0)
+        let grip = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: -44, dy: 0)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        let moveTo = app.buttons["reschedule.move"]
+        waitFor("exists == true AND label BEGINSWITH 'Move to ' AND label != 'Move to 17:05'", moveTo)
+        // Let the ruler come to rest before its time is read.
+        Thread.sleep(forTimeInterval: 1.0)
+        let time = String(moveTo.label.suffix(5))
+        XCTAssertGreaterThan(time, "17:05")
+        moveTo.tap()
+        expectToast("Gym: upper body moved to \(time)", in: app)
+        waitFor("exists == true AND label == 'Free from 15:45 to \(time)'", slot)
         undo(in: app)
         waitFor("exists == true AND label == '\(untouched)'", slot)
 
@@ -78,6 +106,7 @@ final class BlockActionsUITests: XCTestCase {
             print("screen missing: the drag did nothing; card at \(gym.frame), slot \(slot.label)\n\(app.debugDescription)")
         }
         expectToast("Gym: upper body moved to 1", in: app)
+        XCTAssertLessThan(String(app.staticTexts["undo.toast"].label.suffix(5)), "17:00", "dragged up is earlier")
         waitFor("exists == false OR label != '\(untouched)'", slot)
         undo(in: app)
         waitFor("exists == true AND label == '\(untouched)'", slot)
@@ -87,18 +116,50 @@ final class BlockActionsUITests: XCTestCase {
         slot.tap()
         XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
         let text = app.textFields["fill.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 15))
         text.tap()
         text.typeText("Water the plants")
         let add = app.buttons["fill.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
         let placed = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout: 15))
         let rest = app.buttons["today.free.16:15"]
-        XCTAssertTrue(rest.waitForExistence(timeout: 5))
+        XCTAssertTrue(rest.waitForExistence(timeout: 15))
         XCTAssertEqual(rest.label, "Free from 16:15 to 17:00")
+
+        // What is left of it takes a to-do from the list.
+        TodayUITests.scrollTo(rest, in: app)
+        rest.tap()
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 15))
+        let book = app.buttons["fill.task.planner-book"]
+        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        TodayUITests.scrollTo(book, in: app, above: 300)
+        book.tap()
+        let placedBook = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Return the library book'")).firstMatch
+        XCTAssertTrue(placedBook.waitForExistence(timeout: 15))
+        waitFor("exists == false", app.staticTexts["screen.fill"])
+
+        // To tomorrow: off today, and on the day that Plan tomorrow shows.
+        TodayUITests.scrollTo(gym, in: app)
+        swipe(gym, from: 0.2, to: 0.8)
+        let tomorrow = app.buttons["reschedule.tomorrow"]
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 15))
+        tomorrow.tap()
+        waitFor("exists == true AND label CONTAINS[c] 'moved to '", app.staticTexts["undo.toast"])
+        waitFor("exists == false", gym)
+        waitFor("exists == false", app.staticTexts["screen.reschedule"])
+        let moon = app.buttons["today.moon"]
+        TodayUITests.scrollTo(moon, in: app)
+        moon.tap()
+        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 15))
+        let carried = app.descendants(matching: .any)["night.day"].firstMatch.descendants(matching: .button)
+            .matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
+        XCTAssertTrue(carried.waitForExistence(timeout: 20), "the gym is not on tomorrow")
+        app.buttons["night.close"].tap()
+        waitFor("exists == false", app.staticTexts["screen.night"])
     }
 
     /// Across a card, between two shares of its width. Pressed for less than the hold needs.

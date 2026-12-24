@@ -26,7 +26,7 @@ final class SearchUITests: XCTestCase {
 
     func testPullDownSearchGroupsCapturesAndNotes() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
@@ -43,7 +43,7 @@ final class SearchUITests: XCTestCase {
 
     func testAMonthOldCaptureIsFoundByAWordInItsSummary() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
@@ -56,7 +56,7 @@ final class SearchUITests: XCTestCase {
 
     func testNothingFoundAndClose() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
@@ -65,6 +65,6 @@ final class SearchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["search.empty"].waitForExistence(timeout: 10))
         app.buttons["search.close"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 15)
     }
 }
