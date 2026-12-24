@@ -544,7 +544,7 @@ struct ReviewRow: View {
     let action: () -> Void
 
     var body: some View {
-        ChoiceRow(title: count == 1 ? "1 thing to sort" : "\(count) things to sort", value: "", symbol: "tray",
+        ChoiceRow(title: count == 1 ? "1 idea to sort" : "\(count) ideas to sort", value: "", symbol: "tray",
                   id: "today.review", action: action)
     }
 }

@@ -30,6 +30,8 @@ struct ReplanPlanner {
         var state: String
         var isFixed: Bool
         var onBoard: Bool
+        /// A to-do or a routine: taken off, it is still on its list.
+        var isListed = false
 
         var length: TimeInterval { end.timeIntervalSince(start) }
         var minutes: Int { Int((length / 60).rounded()) }
@@ -259,7 +261,9 @@ struct ReplanPlanner {
         case .noRoom:
             return "Needs \(ReplanPlanner.lengthText(minutes: entry.item.minutes)) and no gap that long is left today. Choose Later or Keep."
         case .off(let onBoard):
-            return onBoard ? "Off today. Its board offers it again tonight." : "Off today. It has no board, so it is not offered again."
+            if onBoard { return "Off today. Its board offers it again tonight." }
+            return entry.item.isListed ? "Off today. A to-do stays on your list, and a daily routine comes back tomorrow."
+                : "Off today. It is on no list, so it is not offered again."
         case .stays:
             let isMissed = missed?.contains(entry.item.id) ?? true
             return isMissed ? "Shown as missed. Nothing moves." : "Not missed yet. Nothing moves."
@@ -279,7 +283,7 @@ extension ReplanPlanner.Item {
         guard let start = block.start, let end = block.end else { return nil }
         self.init(id: block.id, title: block.title, start: start, end: end,
                   startText: block.startAt, endText: block.endAt, state: block.state,
-                  isFixed: block.kind == "fixed", onBoard: block.chunkId != nil)
+                  isFixed: block.kind == "fixed", onBoard: block.chunkId != nil, isListed: block.linkType == "routine")
     }
 }
 

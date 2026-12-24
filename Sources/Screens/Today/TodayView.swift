@@ -364,7 +364,7 @@ struct TodayView: View {
             StatusLine(text: replannedLine, symbol: "checkmark.circle", identifier: "today.replanned")
                 .transition(.opacity)
         } else if let engine = model.engine, engine.isOffline {
-            let waiting = engine.queue.pendingCount
+            let waiting = engine.queue.pendingCount + model.capture.waiting
             StatusLine(text: waiting == 0 ? "Offline. Showing what the phone last had."
                        : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.",
                        symbol: "wifi.slash", identifier: "today.status")
@@ -654,11 +654,16 @@ struct TodayView: View {
     private func moveToTomorrow(_ block: Block) {
         guard let engine = model.engine else { return }
         moveHintSeen = true
-        let title = block.title
-        withAnimation(Motion.state(reduceMotion)) {
-            engine.perform(.missedTomorrow(block.id, newBlockId: UUID().uuidString.lowercased()))
+        let id = block.id, title = block.title
+        let newId = UUID().uuidString.lowercased()
+        let queued: String? = withAnimation(Motion.state(reduceMotion)) {
+            try? engine.queue.enqueue(.missedTomorrow(id, newBlockId: newId)).id
         }
-        model.undo.show("\(title) moved to tomorrow", about: title)
+        guard let sent = queued else { return }
+        Task { await engine.syncNow() }
+        model.undo.show("\(title) moved to tomorrow", about: title) {
+            engine.perform(.undoMissedTomorrow(sent, blockId: id, newBlockId: newId))
+        }
     }
 
     /// By id, looked up fresh: it runs after the card has slid away, and a sync may have dropped the
