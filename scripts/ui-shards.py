@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Splits the UI test classes over several Macs for CI, as a GitHub Actions matrix (JSON).
 
-    ui-shards.py 3            # three Macs with the UI tests (the first also runs the unit tests),
-                              # and one with the performance and screenshot runs
+    ui-shards.py 3            # three Macs with the UI tests (the first also runs the unit tests)
     ui-shards.py --only InvictusUITests/GoalsUITests
 
 Classes are read from UITests/*.swift, so a new test file is picked up by itself. The longest
@@ -14,7 +13,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# These skip themselves without PERF=1 and have a Mac of their own.
+# These skip themselves without PERF=1 and have a Mac of their own (the screenshots job).
 PERF = ["EvidenceUITests", "PerfUITests"]
 # Seconds measured on CI, only to balance the Macs. A class that is not here counts 45 s a test.
 SECONDS = {
@@ -50,15 +49,13 @@ def shards(count):
         mac = min(macs, key=lambda m: m["load"])
         mac["tests"].append("InvictusUITests/" + name)
         mac["load"] += weights[name]
-    out = [{"name": f"tests {i + 1}", "tests": " ".join(m["tests"]), "perf": ""} for i, m in enumerate(macs)]
-    out.append({"name": "screenshots", "tests": " ".join("InvictusUITests/" + n for n in PERF), "perf": "1"})
-    return out
+    return [{"name": f"tests {i + 1}", "tests": " ".join(m["tests"])} for i, m in enumerate(macs)]
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--only":
         if not re.fullmatch(r"\w+(/\w+){0,2}", sys.argv[2]):
             sys.exit("not a test name: Target, Target/Class or Target/Class/test")
-        print(json.dumps([{"name": "one test", "tests": sys.argv[2], "perf": ""}]))
+        print(json.dumps([{"name": "one test", "tests": sys.argv[2]}]))
     else:
         print(json.dumps(shards(int(sys.argv[1]))))

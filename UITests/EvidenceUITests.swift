@@ -25,7 +25,7 @@ final class EvidenceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock, "-scheme", scheme] + extra
         app.launch()
-        _ = TodayUITests.blockRows(in: app).firstMatch.waitForExistence(timeout: 30)
+        _ = TodayUITests.blockRows(in: app).firstMatch.shows(within: 30)
         Thread.sleep(forTimeInterval: 1.5)
         return app
     }
@@ -36,9 +36,9 @@ final class EvidenceUITests: XCTestCase {
             let app = launch(clock: "08:20", scheme: scheme)
             shot("j1-today-\(scheme)")
             let open = PerfUITests.timerButton(in: app)
-            if open.waitForExistence(timeout: 10) {
+            if open.shows(within: 10) {
                 open.tap()
-                _ = app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 10)
+                _ = app.descendants(matching: .any)["timer.screen"].shows(within: 10)
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j1-timer-\(scheme)")
                 app.buttons["timer.close"].tap()
@@ -46,7 +46,7 @@ final class EvidenceUITests: XCTestCase {
                 shot("j3-back-\(scheme)")
             }
             app.buttons["you"].tap()
-            _ = app.descendants(matching: .any)["goals.row.today.0"].waitForExistence(timeout: 10)
+            _ = app.descendants(matching: .any)["goals.row.today.0"].shows(within: 10)
             Thread.sleep(forTimeInterval: 1.0)
             shot("you-\(scheme)")
             app.terminate()
@@ -59,10 +59,10 @@ final class EvidenceUITests: XCTestCase {
             let app = launch(clock: "16:10", scheme: scheme)
             shot("j2-missed-\(scheme)")
             let entry = app.buttons["today.replan"]
-            if entry.waitForExistence(timeout: 5) {
+            if entry.shows(within: 5) {
                 TodayUITests.scrollTo(entry, in: app)
                 entry.tap()
-                _ = app.buttons["replan.confirm"].waitForExistence(timeout: 10)
+                _ = app.buttons["replan.confirm"].shows(within: 10)
                 Thread.sleep(forTimeInterval: 1.0)
                 shot("j2-sheet-\(scheme)")
                 app.buttons["replan.confirm"].tap()

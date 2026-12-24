@@ -28,6 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
+      tested: ${{ steps.tested.outputs.run }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - name: Privacy check
@@ -44,12 +48,22 @@ jobs:
           echo "$json"
           echo "shards=$json" >> "$GITHUB_OUTPUT"
 
+      # A merge often puts on main exactly the files its branch was tested with. Then main only makes
+      # the release. Any difference at all, and main runs every test again.
+      - name: Already tested?
+        id: tested
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tested-run.py >> "$GITHUB_OUTPUT"
+
   # Built once here, then tested on several Macs at the same time. GitHub gives this account at most
   # five Macs at once, over all its repositories.
   # The repository variable MAC_RUNNER switches every job to another pool (macos-15-intel) without a
   # code change, for a day when GitHub has no Apple silicon Macs free, as on 1 Dec 2026.
   build:
     needs: privacy
+    if: needs.privacy.outputs.tested == ''
     runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
@@ -96,10 +110,8 @@ jobs:
         include: ${{ fromJSON(needs.privacy.outputs.shards) }}
     name: ${{ matrix.name }}
     runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
-    # The performance and screenshot runs are for reading, they never hold a release back.
-    continue-on-error: ${{ matrix.perf == '1' }}
     timeout-minutes: 60
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -109,8 +121,8 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
       - name: Tests
         env:
-          TESTS: ${{ matrix.tests }}
-          PERF: ${{ matrix.perf }}
+          TESTS: ${{ matrix.tests || 'InvictusUITests/PerfUITests InvictusUITests/EvidenceUITests' }}
+          PERF: ${{ matrix.tests && '' || '1' }}
         run: scripts/ci-mac.sh test "$TESTS"
       # The artifact store is out of reach for some reviewers, so the screenshots are also printed
       # as small JPEGs in base64 between EVIDENCE lines (decode with scripts/evidence-from-log.py).
@@ -130,11 +142,21 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
+          name: ${{ matrix.name || 'screenshots' }}
           path: |
             build/*.log
             build/snapshots
           if-no-files-found: ignore
+
+  # Performance and screenshots on the fixture day (UITests/PerfUITests, EvidenceUITests), same
+  # simulator and data every run, so runs compare. For reading: a release does not wait for it.
+  screenshots:
+    needs: [privacy, build]
+    if: inputs.only == ''
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    continue-on-error: true
+    timeout-minutes: 60
+    steps: *test-steps
 
   # The app for the phone. Starts at once, next to the tests; a release still waits for both.
   archive:
@@ -179,8 +201,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [test, archive]
-    if: github.ref == 'refs/heads/main'
+    needs: [privacy, test, archive]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.archive.result == 'success' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.privacy.outputs.tested != ''))
     runs-on: ubuntu-latest
     permissions:
       contents: write

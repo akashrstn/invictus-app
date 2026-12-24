@@ -13,7 +13,7 @@ final class PairingUITests: XCTestCase {
         app.launch()
 
         let address = app.textFields["pair.address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 20))
+        XCTAssertTrue(address.shows(within: 20))
         let pair = app.buttons["pair.button"]
         XCTAssertTrue(pair.exists)
         XCTAssertFalse(pair.isEnabled, "Pair stays dimmed until the code is complete")
@@ -31,6 +31,6 @@ final class PairingUITests: XCTestCase {
         XCTAssertTrue(pair.isEnabled)
         pair.tap()
 
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab.today"].shows(within: 20))
     }
 }
