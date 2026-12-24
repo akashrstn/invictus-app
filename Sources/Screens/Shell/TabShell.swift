@@ -294,7 +294,8 @@ struct FloatingTabBar: View {
                                 .modifier(Glides(id: "tab", in: highlight))
                         }
                     }
-                    .contentShape(Capsule())
+                    // The whole square, as on the +: a press at a capsule's corner went to the page under it.
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
                 // The words stop growing here, so a long press shows them large.
