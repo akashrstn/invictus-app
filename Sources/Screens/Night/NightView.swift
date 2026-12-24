@@ -88,8 +88,9 @@ struct NightView: View {
         .animation(Motion.state(reduceMotion), value: model.undo.toast)
         .task { sendWaitingPicks() }
         .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
+            // Tall enough that "Move to" shows without a drag.
             rescheduleSheet
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.64), .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $slot) { slot in
@@ -150,10 +151,10 @@ struct NightView: View {
     private var foot: some View {
         VStack(spacing: Tokens.Space.s2) {
             if let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
+                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
                     Haptics.play(.undo)
                     model.undo.undo()
-                }
+                })
                 .id(toast.id)
                 .padding(.horizontal, Tokens.Space.s4)
                 .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
@@ -536,6 +537,7 @@ struct ToastLine: View {
     let text: String
     var id = "toast"
     var actionTitle: String? = nil
+    /// Always passed by name: a closure after the brackets would go to `onShowAll`, and the button do nothing.
     var action: () -> Void = {}
     /// Older messages wait behind this one: VoiceOver's way to them.
     var onShowAll: (() -> Void)? = nil
@@ -544,14 +546,11 @@ struct ToastLine: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         HStack(spacing: Tokens.Space.s3) {
-            Text(text)
-                .scaledFont(Tokens.Text.md, weight: .semibold)
-                .foregroundStyle(palette.buttonInk)
-                .lineLimit(2)
-                .accessibilityIdentifier(id)
-                .accessibilityActions {
-                    if let onShowAll { Button("Show all messages", action: onShowAll) }
-                }
+            if let onShowAll {
+                words(palette).accessibilityAction(named: "Show all messages", onShowAll)
+            } else {
+                words(palette)
+            }
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: action)
@@ -566,5 +565,13 @@ struct ToastLine: View {
         .padding(.vertical, Tokens.Space.s1)
         .background(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(palette.button))
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+    }
+
+    private func words(_ palette: Tokens.Palette) -> some View {
+        Text(text)
+            .scaledFont(Tokens.Text.md, weight: .semibold)
+            .foregroundStyle(palette.buttonInk)
+            .lineLimit(2)
+            .accessibilityIdentifier(id)
     }
 }

@@ -53,6 +53,9 @@ final class AppModel {
         if !lockHoldsScreen { planTomorrowRequested = true }
     }
 
+    /// The tab in front is Gym, which is dark in both appearances. Set by TabShell.
+    var showsDarkTab = false
+
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
     private let notifications: NotificationScheduler?

@@ -253,10 +253,10 @@ struct CaptureSheet: View {
             if let landing { landingLines(landing) }
             // Add has nothing to do until he types again, so the toast takes its place.
             if hasAdded, trimmed.isEmpty, let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "capture.added", actionTitle: toast.canUndo ? "Undo" : nil) {
+                ToastLine(text: toast.line, id: "capture.added", actionTitle: toast.canUndo ? "Undo" : nil, action: {
                     Haptics.play(.undo)
                     model.undo.undo()
-                }
+                })
             } else {
                 saveButton(landing == nil ? "Save" : "Add", enabled: !trimmed.isEmpty && landing?.fits != false)
             }

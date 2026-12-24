@@ -128,8 +128,9 @@ struct TodayView: View {
         // folding away under Earlier at once; it folds the next time Today opens.
         .onChange(of: stateById) { old, new in statesChanged(from: old, to: new) }
         .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
+            // Tall enough that "Move to" shows without a drag.
             rescheduleSheet
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.64), .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $ranOver, onDismiss: ranOverClosed) { over in

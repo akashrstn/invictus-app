@@ -90,9 +90,9 @@ struct TabShell: View {
 
             // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
             if let toast = model.capture.toast {
-                ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
+                ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
                     model.capture.undo(toast)
-                }
+                })
                 .padding(.horizontal, Tokens.Space.s4)
                 .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
                 .transition(.opacity)
@@ -179,6 +179,9 @@ struct TabShell: View {
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
         }
         .environment(tabBar)
+        .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
+            if model.showsDarkTab != dark { model.showsDarkTab = dark }
+        }
         .sheet(isPresented: $showingCapture, onDismiss: { captureStart = nil }) {
             CaptureSheet(start: captureStart)
                 .presentationDragIndicator(.visible)

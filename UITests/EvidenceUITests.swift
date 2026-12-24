@@ -115,7 +115,10 @@ final class EvidenceUITests: XCTestCase {
             app.swipeDown(velocity: .slow)
             // Today, behind this screen, has its own.
             let tiles = app.buttons.matching(identifier: "times.wake")
-            let tile = tiles.element(boundBy: tiles.count - 1)
+            guard let tile = tiles.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                TodayUITests.report("no wake tile in reach", in: app)
+                return XCTFail("no wake tile in reach")
+            }
             XCTAssertEqual(tile.value as? String, "08:00", "a scroll changes no time")
             tile.tap()
             Thread.sleep(forTimeInterval: 1)
