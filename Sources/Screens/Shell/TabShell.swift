@@ -16,11 +16,15 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Lets a screen hide the tab bar (the focus timer does); the + stays.
+/// Lets a screen hide the tab bar (an open gym workout does); the + stays.
 @MainActor
 @Observable
 final class TabBarState {
     var isHidden = false
+    /// The focus timer covers the screen. Kept apart: closing it must not bring the bar back over a
+    /// screen that hides it too.
+    var isUnderTimer = false
+    var hidesTabs: Bool { isHidden || isUnderTimer }
     /// The + is away while a screen scrolls down (HidesPlusWhileScrolling).
     var plusHidden = false
 }
@@ -129,7 +133,7 @@ struct TabShell: View {
             }
 
             // The page fades out under the floating row, so nothing shows between the pill and the +.
-            if !tabBar.isHidden && !lock.screen.hidesTabBar {
+            if !tabBar.hidesTabs && !lock.screen.hidesTabBar {
                 let paper = Tokens.Palette.for(scheme).paper
                 LinearGradient(stops: [.init(color: paper.opacity(0), location: 0),
                                        .init(color: paper.opacity(0.92), location: 0.5),
@@ -148,7 +152,7 @@ struct TabShell: View {
             // opens, so it never sits over a text field's Add button.
             HStack(alignment: .center, spacing: Tokens.Space.s3) {
                 // Hidden while the timer shows or the lock holds the screen; the + stays.
-                let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
+                let hideTabs = tabBar.hidesTabs || lock.screen.hidesTabBar
                 FloatingTabBar(selection: $selection)
                     .frame(maxWidth: .infinity)
                     .opacity(hideTabs ? 0 : 1)
@@ -176,7 +180,7 @@ struct TabShell: View {
         .animation(Motion.settle(reduceMotion), value: model.undo.isOpen)
         .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
-            withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
+            withAnimation(Motion.state(reduceMotion)) { tabBar.isUnderTimer = showing }
         }
         .environment(tabBar)
         .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
