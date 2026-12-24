@@ -81,4 +81,39 @@ final class TabShellUITests: XCTestCase {
         // Sooner than it would go by itself: the press did it.
         XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
     }
+
+    /// The visible + must take the tap, even when Plan tomorrow lies directly behind it.
+    /// Check light and dark, fresh launches, and a second tap that dismisses the same menu.
+    func testPlusDoesNotActivateThePageBehindIt() {
+        continueAfterFailure = true
+        for clock in ["11:00", "12:00"] {
+            for scheme in ["light", "dark"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock, "-scheme", scheme]
+                app.launch()
+                let plus = app.buttons["plus"]
+                let menuRow = app.buttons["plus.task"]
+                let context = "\(clock), \(scheme)"
+                guard plus.waitForExistence(timeout: 30) else {
+                    XCTFail("No + on Today: \(context)")
+                    app.terminate()
+                    continue
+                }
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "Not on Today: \(context)")
+                XCTAssertEqual(app.buttons.matching(identifier: "plus").count, 1, "Only one accessible +: \(context)")
+                plus.tap()
+                guard menuRow.waitForExistence(timeout: 20) else {
+                    TodayUITests.report("the + menu did not open", in: app)
+                    XCTFail("The + did not open its menu: \(context)")
+                    app.terminate()
+                    continue
+                }
+                plus.tap()
+                XCTAssertTrue(menuRow.waitForNonExistence(timeout: 20), "The + did not close its menu: \(context)")
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "The + opened another screen: \(context)")
+                XCTAssertFalse(app.staticTexts["screen.night"].exists, "The tap reached Plan tomorrow: \(context)")
+                app.terminate()
+            }
+        }
+    }
 }

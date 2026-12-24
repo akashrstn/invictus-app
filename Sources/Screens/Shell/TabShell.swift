@@ -353,37 +353,43 @@ struct PlusButton: View {
         let palette = Tokens.Palette.for(scheme)
         PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: press)
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-            // SwiftUI looks for its own views under a touch, past the UIKit control: with a row of the
-            // page right under the +, the press opened that row (24 Dec: Plan tomorrow). This catches it.
-            .background {
-                Color.clear
+            // Keep the native control for presses while a scroll is settling. SwiftUI must also
+            // have a real foreground button, rather than a gesture behind the representable:
+            // otherwise a SwiftUI row under the + can win the hit test (Plan tomorrow).
+            .overlay {
+                Button(action: press) {
+                    ZStack {
+                        // A fixed circular hit area; the visible symbol can animate independently.
+                        Circle().fill(Color.clear)
+                        Image(systemName: "plus")
+                            .scaledFont(22, weight: .medium)
+                            // The circle keeps its size, so the + stops growing before it fills it.
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .foregroundStyle(palette.buttonInk)
+                            .rotationEffect(.degrees(isOpen ? 45 : 0))
+                            .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+                            .background(Circle().fill(palette.button))
+                            .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                            .opacity(hidden ? 0 : 1)
+                            .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
+                            .animation(Motion.state(reduceMotion), value: hidden)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
                     .contentShape(Circle())
-                    .onTapGesture { press() }
-                    .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+                // The native control exposes the single accessible Add/Close button.
+                .accessibilityHidden(true)
             }
             .allowsHitTesting(!hidden)
-            .overlay {
-                Image(systemName: "plus")
-                    .scaledFont(22, weight: .medium)
-                    // The circle keeps its size, so the + stops growing before it fills it.
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(palette.buttonInk)
-                    .rotationEffect(.degrees(isOpen ? 45 : 0))
-                    .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-                    .background(Circle().fill(palette.button))
-                    .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
-                    .opacity(hidden ? 0 : 1)
-                    .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
-                    .animation(Motion.state(reduceMotion), value: hidden)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
     }
 
     /// One touch can reach both the control and the view behind it: it counts once.
     private func press() {
         let now = Date()
-        guard now.timeIntervalSince(lastPress) > 0.3 else { return }
+        guard !hidden, now.timeIntervalSince(lastPress) > 0.3 else { return }
         lastPress = now
         action()
     }
