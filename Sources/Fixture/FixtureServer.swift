@@ -12,7 +12,8 @@ final class FixtureServer: @unchecked Sendable {
     static let shared = FixtureServer(
         supportsPlannerTasks: ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"),
         supportsDayTimes: ProcessInfo.processInfo.arguments.contains("-fixtureDayTimes"),
-        tomorrow: ProcessInfo.processInfo.arguments.contains("-fixtureTomorrow"))
+        tomorrow: ProcessInfo.processInfo.arguments.contains("-fixtureTomorrow"),
+        away: ProcessInfo.processInfo.arguments.contains("-fixtureAway"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -82,12 +83,16 @@ final class FixtureServer: @unchecked Sendable {
         "settings", "completed_cards", "stuck", "timer_sessions",
     ]
 
+    /// `away`: he comes back after some quiet days, with nothing done today yet.
+    private let away: Bool
+
     /// `tomorrow`: the day after already holds its routines and fixed event, but nothing of his own.
-    init(supportsPlannerTasks: Bool = true, supportsDayTimes: Bool = true, tomorrow: Bool = false,
+    init(supportsPlannerTasks: Bool = true, supportsDayTimes: Bool = true, tomorrow: Bool = false, away: Bool = false,
          now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         self.supportsPlannerTasks = supportsPlannerTasks
         self.supportsDayTimes = supportsDayTimes
+        self.away = away
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
@@ -387,9 +392,23 @@ final class FixtureServer: @unchecked Sendable {
             "meals": mealsLocked(),
             "week": week.payload(today: today),
             "settings": settings,
+            "restart": restartLocked(),
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
         ]
+    }
+
+    /// The welcome back, until something is started or ticked today; null when there is none.
+    private func restartLocked() -> Any {
+        let used = (tables["blocks"] ?? []).contains {
+            ($0["day"] as? String) == today && ["started", "done"].contains($0["state"] as? String ?? "")
+        }
+        if !away || used { return NSNull() }
+        let items: [[String: Any]] = zip(FixtureServer.nightChunks, [9, 20]).map { chunk, days in
+            ["chunk_id": chunk["id"] ?? "", "title": chunk["title"] ?? "", "deadline": chunk["board"] ?? "",
+             "due_day": DayKey.key(today, addingDays: days), "first_step": chunk["first"] ?? "", "block_id": NSNull()]
+        }
+        return ["days": 3, "items": items] as [String: Any]
     }
 
     // MARK: - Routines (night 11, invented)
@@ -1449,7 +1468,7 @@ final class FixtureServer: @unchecked Sendable {
                 "id": id, "plan_id": planId, "day": day,
                 "start_at": ISOTime.string(from: start), "end_at": ISOTime.string(from: end),
                 "title": seedBlock.title, "kind": seedBlock.kind, "link_type": seedBlock.linkType,
-                "state": keepStates[seedBlock.title] ?? seedBlock.state,
+                "state": keepStates[seedBlock.title] ?? (away ? "planned" : seedBlock.state),
             ]
             if let chunkId = seedBlock.chunkId { block["chunk_id"] = chunkId }
             if let link = seedBlock.link { block["link"] = link }

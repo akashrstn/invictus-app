@@ -51,6 +51,9 @@ struct TodayView: View {
     @State private var leadIsAway = false
     /// Set once he has swiped or dragged a block, so the hint goes.
     @AppStorage("today.moveHintSeen") private var moveHintSeen = false
+    /// The day he answered the welcome back with Not now.
+    @AppStorage(TodayView.backAwayKey) private var backAwayDay = ""
+    static let backAwayKey = "today.backAwayDay"
 
     struct RanOver: Identifiable {
         let id: String
@@ -180,6 +183,9 @@ struct TodayView: View {
         // By the clock: opening tomorrow early makes nothing overdue.
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
+        let back = offersNewDay || model.focus.timer != nil || backAwayDay == dayKey ? nil
+            : WelcomeBack.make(model.engine?.restart, blocks: today, day: dayKey, now: now,
+                               until: dayEnd(dayKey) ?? now)
         let onNowBlock = summary.isCurrentLead ? today.first { $0.id == summary.featuredId } : nil
         return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
@@ -204,12 +210,18 @@ struct TodayView: View {
                 }
                 TodayTimes(day: max(dayKey, clockDay), now: now, spans: rulerSpans(today),
                            left: TodayView.blocksAhead(today, now: now).count)
-                if !(offersNewDay && !TodayView.anythingLeft(summary)) {
+                if let back {
+                    WelcomeBackCard(back: back, today: clockDay,
+                                    onStart: { model.startBack($0, in: back) },
+                                    onElse: { slot = Slot(start: DayMoves.roundedUp(now.addingTimeInterval(60)), end: back.end) },
+                                    onNotNow: { withAnimation(Motion.state(reduceMotion)) { backAwayDay = dayKey } })
+                        .transition(.opacity)
+                } else if !(offersNewDay && !TodayView.anythingLeft(summary)) {
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned)
                 }
                 if !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
-                              urgent: !summary.isCurrentLead,
+                              urgent: !summary.isCurrentLead && back == nil,
                               onReplan: { openReplan() })
                 }
                 if !isOver { OverflowRow(day: dayKey, now: now) }

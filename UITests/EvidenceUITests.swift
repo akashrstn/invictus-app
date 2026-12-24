@@ -73,6 +73,15 @@ final class EvidenceUITests: XCTestCase {
         }
     }
 
+    /// Back after some quiet days, in the gap before the gym.
+    func testWelcomeBack() {
+        for scheme in ["light", "dark"] {
+            let app = launch(clock: "16:10", scheme: scheme, extra: ["-fixtureAway"])
+            shot("w-back-\(scheme)")
+            app.terminate()
+        }
+    }
+
     /// Large text (accessibility XXXL), early morning, and the evening.
     func testStates() {
         let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
