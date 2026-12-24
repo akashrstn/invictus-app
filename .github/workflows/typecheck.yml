@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   typecheck:
-    runs-on: macos-15-intel
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           # (its tests are left to the full build).
           printf '%s\n' 'import Foundation' 'enum CrashReporting { static func start(options launch: LaunchOptions) {} }' > /tmp/tc/CrashReporting.swift
           find Sources Shared -name '*.swift' ! -name CrashReporting.swift > /tmp/tc/app.txt
-          FLAGS=(-sdk "$SDK" -target x86_64-apple-ios26.0-simulator -swift-version 5 -enable-testing -D DEBUG)
+          FLAGS=(-sdk "$SDK" -target "$(uname -m)-apple-ios26.0-simulator" -swift-version 5 -enable-testing -D DEBUG)
           TESTING=(-F "$PLATFORM/Developer/Library/Frameworks" -I "$PLATFORM/Developer/usr/lib")
           st=0
           xcrun swiftc "${FLAGS[@]}" -parse-as-library -module-name Invictus -emit-module -emit-module-path /tmp/tc/Invictus.swiftmodule \
