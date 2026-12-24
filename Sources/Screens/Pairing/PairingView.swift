@@ -59,7 +59,7 @@ struct PairingView: View {
                                      @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: Tokens.Space.s3) {
             Text("\(number)")
-                .scaledDisplay(Tokens.Text.sm, weight: .bold, digits: false)
+                .scaledDisplay(Tokens.Text.sm, weight: .semibold, digits: false)
                 .monospacedDigit()
                 .foregroundStyle(palette.ink)
                 .frame(width: 28, height: 28)
@@ -67,7 +67,7 @@ struct PairingView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 Text(title)
-                    .scaledDisplay(Tokens.Text.lg, weight: .bold, digits: false)
+                    .scaledDisplay(Tokens.Text.lg, weight: .semibold, digits: false)
                     .foregroundStyle(palette.ink)
                     .padding(.top, 2)
                 content()
@@ -97,7 +97,7 @@ struct PairingView: View {
         .scaledFont(Tokens.Text.md)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+        .card(fill: palette.paper3)
     }
 
     private var codeSection: some View {
@@ -149,7 +149,7 @@ struct PairingView: View {
         return HStack(spacing: Tokens.Space.s2) {
             ForEach(0..<4, id: \.self) { index in
                 Text(index < characters.count ? String(characters[index]) : " ")
-                    .scaledDisplay(Tokens.Text.xxl, weight: .bold, digits: false)
+                    .scaledDisplay(Tokens.Text.xxl, weight: .semibold, digits: false)
                     .monospacedDigit()
                     .foregroundStyle(palette.ink)
                     .frame(maxWidth: .infinity)
@@ -162,7 +162,7 @@ struct PairingView: View {
         }
         .padding(.horizontal, Tokens.Space.s3)
         .frame(maxWidth: .infinity, minHeight: 64)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+        .card(fill: palette.paper3)
     }
 
     private var pairSection: some View {

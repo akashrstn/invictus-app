@@ -75,6 +75,7 @@ struct MoneyTimelinePage: View {
             .padding(.bottom, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .statusBarPaper(palette.paper)
         // In a task of its own: SwiftUI cancels the pull's task when the list redraws.
         .refreshable { await Task { await store.refresh(force: true) }.value }
     }
@@ -95,15 +96,17 @@ struct MoneyTimelinePage: View {
                     .minimumScaleFactor(0.6)
                     .accessibilityIdentifier("money.total")
                 Spacer(minLength: Tokens.Space.s2)
-                Button("Accounts", action: openAccounts)
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .frame(minHeight: Tokens.Size.control)
-                    .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
-                    .contentShape(Capsule())
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("money.accounts")
+                Button(action: openAccounts) {
+                    Text("Accounts")
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .frame(minHeight: Tokens.Size.control)
+                        .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("money.accounts")
             }
             Text(updatedLine(payload))
                 .scaledFont(Tokens.Text.sm)
@@ -180,14 +183,14 @@ struct MoneyTimelinePage: View {
                             .lineLimit(2)
                         Spacer(minLength: Tokens.Space.s1)
                         Text(MoneyTimelinePage.spaceFigure(space))
-                            .scaledDisplay(Tokens.Text.md, weight: .bold)
+                            .scaledDisplay(Tokens.Text.md, weight: .semibold)
                             .foregroundStyle(palette.ink)
                             .multilineTextAlignment(.trailing)
                     }
                     .padding(.horizontal, Tokens.Space.s4)
                     .padding(.vertical, Tokens.Space.s2)
                     .frame(maxWidth: .infinity, minHeight: Tokens.Size.control + 8)
-                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+                    .card(fill: palette.paper3)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("money.space.\(index)")
                 }
@@ -245,14 +248,14 @@ struct MoneyTimelineRow: View {
                 Spacer(minLength: Tokens.Space.s1)
                 if let pence = item.amountPence {
                     Text(MoneyFormat.pounds(pence, signed: true))
-                        .scaledDisplay(Tokens.Text.md, weight: .bold)
+                        .scaledDisplay(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                 }
             }
             .padding(.horizontal, Tokens.Space.s4)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.control + 8)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            .card(fill: palette.paper3)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("money.row.\(item.id)")
@@ -362,13 +365,14 @@ struct MoneyAccountsPage: View {
             .padding(.bottom, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .statusBarPaper(palette.paper)
     }
 
     private func card<Content: View>(_ palette: Tokens.Palette, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s1)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            .card(fill: palette.paper3)
     }
 
     private func divider(_ palette: Tokens.Palette) -> some View {
@@ -390,7 +394,7 @@ struct MoneyAccountsPage: View {
             Spacer(minLength: Tokens.Space.s2)
             if let amount {
                 Text(amount)
-                    .scaledDisplay(Tokens.Text.md, weight: .bold)
+                    .scaledDisplay(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
             }
         }
@@ -425,7 +429,7 @@ struct CategoryBarRow: View {
             .frame(height: 20)
             .accessibilityHidden(true)
             Text(MoneyFormat.pounds(pence))
-                .scaledDisplay(Tokens.Text.sm, weight: .bold)
+                .scaledDisplay(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .frame(minWidth: 56, alignment: .trailing)

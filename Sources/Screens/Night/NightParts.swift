@@ -53,6 +53,12 @@ struct NightRow: Identifiable {
         minutes = NightPlan.defaultMinutes
     }
 
+    /// A board's piece has its area's colour; a to-do has none.
+    var area: BlockArea {
+        if case .chunk(let chunk) = source { return Block.areaFor(kind: chunk.kind, linkType: nil) }
+        return .neutral
+    }
+
     /// "Module B, 30 min".
     var line: String {
         let length = TimelineLayout.durationText(minutes: minutes)
@@ -67,8 +73,8 @@ struct NightHeading: View {
 
     var body: some View {
         Text(text)
-            .scaledDisplay(Tokens.Text.lg, relativeTo: .title3, digits: false)
-            .foregroundStyle(Tokens.Palette.for(scheme).ink)
+            .scaledFont(Tokens.Text.md, weight: .medium)
+            .foregroundStyle(Tokens.Palette.for(scheme).muted)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(id)
@@ -124,6 +130,7 @@ struct NightWaitingRow: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
+        let area = row.area
         HStack(spacing: 0) {
             Button(action: onPlace) {
                 HStack(spacing: Tokens.Space.s3) {
@@ -133,16 +140,16 @@ struct NightWaitingRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title)
                             .scaledFont(Tokens.Text.md, weight: .semibold)
-                            .foregroundStyle(palette.ink)
+                            .foregroundStyle(area.ink(palette))
                         Text(row.line)
                             .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                            .foregroundStyle(palette.muted)
+                            .foregroundStyle(area == .neutral ? palette.muted : area.ink(palette))
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(palette.ink)
+                .foregroundStyle(area.ink(palette))
                 .padding(.leading, Tokens.Space.s4)
                 .padding(.vertical, Tokens.Space.s3)
                 .frame(maxWidth: .infinity, minHeight: Tokens.Size.tabbar, alignment: .leading)
@@ -156,7 +163,7 @@ struct NightWaitingRow: View {
             Button(action: onTime) {
                 Image(systemName: "clock")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(palette.muted)
+                    .foregroundStyle(area == .neutral ? palette.muted : area.ink(palette))
                     .frame(width: Tokens.Size.control, height: Tokens.Size.control)
                     .contentShape(Rectangle())
             }
@@ -165,7 +172,7 @@ struct NightWaitingRow: View {
             .accessibilityLabel("Pick a time for \(row.title)")
             .accessibilityIdentifier("night.\(row.id).time")
         }
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: area.fill(palette))
     }
 }
 
@@ -311,9 +318,7 @@ struct NightFoldCard<Content: View>: View {
             if isOpen { content }
         }
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .card(RowCorners.outer, fill: palette.paper3)
     }
 }
 
@@ -337,7 +342,7 @@ struct NightReviewList: View {
                                   @ViewBuilder row: @escaping (NightPlan.Past) -> Row) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text(title)
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(Tokens.Palette.for(scheme).muted)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("night.review.\(id)")
@@ -413,7 +418,7 @@ struct NightExtras: View {
 
     private func label(_ text: String, id: String) -> some View {
         Text(text)
-            .scaledFont(Tokens.Text.sm, weight: .bold)
+            .scaledFont(Tokens.Text.sm, weight: .semibold)
             .foregroundStyle(Tokens.Palette.for(scheme).muted)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(id)

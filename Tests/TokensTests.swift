@@ -46,7 +46,7 @@ final class TokensTests: XCTestCase {
         XCTAssertEqual(Tokens.Hex.faith, try hex("color.area.faith"))
         XCTAssertEqual(Tokens.Hex.interests, try hex("color.area.interests"))
         XCTAssertEqual(Tokens.Hex.free, try hex("color.area.free"))
-        XCTAssertEqual(Tokens.Hex.education, "#E3175B")
+        XCTAssertEqual(Tokens.Hex.education, "#3FAFF3")
     }
 
     func testPaletteColours() throws {
@@ -72,9 +72,9 @@ final class TokensTests: XCTestCase {
         XCTAssertEqual(Tokens.Space.s4, try points("space.4"))
         XCTAssertEqual(Tokens.Space.s4, 16)
         XCTAssertEqual(Tokens.Radius.card, try points("radius.card"))
-        XCTAssertEqual(Tokens.Radius.card, 18)
+        XCTAssertEqual(Tokens.Radius.card, 22)
         XCTAssertEqual(Tokens.Size.tabbar, try points("size.tabbar"))
-        XCTAssertEqual(Tokens.Size.tabbar, 56)
+        XCTAssertEqual(Tokens.Size.tabbar, 62)
         XCTAssertEqual(Tokens.Duration.short, 0.22, accuracy: 0.0001)
     }
 
@@ -92,8 +92,7 @@ final class TokensTests: XCTestCase {
         XCTAssertNil(Color.rgbComponents(hex: "nothex"))
     }
 
-    /// Every text colour on its fill reaches 4.5:1 (WCAG, normal size), including white on
-    /// raspberry, which is why Education is #E3175B and not the first #E8175D (4.46:1).
+    /// Every text colour on its fill reaches 4.5:1 (WCAG, normal size).
     func testTextOnFillsReachesFourAndAHalf() throws {
         func luminance(_ hex: String) throws -> Double {
             let c = try XCTUnwrap(Color.rgbComponents(hex: hex))
@@ -112,7 +111,7 @@ final class TokensTests: XCTestCase {
             ("light ink on neutral", H.lightInk, H.lightNeutral), ("light button", H.lightButtonInk, H.lightButton),
             ("dark ink", H.darkInk, H.darkPaper), ("dark muted on card", H.darkMuted, H.darkPaper3),
             ("dark ink on neutral", H.darkInk, H.darkNeutral), ("dark button", H.darkButtonInk, H.darkButton),
-            ("dark warning text", "#F06A82", H.darkPaper), ("light warning text", H.warning, H.lightPaper),
+            ("dark warning text", H.warningDark, H.darkPaper3), ("light warning text", H.warning, H.lightPaper),
         ]
         for (name, text, fill) in pairs {
             XCTAssertGreaterThanOrEqual(try ratio(text, fill), 4.5, name)

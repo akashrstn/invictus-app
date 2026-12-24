@@ -15,9 +15,9 @@ final class TodayUITests: XCTestCase {
 
     /// Opens the folded finished blocks, if the clock has put any under "Earlier".
     static func openEarlier(in app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         let earlier = app.buttons["today.earlier"]
-        if earlier.shows(within: 3), earlier.label.hasPrefix("Earlier") {
+        if earlier.waitForExistence(timeout: 3), earlier.label.hasPrefix("Earlier") {
             scrollTo(earlier, in: app)
             earlier.tap()
         }
@@ -26,12 +26,12 @@ final class TodayUITests: XCTestCase {
     /// Swipes until the element can be tapped and sits clear of the floating tab bar and +, down for
     /// one above the screen, a few times at most, then lets the scroll settle (a tap during a fling
     /// only stops it).
-    static func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+    static func scrollTo(_ element: XCUIElement, in app: XCUIApplication, above foot: CGFloat = 150) {
         let bottom = app.windows.firstMatch.frame.maxY
         // A tap under the clock goes to the status bar, which scrolls the page to its top.
         let top: CGFloat = 62
         func clear() -> Bool {
-            element.isHittable && element.frame.maxY < bottom - 150 && element.frame.minY >= top
+            element.isHittable && element.frame.maxY < bottom - foot && element.frame.minY >= top
         }
         var tries = 0
         while !clear() && tries < 8 {
@@ -42,17 +42,41 @@ final class TodayUITests: XCTestCase {
             }
             tries += 1
         }
-        if tries > 0 { Thread.sleep(forTimeInterval: 1.0) }
+        Thread.sleep(forTimeInterval: 1.0)
+    }
+
+    /// What the screen held when a test failed: a picture, and the tree under the words the CI summary
+    /// looks for.
+    static func report(_ what: String, in app: XCUIApplication) {
+        let tree = app.debugDescription.split(separator: "\n").filter { $0.contains("identifier") }
+        print("screen missing: \(what)\n\(tree.prefix(95).joined(separator: "\n"))")
+        guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !folder.isEmpty else { return }
+        let directory = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("ui", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let name = "fail-" + what.prefix(24).map { $0.isLetter ? String($0) : "-" }.joined()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: directory.appendingPathComponent(name + ".png"))
+    }
+
+    /// The + and one row of its menu: "task", "thought", "image" or "eat".
+    static func openAdd(_ kind: String, in app: XCUIApplication) {
+        app.buttons["plus"].tap()
+        let row = app.buttons["plus." + kind]
+        // The simulators have been twice as slow as usual: 5 seconds ran out on 24 Dec.
+        if !row.waitForExistence(timeout: 20) {
+            report("the + menu did not open", in: app)
+            XCTFail("the + menu did not open")
+        }
+        row.tap()
     }
 
     /// The You page from the round button on Today, then its Settings row, under the goals.
     static func openSettings(in app: XCUIApplication) {
         let you = app.buttons["you"]
-        XCTAssertTrue(you.shows(within: 20))
+        XCTAssertTrue(you.waitForExistence(timeout: 20))
         you.tap()
-        XCTAssertTrue(app.staticTexts["screen.you"].shows(within: 10))
+        XCTAssertTrue(app.staticTexts["screen.you"].waitForExistence(timeout: 10))
         let gear = app.buttons["gear"]
-        XCTAssertTrue(gear.shows(within: 5))
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
         var tries = 0
         while !gear.isHittable && tries < 6 {
             app.swipeUp()
@@ -61,7 +85,7 @@ final class TodayUITests: XCTestCase {
         // A tap during a fling only stops it.
         if tries > 0 { Thread.sleep(forTimeInterval: 1.0) }
         gear.tap()
-        XCTAssertTrue(app.staticTexts["screen.settings"].shows(within: 10))
+        XCTAssertTrue(app.staticTexts["screen.settings"].waitForExistence(timeout: 10))
     }
 
     /// 07:45: Porridge is over and done, Module A at 08:00 is next, nothing is on or missed.
@@ -70,14 +94,14 @@ final class TodayUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "07:45"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["you"].exists)
 
         // The fixture day has 7 blocks, Porridge done and folded under Earlier. None is on, so
         // none is missing from the list.
         TodayUITests.openEarlier(in: app)
         let rows = TodayUITests.blockRows(in: app)
-        XCTAssertTrue(rows.firstMatch.shows(within: 20))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(rows.count, 7)
         let porridge = rows.matching(NSPredicate(format: "label == 'Porridge'")).firstMatch
         XCTAssertTrue(porridge.exists)
@@ -96,7 +120,7 @@ final class TodayUITests: XCTestCase {
         XCTAssertFalse(undo.exists)
         TodayUITests.scrollTo(porridge, in: app)
         porridge.tap()
-        XCTAssertTrue(undo.shows(within: 5))
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
         porridge.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
         waitForExpectations(timeout: 5)
@@ -112,7 +136,7 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(footer.label.contains("2 small tasks"))
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
-        XCTAssertTrue(app.staticTexts["screen.smalltasks"].shows(within: 5))
+        XCTAssertTrue(app.staticTexts["screen.smalltasks"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Return the library book"].exists)
     }
 }
@@ -130,10 +154,10 @@ final class ReplanUITests: XCTestCase {
         app.launch()
 
         let entry = app.buttons["today.replan"]
-        XCTAssertTrue(entry.shows(within: 30))
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
         entry.tap()
         let confirm = app.buttons["replan.confirm"]
-        XCTAssertTrue(confirm.shows(within: 10))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertEqual(confirm.label, "Move 2 blocks")
         // Each missed block has its three choices; Later on one changes the button at once.
         let later = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.later' AND identifier BEGINSWITH 'replan.'")).firstMatch
@@ -142,7 +166,7 @@ final class ReplanUITests: XCTestCase {
         XCTAssertEqual(confirm.label, "Move 1, take 1 off")
         confirm.tap()
 
-        XCTAssertTrue(app.staticTexts.matching(identifier: "today.replanned").firstMatch.shows(within: 10)
+        XCTAssertTrue(app.staticTexts.matching(identifier: "today.replanned").firstMatch.waitForExistence(timeout: 10)
                       || app.otherElements["today.replanned"].exists)
         // Nothing is missed any more.
         let gone = NSPredicate(format: "exists == false")

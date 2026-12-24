@@ -130,5 +130,3 @@ schemes:
         Invictus: all
     test:
       targets: [InvictusTests, InvictusUITests]
-      # No screen recording of every UI test: CI never kept the videos.
-      captureScreenshotsAutomatically: false

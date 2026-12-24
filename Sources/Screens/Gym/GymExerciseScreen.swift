@@ -167,7 +167,7 @@ struct GymExerciseScreen: View {
 
                 if !ex.history.isEmpty {
                     Text("Last sessions")
-                        .scaledDisplay(Tokens.Text.sm, weight: .bold, digits: false)
+                        .scaledDisplay(Tokens.Text.sm, weight: .semibold, digits: false)
                         .foregroundStyle(accent)
                         .padding(.top, Tokens.Space.s3)
                     ForEach(ex.history, id: \.sessionId) { past in
@@ -186,6 +186,7 @@ struct GymExerciseScreen: View {
             .padding(.top, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s7 * 2)
         }
+        .statusBarPaper(Tokens.Palette.dark.paper)
     }
 
     /// What is still missing from his notes, said plainly (placeholders, not blockers).
@@ -290,7 +291,7 @@ struct GymSetRows: View {
                             .foregroundStyle(palette.muted)
                             .frame(width: setWidth, alignment: .leading)
                         Text(line(done: done))
-                            .scaledDisplay(Tokens.Text.md, weight: .bold)
+                            .scaledDisplay(Tokens.Text.md, weight: .semibold)
                             .foregroundStyle(done == nil ? palette.muted : palette.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -306,7 +307,7 @@ struct GymSetRows: View {
             }
         }
         .padding(.horizontal, Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+        .card(fill: palette.paper3)
     }
 
     private func line(done: LocalGymSet?) -> String {
@@ -386,7 +387,7 @@ struct GymProgressChart: View {
                                     PointMark(x: .value("Day", point.date), y: .value("kg", top))
                                         .foregroundStyle(accent)
                                         .annotation(position: .top) {
-                                            Text("PR").scaledFont(Tokens.Text.xs, weight: .bold).foregroundStyle(accent)
+                                            Text("PR").scaledFont(Tokens.Text.xs, weight: .semibold).foregroundStyle(accent)
                                         }
                                 }
                             }
@@ -397,7 +398,7 @@ struct GymProgressChart: View {
                 }
             }
             .padding(Tokens.Space.s4)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+            .card(fill: palette.paper3)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("gym.chart")
         }
@@ -407,7 +408,7 @@ struct GymProgressChart: View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 16, height: 3)
             Text(title).scaledFont(Tokens.Text.sm, weight: .semibold)
-            if let value { Text(GymFormat.weight(value) ?? "").scaledDisplay(Tokens.Text.sm, weight: .bold) }
+            if let value { Text(GymFormat.weight(value) ?? "").scaledDisplay(Tokens.Text.sm, weight: .semibold) }
         }
         .foregroundStyle(Tokens.Palette.dark.ink)
     }

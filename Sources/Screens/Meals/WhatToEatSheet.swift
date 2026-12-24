@@ -22,13 +22,13 @@ struct WhatToEatSheet: View {
                     Button("Close", action: onClose)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                        .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("whattoeat.close")
                 }
                 if let next = meals.next, let recipe = next.recipe {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                         Text(WhatToEatSheet.heading(day: next.day, today: DayKey.key(for: AppClock.now())))
-                            .scaledFont(Tokens.Text.sm, weight: .bold)
+                            .scaledFont(Tokens.Text.sm, weight: .semibold)
                             .foregroundStyle(palette.muted)
                             .accessibilityIdentifier("whattoeat.heading")
                         Text(recipe)
@@ -66,7 +66,7 @@ struct WhatToEatSheet: View {
     private var pantry: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text("From what is in the Pantry")
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
             if meals.payload.fromPantry.isEmpty {

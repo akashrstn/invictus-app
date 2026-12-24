@@ -31,7 +31,7 @@ struct ActivityLogView: View {
                     Button("Done", action: onDone)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                        .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("activity.done")
                 }
                 if failed && rows.isEmpty {
@@ -53,7 +53,7 @@ struct ActivityLogView: View {
                         rowView(row)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                .card(fill: palette.paper3)
                 .opacity(rows.isEmpty ? 0 : 1)
                 if more {
                     Button(loading ? "Loading" : "Older") { Task { await load(next: true) } }

@@ -17,7 +17,7 @@ final class BlockActionsUITests: XCTestCase {
 
         // The next block's card has Done: "block.<id>.done".
         let done = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.done'")).firstMatch
-        XCTAssertTrue(done.shows(within: 20))
+        XCTAssertTrue(done.waitForExistence(timeout: 20))
         let identifier = done.identifier
         let blockId = String(identifier.dropFirst("block.".count).dropLast(".done".count))
         let row = app.buttons["block." + blockId]
@@ -42,16 +42,16 @@ final class BlockActionsUITests: XCTestCase {
 
         let gym = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
-        XCTAssertTrue(gym.shows(within: 30))
+        XCTAssertTrue(gym.waitForExistence(timeout: 30))
         let slot = app.buttons["today.free.15:45"]
         let untouched = "Free from 15:45 to 17:00"
-        XCTAssertTrue(slot.shows(within: 5))
+        XCTAssertTrue(slot.waitForExistence(timeout: 5))
         XCTAssertEqual(slot.label, untouched)
         TodayUITests.scrollTo(gym, in: app)
 
         // Right: the reschedule sheet; "Next free time" moves it, Undo puts it back.
         swipe(gym, from: 0.2, to: 0.8)
-        XCTAssertTrue(app.staticTexts["screen.reschedule"].shows(within: 10))
+        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 10))
         let next = app.buttons["reschedule.next"]
         XCTAssertTrue(next.isEnabled)
         next.tap()
@@ -66,7 +66,7 @@ final class BlockActionsUITests: XCTestCase {
         expectToast("Gym: upper body taken off the day", in: app)
         waitFor("exists == false", gym)
         undo(in: app)
-        XCTAssertTrue(gym.shows(within: 10))
+        XCTAssertTrue(gym.waitForExistence(timeout: 10))
         waitFor("exists == true AND label == '\(untouched)'", slot)
 
         // Held and dragged up into the free slot above it: an earlier time.
@@ -74,7 +74,7 @@ final class BlockActionsUITests: XCTestCase {
         let held = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         held.press(forDuration: 1.0, thenDragTo: held.withOffset(CGVector(dx: 0, dy: -40)),
                    withVelocity: .slow, thenHoldForDuration: 0.5)
-        if !app.staticTexts["undo.toast"].shows(within: 10) {
+        if !app.staticTexts["undo.toast"].waitForExistence(timeout: 10) {
             print("screen missing: the drag did nothing; card at \(gym.frame), slot \(slot.label)\n\(app.debugDescription)")
         }
         expectToast("Gym: upper body moved to 1", in: app)
@@ -85,19 +85,19 @@ final class BlockActionsUITests: XCTestCase {
         // The free slot: something new goes in where it starts, 30 minutes long.
         TodayUITests.scrollTo(slot, in: app)
         slot.tap()
-        XCTAssertTrue(app.staticTexts["screen.fill"].shows(within: 10))
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
         let text = app.textFields["fill.text"]
-        XCTAssertTrue(text.shows(within: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()
         text.typeText("Water the plants")
         let add = app.buttons["fill.add"]
-        XCTAssertTrue(add.shows(within: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
         let placed = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
-        XCTAssertTrue(placed.shows(within: 15))
+        XCTAssertTrue(placed.waitForExistence(timeout: 15))
         let rest = app.buttons["today.free.16:15"]
-        XCTAssertTrue(rest.shows(within: 5))
+        XCTAssertTrue(rest.waitForExistence(timeout: 5))
         XCTAssertEqual(rest.label, "Free from 16:15 to 17:00")
     }
 
@@ -109,7 +109,7 @@ final class BlockActionsUITests: XCTestCase {
 
     private func expectToast(_ start: String, in app: XCUIApplication, line: UInt = #line) {
         let toast = app.staticTexts["undo.toast"]
-        XCTAssertTrue(toast.shows(within: 10), line: line)
+        XCTAssertTrue(toast.waitForExistence(timeout: 10), line: line)
         XCTAssertTrue(toast.label.hasPrefix(start), toast.label, line: line)
     }
 

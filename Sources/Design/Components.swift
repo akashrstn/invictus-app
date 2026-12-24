@@ -4,9 +4,9 @@ import UIKit
 // Hand-written shared pieces built on the generated tokens.
 
 extension Font {
-    /// Display type: SF Pro Rounded.
-    static func display(_ size: CGFloat, weight: Font.Weight = .heavy) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+    /// Display type: the system face at a medium weight.
+    static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight)
     }
 }
 
@@ -122,7 +122,62 @@ private struct PillButtonBody: View {
             .padding(.horizontal, Tokens.Space.s4)
             .background(Capsule().fill(primary ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
             .contentShape(Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? Tokens.Alpha.pressed : 1) : Tokens.Alpha.disabled)
+            .opacity(isEnabled ? 1 : Tokens.Alpha.disabled)
+            .modifier(PressScale(pressed: configuration.isPressed))
+    }
+}
+
+/// What a finger on a button does: it gives a little, at once, and springs back.
+struct PressScale: ViewModifier {
+    let pressed: Bool
+    var scale: CGFloat = 0.97
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !reduceMotion ? scale : 1)
+            .opacity(pressed && reduceMotion ? Tokens.Alpha.pressed : 1)
+            .animation(Motion.press(reduceMotion), value: pressed)
+    }
+}
+
+/// The hairline of light round a card on the dark paper; on the light paper a card is lifted by a
+/// soft shadow instead.
+struct CardEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.035), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Glass for what floats over the page: the tab bar, the pill at the top. Snapshots cannot draw
+/// glass, so there it is the sheet paper.
+struct FloatingGlass: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSnapshot) private var isSnapshot
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let palette = Tokens.Palette.for(scheme)
+        if isSnapshot || reduceTransparency {
+            content.card(Tokens.Radius.pill, fill: palette.paper2)
+        } else {
+            // Tinted with the paper, so words on it read over anything that scrolls under.
+            content.glassEffect(.regular.tint(palette.paper2.opacity(0.72)), in: Capsule())
+        }
+    }
+}
+
+extension View {
+    /// A card: the card paper, its corner and its edge.
+    func card(_ radius: CGFloat = Tokens.Radius.card, fill: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(shape.fill(fill)).modifier(CardEdge(shape: shape))
     }
 }
 
@@ -149,23 +204,24 @@ struct WarningChip: View {
 // MARK: - Type that follows the text size setting
 
 /// A token size that grows and shrinks with the person's text size (Dynamic Type), relative to
-/// a text style, so 17 stays 17 at the default size. `display` uses SF Pro Rounded.
+/// a text style, so 17 stays 17 at the default size. `display` is a touch tighter.
 private struct ScaledFont: ViewModifier {
     @ScaledMetric private var size: CGFloat
     let weight: Font.Weight
-    let design: Font.Design
+    let tight: Bool
     let monospacedDigits: Bool
 
-    init(size: CGFloat, weight: Font.Weight, design: Font.Design, relativeTo style: Font.TextStyle, monospacedDigits: Bool) {
+    init(size: CGFloat, weight: Font.Weight, tight: Bool, relativeTo style: Font.TextStyle, monospacedDigits: Bool) {
         _size = ScaledMetric(wrappedValue: size, relativeTo: style)
         self.weight = weight
-        self.design = design
+        self.tight = tight
         self.monospacedDigits = monospacedDigits
     }
 
     func body(content: Content) -> some View {
-        let font = Font.system(size: size, weight: weight, design: design)
+        let font = Font.system(size: size, weight: weight)
         content.font(monospacedDigits ? font.monospacedDigit() : font)
+            .tracking(tight ? -size * 0.016 : 0)
     }
 }
 
@@ -173,39 +229,61 @@ extension View {
     /// Body text at a token size that follows Dynamic Type.
     func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body,
                     digits: Bool = false) -> some View {
-        modifier(ScaledFont(size: size, weight: weight, design: .default, relativeTo: style, monospacedDigits: digits))
+        modifier(ScaledFont(size: size, weight: weight, tight: false, relativeTo: style, monospacedDigits: digits))
     }
 
-    /// Display type (SF Pro Rounded) at a token size that follows Dynamic Type.
-    func scaledDisplay(_ size: CGFloat, weight: Font.Weight = .heavy, relativeTo style: Font.TextStyle = .title,
+    /// Display type at a token size that follows Dynamic Type.
+    func scaledDisplay(_ size: CGFloat, weight: Font.Weight = .semibold, relativeTo style: Font.TextStyle = .title,
                        digits: Bool = true) -> some View {
-        modifier(ScaledFont(size: size, weight: weight, design: .rounded, relativeTo: style, monospacedDigits: digits))
+        modifier(ScaledFont(size: size, weight: weight, tight: true, relativeTo: style, monospacedDigits: digits))
+    }
+}
+
+/// A button that is only a word (Done, Close, Undo), pressable over the full touch size. A frame set
+/// around such a button does not count: only the word itself would take the press.
+struct TextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension View {
+    /// Paper behind the clock and a short fade under it, so a page never scrolls through the time.
+    func statusBarPaper(_ paper: Color) -> some View {
+        overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                paper.ignoresSafeArea(edges: .top).frame(height: 0)
+                LinearGradient(colors: [paper, paper.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 14)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
 // MARK: - Motion
 
-/// The design's motion (design.md): presses 120 ms, state changes 220 ms, sheets and screen
-/// changes 420 ms, all ease out (0.2, 0, 0, 1). With Reduce Motion everything is a 120 ms fade
-/// and nothing slides or scales.
+/// One shared set of motion, so everything in the app feels like one material: a press answers in
+/// 140 ms, what moves settles on one spring with a hint of bounce, and what opens slows down to a
+/// stop. A spring keeps a gesture's speed and can be caught mid-flight. With Reduce Motion
+/// everything is a 150 ms fade and nothing slides or scales.
 enum Motion {
-    static let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0), endControlPoint: UnitPoint(x: 0, y: 1))
+    static let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.22, y: 1), endControlPoint: UnitPoint(x: 0.36, y: 1))
+    /// How long the settling spring seems to take.
+    static let settleDuration: Double = 0.42
+    static let fade: Animation = .easeOut(duration: 0.15)
 
-    static func press(_ reduce: Bool) -> Animation { .timingCurve(curve, duration: Tokens.Duration.micro) }
-    static func state(_ reduce: Bool) -> Animation {
-        reduce ? .easeOut(duration: Tokens.Duration.micro) : .timingCurve(curve, duration: Tokens.Duration.short)
-    }
-    static func screen(_ reduce: Bool) -> Animation {
-        reduce ? .easeOut(duration: Tokens.Duration.micro) : .timingCurve(curve, duration: Tokens.Duration.long)
-    }
-    /// Motion that follows a finger (drag release, sheet snap, swipe return). A spring keeps the
-    /// gesture's speed and can be grabbed mid-flight; no bounce. Taps and state changes keep the
-    /// ease-out above. Reduce Motion: a short fade.
-    /// Perceived length of the gesture spring.
-    static let settleDuration: Double = 0.35
-    static func settle(_ reduce: Bool) -> Animation {
-        reduce ? .easeOut(duration: Tokens.Duration.micro) : .snappy(duration: settleDuration)
-    }
+    static func press(_ reduce: Bool) -> Animation { reduce ? fade : .spring(duration: Tokens.Duration.micro, bounce: 0) }
+    /// Something changes in place: a row opens, a word swaps.
+    static func state(_ reduce: Bool) -> Animation { reduce ? fade : .spring(duration: 0.34, bounce: 0.08) }
+    /// A screen or a panel opens or closes.
+    static func screen(_ reduce: Bool) -> Animation { reduce ? fade : .timingCurve(curve, duration: Tokens.Duration.long) }
+    /// Something moves to a new place, by itself or let go by a finger.
+    static func settle(_ reduce: Bool) -> Animation { reduce ? fade : .spring(duration: settleDuration, bounce: 0.2) }
     /// The same spring, carrying on at the finger's speed. `speed` is points a second towards the
     /// target and `distance` the points left; without this the screen stops dead at release.
     static func settle(_ reduce: Bool, speed: CGFloat, distance: CGFloat) -> Animation {
@@ -260,9 +338,14 @@ enum Haptics {
 }
 
 extension Tokens {
+    /// The outline round a missed block.
+    static func missedLine(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: "#FF5A5F") : Color(hex: "#E5383B")
+    }
+
     /// Crimson as text (a warning line, "Time is up"). The crimson itself on the light paper;
     /// on the dark paper a lighter crimson so body-size text reaches 4.5:1.
     static func warningText(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: "#F06A82") : warning
+        scheme == .dark ? warningDark : warning
     }
 }

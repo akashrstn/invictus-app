@@ -67,7 +67,7 @@ struct FocusTimeLeft: View {
 
     var body: some View {
         Text(timerInterval: FocusTimeLeft.range(state), countsDown: true)
-            .font(.system(size: size, weight: .heavy, design: .rounded))
+            .font(.system(size: size, weight: .semibold))
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .foregroundStyle(WidgetInk.ink)

@@ -71,9 +71,7 @@ struct DayTimesCard: View {
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .card(fill: palette.paper3)
     }
 
     // MARK: - Set
@@ -122,7 +120,7 @@ struct DayTimesCard: View {
 }
 
 /// The time picker for whichever control was tapped, saving at once.
-private struct EditsDayTime: ViewModifier {
+struct EditsDayTime: ViewModifier {
     let day: String
     let now: Date
     let book: DayTimes
@@ -188,7 +186,7 @@ private struct TimePill: View {
                     .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
                     .foregroundStyle(palette.muted)
                 Text(time ?? "Set")
-                    .scaledFont(Tokens.Text.sm, weight: .bold, relativeTo: .subheadline, digits: true)
+                    .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
                     .foregroundStyle(palette.ink)
             }
             .lineLimit(1)
@@ -202,7 +200,7 @@ private struct TimePill: View {
     }
 }
 
-private struct TimeControlLabels: ViewModifier {
+struct TimeControlLabels: ViewModifier {
     let field: ActionDraft.DayTimeField
     let time: String?
 
@@ -371,7 +369,7 @@ struct MorningTimesCard: View {
                     .accessibilityAddTraits(.isHeader)
                 Button { answer() } label: {
                     Image(systemName: "xmark")
-                        .scaledFont(14, weight: .bold)
+                        .scaledFont(14, weight: .semibold)
                         .foregroundStyle(palette.muted)
                         .frame(width: Tokens.Size.target, height: Tokens.Size.target)
                         .contentShape(Rectangle())
@@ -385,7 +383,7 @@ struct MorningTimesCard: View {
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
     }
 
     private func tonight(_ book: DayTimes, palette: Tokens.Palette) -> some View {
@@ -441,22 +439,26 @@ struct MorningTimesCard: View {
     }
 }
 
-/// The day's times on Today: the morning question first, then the row to change them by all day.
+/// The day's times on Today: the day as a ruler, with the morning question under it until he answers.
 struct TodayTimes: View {
     let day: String
     let now: Date
+    let spans: [DayRuler.Span]
+    let left: Int
     @AppStorage(DayTimesKeys.morningAnswered) private var answered = ""
 
-    init(day: String, now: Date) {
+    init(day: String, now: Date, spans: [DayRuler.Span], left: Int) {
         self.day = day
         self.now = now
+        self.spans = spans
+        self.left = left
     }
 
     var body: some View {
-        if DayTimes.asksInMorning(day: day, now: now, answered: answered) {
-            MorningTimesCard(day: day, now: now)
-        } else {
-            DayTimesCard(day: day, now: now, small: true)
+        let asks = DayTimes.asksInMorning(day: day, now: now, answered: answered)
+        VStack(spacing: Tokens.Space.s4) {
+            DayRuler(day: day, now: now, spans: spans, left: left, quiet: asks)
+            if asks { MorningTimesCard(day: day, now: now) }
         }
     }
 }

@@ -59,8 +59,8 @@ jobs:
 
   # Built once here, then tested on several Macs at the same time. GitHub gives this account at most
   # five Macs at once, over all its repositories.
-  # The repository variable MAC_RUNNER switches every job to another pool (macos-15-intel) without a
-  # code change, for a day when GitHub has no Apple silicon Macs free, as on 1 Dec 2026.
+  # The repository variable MAC_RUNNER moves every job to another pool (macos-26) without a code
+  # change. On 24 Dec 2026 GitHub had no Apple silicon Macs free, so Intel is the default.
   build:
     needs: privacy
     if: needs.privacy.outputs.tested == ''
@@ -110,7 +110,7 @@ jobs:
         include: ${{ fromJSON(needs.privacy.outputs.shards) }}
     name: ${{ matrix.name }}
     runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -155,7 +155,7 @@ jobs:
     if: inputs.only == ''
     runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
     continue-on-error: true
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps: *test-steps
 
   # The app for the phone. Starts at once, next to the tests; a release still waits for both.
