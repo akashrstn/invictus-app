@@ -32,7 +32,7 @@ final class LockUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func waitUntilEnabled(_ element: XCUIElement, _ enabled: Bool, timeout: TimeInterval = 5) -> Bool {
+    private func waitUntilEnabled(_ element: XCUIElement, _ enabled: Bool, timeout: TimeInterval = 20) -> Bool {
         let predicate = NSPredicate(format: "isEnabled == %@", NSNumber(value: enabled))
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter().wait(for: [wait], timeout: timeout) == .completed

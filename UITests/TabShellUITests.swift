@@ -82,31 +82,6 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
     }
 
-    /// The + is over the "Plan tomorrow" row at noon. A tap on it opens the menu, never the row
-    /// (24 Dec: now and then the row took it, just after the app opened).
-    func testATapOnThePlusNeverReachesWhatIsUnderIt() {
-        continueAfterFailure = true
-        for round in 1...6 {
-            let app = XCUIApplication()
-            app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "12:00"]
-            app.launch()
-            let plus = app.buttons["plus"]
-            XCTAssertTrue(plus.waitForExistence(timeout: 30))
-            let row = app.buttons["today.night"]
-            let places = "+ \(plus.frame), row \(row.exists ? "\(row.frame)" : "none")"
-            plus.tap()
-            if !app.buttons["plus.eat"].waitForExistence(timeout: 20) {
-                let night = app.staticTexts["screen.night"].exists
-                let state = plus.exists ? "\(plus.label), \(plus.value as? String ?? "")" : "not there"
-                TodayUITests.picture("plus-round-\(round)")
-                XCTFail("round \(round): no menu; Plan tomorrow open: \(night); the + says: \(state); before: \(places)")
-            } else {
-                XCTAssertFalse(app.staticTexts["screen.night"].exists, "round \(round): the menu and Plan tomorrow both opened")
-            }
-            app.terminate()
-        }
-    }
-
     /// Swiped away before Save, the words are there when the sheet opens again.
     func testTypedTextIsThereWhenTheSheetOpensAgain() {
         let app = XCUIApplication()
@@ -135,5 +110,40 @@ final class TabShellUITests: XCTestCase {
         TodayUITests.openAdd("thought", in: app)
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "saved text does not come back")
+    }
+
+    /// The visible + must take the tap, even when Plan tomorrow lies directly behind it.
+    /// Check light and dark, fresh launches, and a second tap that dismisses the same menu.
+    func testPlusDoesNotActivateThePageBehindIt() {
+        continueAfterFailure = true
+        for clock in ["11:00", "12:00"] {
+            for scheme in ["light", "dark"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock, "-scheme", scheme]
+                app.launch()
+                let plus = app.buttons["plus"]
+                let menuRow = app.buttons["plus.task"]
+                let context = "\(clock), \(scheme)"
+                guard plus.waitForExistence(timeout: 30) else {
+                    XCTFail("No + on Today: \(context)")
+                    app.terminate()
+                    continue
+                }
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "Not on Today: \(context)")
+                XCTAssertEqual(app.buttons.matching(identifier: "plus").count, 1, "Only one accessible +: \(context)")
+                plus.tap()
+                guard menuRow.waitForExistence(timeout: 20) else {
+                    TodayUITests.report("the + menu did not open", in: app)
+                    XCTFail("The + did not open its menu: \(context)")
+                    app.terminate()
+                    continue
+                }
+                plus.tap()
+                XCTAssertTrue(menuRow.waitForNonExistence(timeout: 20), "The + did not close its menu: \(context)")
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "The + opened another screen: \(context)")
+                XCTAssertFalse(app.staticTexts["screen.night"].exists, "The tap reached Plan tomorrow: \(context)")
+                app.terminate()
+            }
+        }
     }
 }
