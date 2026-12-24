@@ -69,14 +69,6 @@ final class NightUITests: XCTestCase {
             .press(forDuration: 0.1, thenDragTo: slide.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)))
     }
 
-    private static func step(_ name: String, in app: XCUIApplication) {
-        let lines = app.debugDescription.split(separator: "\n").filter {
-            $0.contains("toast") || $0.contains("library book") || $0.contains("night.tray") || $0.contains("night.done")
-        }
-        print("screen missing: step \(name) at \(Date())\n\(lines.joined(separator: "\n"))")
-        TodayUITests.picture("step-" + name)
-    }
-
     /// Taps what is waiting and checks the time it got.
     private func place(_ id: String, says line: String, in app: XCUIApplication) {
         let row = app.buttons[id]
@@ -84,7 +76,7 @@ final class NightUITests: XCTestCase {
         bring(row, in: app)
         row.tap()
         let toast = app.staticTexts["night.toast"]
-        let said = expectation(for: NSPredicate(format: "label == %@", line), evaluatedWith: toast)
+        let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", line), object: toast)
         if XCTWaiter().wait(for: [said], timeout: 10) != .completed {
             TodayUITests.report("no line says \(line)", in: app)
             XCTFail("no line says \(line)")
@@ -120,10 +112,7 @@ final class NightUITests: XCTestCase {
         openNight(app)
         waitGone(app.buttons["night.chunk.cmoda-03"])
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
-        let undo = app.buttons["night.toast.action"]
-        NightUITests.step("before", in: app)
-        undo.tap()
-        for moment in 1...4 { NightUITests.step("after-\(moment)", in: app) }
+        app.buttons["night.toast.action"].tap()
         if !app.buttons["night.task.planner-book"].waitForExistence(timeout: 15) {
             TodayUITests.report("the to-do did not come back", in: app)
             XCTFail("the to-do does not wait again")
