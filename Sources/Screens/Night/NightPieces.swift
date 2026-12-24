@@ -43,9 +43,7 @@ struct NightTimes: View {
                             Button("Close") { toggle(false) }
                                 .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
                                 .foregroundStyle(palette.ink)
-                                .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                                .contentShape(Rectangle())
-                                .buttonStyle(PressableStyle())
+                                .buttonStyle(TextButtonStyle())
                                 .accessibilityLabel("Close the wheels")
                                 .accessibilityIdentifier("times.close")
                         }

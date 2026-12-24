@@ -81,10 +81,7 @@ struct NightView: View {
             .padding(.bottom, onClose == nil ? 120 : Tokens.Space.s4)
         }
         .background(palette.paper.ignoresSafeArea())
-        // Paper over the status bar, so the page does not scroll under the clock (testers, 5 Dec).
-        .overlay(alignment: .top) {
-            palette.paper.ignoresSafeArea(edges: .top).frame(height: 0)
-        }
+        .statusBarPaper(palette.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if onClose != nil { foot }
         }
@@ -559,7 +556,7 @@ struct ToastLine: View {
                 Button(actionTitle, action: action)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.buttonInk)
-                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier(id + ".action")
             }
         }

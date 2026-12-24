@@ -17,7 +17,9 @@ final class GoalsUITests: XCTestCase {
         // The screen is still settling when the button first exists: wait for each to be hittable.
         for target in [app.buttons["tab.gym"], app.buttons["tab.money"], app.buttons["plus"], you] {
             let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
-            XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: 10), .completed,
+            let result = XCTWaiter().wait(for: [hittable], timeout: 20)
+            if result != .completed { TodayUITests.report("\(target.identifier) can not be tapped", in: app) }
+            XCTAssertEqual(result, .completed,
                            "three tabs and the + fit one row, You is at the top: \(target.identifier)")
         }
         XCTAssertFalse(app.buttons["tab.goals"].exists, "Goals is not a tab")

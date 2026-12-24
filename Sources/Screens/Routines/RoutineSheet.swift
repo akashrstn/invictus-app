@@ -37,7 +37,7 @@ struct RoutineSheet: View {
                     Button("Close", action: onClose)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                        .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("routine.close")
                 }
                 if let start = block.start, let end = block.end {

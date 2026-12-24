@@ -234,11 +234,9 @@ struct CaptureSheet: View {
                 .accessibilityIdentifier("capture.words")
             Spacer(minLength: 0)
             Button("Keep as typed") { draft.keepAsTyped() }
-                .buttonStyle(.plain)
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.ink)
-                .frame(minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
+                .buttonStyle(TextButtonStyle())
                 .accessibilityIdentifier("capture.words.keep")
         }
     }
@@ -322,11 +320,9 @@ struct CaptureSheet: View {
             Spacer(minLength: 0)
             if hasAdded {
                 Button("Done") { dismiss() }
-                    .buttonStyle(.plain)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                    .contentShape(Rectangle())
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("capture.done")
             }
         }

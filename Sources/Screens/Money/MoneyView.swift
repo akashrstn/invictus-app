@@ -75,6 +75,7 @@ struct MoneyTimelinePage: View {
             .padding(.bottom, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .statusBarPaper(palette.paper)
         // In a task of its own: SwiftUI cancels the pull's task when the list redraws.
         .refreshable { await Task { await store.refresh(force: true) }.value }
     }
@@ -95,15 +96,17 @@ struct MoneyTimelinePage: View {
                     .minimumScaleFactor(0.6)
                     .accessibilityIdentifier("money.total")
                 Spacer(minLength: Tokens.Space.s2)
-                Button("Accounts", action: openAccounts)
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .frame(minHeight: Tokens.Size.control)
-                    .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
-                    .contentShape(Capsule())
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("money.accounts")
+                Button(action: openAccounts) {
+                    Text("Accounts")
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .frame(minHeight: Tokens.Size.control)
+                        .background(Capsule().fill(palette.ink.opacity(Tokens.Alpha.wash)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("money.accounts")
             }
             Text(updatedLine(payload))
                 .scaledFont(Tokens.Text.sm)
@@ -362,6 +365,7 @@ struct MoneyAccountsPage: View {
             .padding(.bottom, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .statusBarPaper(palette.paper)
     }
 
     private func card<Content: View>(_ palette: Tokens.Palette, @ViewBuilder _ content: () -> Content) -> some View {

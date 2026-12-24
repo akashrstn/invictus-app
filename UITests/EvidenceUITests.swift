@@ -113,7 +113,9 @@ final class EvidenceUITests: XCTestCase {
             shot("n4-day-\(scheme)")
             app.swipeDown(velocity: .slow)
             app.swipeDown(velocity: .slow)
-            let tile = app.buttons["times.wake"]
+            // Today, behind this screen, has its own.
+            let tiles = app.buttons.matching(identifier: "times.wake")
+            let tile = tiles.element(boundBy: tiles.count - 1)
             XCTAssertEqual(tile.value as? String, "08:00", "a scroll changes no time")
             tile.tap()
             Thread.sleep(forTimeInterval: 1)

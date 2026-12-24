@@ -115,7 +115,7 @@ jobs:
               fi
               break
             done
-            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
             [ "$st" = 0 ] || { context build/uitest.log; exit 1; }
             exit 0
           fi
@@ -140,7 +140,7 @@ jobs:
             if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
               echo "UI test runner failed to start; trying once more"; continue
             fi
-            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
             context build/uitest.log; exit 1
           done
           [ "$st" = 0 ] || { echo "a unit test failed, see above"; exit 1; }
