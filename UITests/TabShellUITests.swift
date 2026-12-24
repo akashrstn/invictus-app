@@ -124,7 +124,7 @@ final class TabShellUITests: XCTestCase {
     /// Swiped away before Save, the words are there when the sheet opens again.
     func testTypedTextIsThereWhenTheSheetOpensAgain() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20))
         TodayUITests.openAdd("task", in: app)
