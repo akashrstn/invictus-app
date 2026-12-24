@@ -15,6 +15,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # These skip themselves without PERF=1 and have a Mac of their own (the screenshots job).
 PERF = ["EvidenceUITests", "PerfUITests"]
+# Runs first (classes go by name): on a fresh simulator the first touch can last 12 s, and a tap that
+# long is not a tap to the app.
+WARM_UP = "AWarmUpUITests"
 # Seconds measured on CI, only to balance the Macs. A class that is not here counts 45 s a test.
 SECONDS = {
     "AutonomyActivityUITests": 116, "BlockActionsUITests": 107, "DayTimesUITests": 65, "FocusTimerUITests": 28,
@@ -43,8 +46,8 @@ def classes():
 
 def shards(count):
     found = classes()
-    weights = {name: SECONDS.get(name, 45 * tests) for name, tests in found.items() if name not in PERF}
-    macs = [{"tests": ["InvictusTests"] if i == 0 else [], "load": UNIT_SECONDS if i == 0 else 0} for i in range(count)]
+    weights = {name: SECONDS.get(name, 45 * tests) for name, tests in found.items() if name not in PERF + [WARM_UP]}
+    macs = [{"tests": (["InvictusTests"] if i == 0 else []) + ["InvictusUITests/" + WARM_UP], "load": UNIT_SECONDS if i == 0 else 0} for i in range(count)]
     for name in sorted(weights, key=lambda n: (-weights[n], n)):
         mac = min(macs, key=lambda m: m["load"])
         mac["tests"].append("InvictusUITests/" + name)
@@ -56,6 +59,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "--only":
         if not re.fullmatch(r"\w+(/\w+){0,2}", sys.argv[2]):
             sys.exit("not a test name: Target, Target/Class or Target/Class/test")
-        print(json.dumps([{"name": "one test", "tests": sys.argv[2]}]))
+        warm_up = f"InvictusUITests/{WARM_UP} " if sys.argv[2].startswith("InvictusUITests/") else ""
+        print(json.dumps([{"name": "one test", "tests": warm_up + sys.argv[2]}]))
     else:
         print(json.dumps(shards(int(sys.argv[1]))))
