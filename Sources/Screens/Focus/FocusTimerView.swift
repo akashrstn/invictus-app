@@ -220,7 +220,8 @@ struct FocusClock: View {
 
     static let size: CGFloat = 264
     private static let line: CGFloat = 14
-    static let mostMinutes = 240
+    // DialTurn, which is off the main actor, reads these two.
+    nonisolated static let mostMinutes = 240
 
     var body: some View {
         if let fixedNow {
@@ -333,7 +334,7 @@ struct FocusClock: View {
     }
 
     /// To the next 5 minutes from what is left; the server only takes more time, never less.
-    static func stepped(_ minutes: Double, from left: Double) -> Double {
+    nonisolated static func stepped(_ minutes: Double, from left: Double) -> Double {
         let whole = left.rounded(.up)
         return whole + max(0, ((minutes - whole) / 5).rounded()) * 5
     }
