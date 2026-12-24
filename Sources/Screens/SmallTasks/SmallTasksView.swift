@@ -142,7 +142,8 @@ struct SmallTasksView: View {
                     .foregroundStyle(palette.ink)
                     .submitLabel(.done)
                     .focused($titleFocused)
-                    .onSubmit { titleFocused = false }
+                    // As in the free slot sheet, the keyboard's own key adds it.
+                    .onSubmit { if canAdd { add() } else { titleFocused = false } }
                     .onChange(of: title) { _, typed in
                         let kept = SmallTaskRules.limited(typed)
                         if kept != typed { title = kept }

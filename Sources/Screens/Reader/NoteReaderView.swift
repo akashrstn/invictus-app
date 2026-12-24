@@ -38,9 +38,12 @@ struct NoteScreen: View {
     @State private var problem: String?
     /// Ticks he made here that the reloaded note has not shown yet, by "path:line".
     @State private var ticks: [String: Bool] = [:]
-    /// Book chapters: the furthest he has scrolled (0...1), when the note opened, and whether the
-    /// chapter has been sent as read.
+    /// Book chapters: how far down the screen reaches now, the furthest he has scrolled (both 0...1),
+    /// when the note opened, and whether the chapter has been sent as read.
+    @State private var seenNow: Double = 0
     @State private var furthest: Double = 0
+    /// The note is on screen and measured. Before that the page is one short line, all of it "seen".
+    @State private var laidOut = false
     @State private var openedAt = Date()
     @State private var sentRead = false
     @State private var sliderPct: Double? = nil
@@ -83,6 +86,14 @@ struct NoteScreen: View {
                         .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("reader.problem")
+                    if model.engine?.api != nil {
+                        Button("Try again") {
+                            self.problem = nil
+                            Task { await openNote() }
+                        }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("reader.retry")
+                    }
                 } else {
                     Text("Opening…")
                         .scaledFont(Tokens.Text.sm)
@@ -98,6 +109,8 @@ struct NoteScreen: View {
             let height = max(geo.contentSize.height, 1)
             return min(1, max(0, (geo.contentOffset.y + geo.containerSize.height) / height))
         } action: { _, seen in
+            seenNow = seen
+            guard laidOut else { return }
             furthest = max(furthest, seen)
             sendReadIfDue(leaving: false)
         }
@@ -127,7 +140,7 @@ struct NoteScreen: View {
                 }
             }
         }
-        .task(id: route) { _ = await load() }
+        .task(id: route) { await openNote() }
         .onChange(of: model.engine?.queue.pendingCount) { _, _ in settleQueued() }
         .accessibilityIdentifier("screen.reader")
     }
@@ -277,9 +290,17 @@ struct NoteScreen: View {
         }
     }
 
+    /// Loads the note, then starts counting how much of it he has seen once it has been laid out.
+    private func openNote() async {
+        guard await load(), !laidOut else { return }
+        openedAt = Date()
+        try? await Task.sleep(for: .milliseconds(300))
+        furthest = seenNow
+        laidOut = true
+    }
+
     /// True when the note came fresh from the server.
     private func load() async -> Bool {
-        if doc?.path == nil { openedAt = Date() }
         guard let api = model.engine?.api else {
             problem = "Pair the app to read notes"
             return false

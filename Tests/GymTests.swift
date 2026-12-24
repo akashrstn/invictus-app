@@ -556,13 +556,34 @@ final class GymTests: XCTestCase {
         let press = try split(payload, "Push").slots[0]
         let none = GymSuggestion(weight: 60, reps: nil, change: "none", reason: "")
         // The suggestion has no reps: the split's 3 x 5 stands in.
-        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg today?")
+        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg today")
         let gap = try split(payload, "Legs").slots[0]
-        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg today?")
+        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg today")
         XCTAssertNil(GymSuggestionCard.headline(slot: gap, suggestion: GymSuggestion(weight: nil, reps: nil, change: "none", reason: ""), unit: "kg"))
         let up = GymSuggestion(weight: 52.5, reps: 8, change: "up", reason: "")
         XCTAssertEqual(GymSuggestionCard.headline(slot: try split(payload, "Pull").slots[0], suggestion: up, unit: "kg"),
                        "3 × 8 at 52.5 kg today?")
+    }
+
+    func testTheChartSaysWhyThereIsNoLine() {
+        func gap(_ all: Int, _ shown: Int) -> String? { GymProgressChart.gap(all: all, shown: shown, range: .weeks4) }
+        XCTAssertEqual(gap(0, 0), "No sessions yet. The chart starts after the first.")
+        XCTAssertEqual(gap(1, 0), "One session so far. The line starts after the next.")
+        XCTAssertEqual(gap(5, 0), "No sessions in the last 4 weeks. A longer range shows the rest.")
+        XCTAssertEqual(gap(5, 1), "One session in the last 4 weeks. A longer range shows the rest.")
+        XCTAssertNil(gap(5, 2))
+
+        let body = GymTrendPoint(day: "2027-01-10", top: nil, reps: 6, e1rm: nil)
+        XCTAssertTrue(GymProgressChart.countsReps([body]))
+        XCTAssertFalse(GymProgressChart.countsReps([body, GymTrendPoint(day: "2027-01-12", top: 5, reps: 6, e1rm: 6)]))
+        XCTAssertFalse(GymProgressChart.countsReps([]))
+    }
+
+    func testOneRepAndTheFinishQuestion() {
+        XCTAssertEqual([1, 2].map(GymFormat.reps), ["1 rep", "2 reps"])
+        XCTAssertEqual(GymFormat.setsLine([GymHistorySet(setNo: 1, reps: 1, weight: nil)], unit: "kg"), "1 rep")
+        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 1), "Finish Push with 1 exercise still to do?")
+        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 3), "Finish Push with 3 exercises still to do?")
     }
 
     func testTheNextSetStartsOnTheWeightJustSaved() {

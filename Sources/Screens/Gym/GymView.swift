@@ -192,6 +192,7 @@ private struct GymEmptyScreen: View {
 /// Pick 12A: next exercise leads, the rest grouped by muscle group.
 struct GymSplitScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var asksToFinish = false
     let split: GymSplit
     let splits: [GymSplit]
     @Binding var picked: String?
@@ -252,12 +253,17 @@ struct GymSplitScreen: View {
 
                 if running {
                     Button("Finish session") {
-                        gym.end()
-                        model.rest.stop()
+                        if done < total { asksToFinish = true } else { finish(gym) }
                     }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("gym.finish")
                         .padding(.top, Tokens.Space.s3)
+                        // A finished session cannot be opened again, so a slip is asked about.
+                        .confirmationDialog(GymFormat.finishQuestion(split.name, left: total - done),
+                                            isPresented: $asksToFinish, titleVisibility: .visible) {
+                            Button("Finish \(split.name)") { finish(gym) }
+                            Button("Keep going", role: .cancel) {}
+                        }
                 }
             }
             .padding(.horizontal, Tokens.Space.s4)
@@ -266,6 +272,11 @@ struct GymSplitScreen: View {
             .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s7 * 2)
         }
         .statusBarPaper(Tokens.Palette.dark.paper)
+    }
+
+    private func finish(_ gym: GymStore) {
+        gym.end()
+        model.rest.stop()
     }
 }
 

@@ -473,10 +473,18 @@ extension ActionDraft {
 }
 
 extension GymFormat {
+    /// "1 rep", "8 reps"
+    static func reps(_ count: Int) -> String { count == 1 ? "1 rep" : "\(count) reps" }
+
     /// The Monday of a day's week.
     static func monday(of day: String) -> String {
         guard let noon = DayKey.date(day: day, hour: 12, minute: 0) else { return day }
         return DayKey.key(day, addingDays: -((DayKey.calendar.component(.weekday, from: noon) + 5) % 7))
+    }
+
+    /// "Finish Push with 2 exercises still to do?"
+    static func finishQuestion(_ split: String, left: Int) -> String {
+        "Finish \(split) with \(left == 1 ? "1 exercise" : "\(left) exercises") still to do?"
     }
 
     /// "2 sessions this week"
@@ -492,9 +500,9 @@ extension GymFormat {
     static func setsLine(_ sets: [GymHistorySet], unit: String) -> String {
         let weights = Set(sets.map { $0.weight })
         if weights.count == 1, let only = weights.first {
-            let reps = sets.map { String($0.reps) }.joined(separator: ", ")
-            guard let w = only else { return "\(reps) reps" }
-            return "\(reps) at \(number(w)) \(unit)"
+            let list = sets.map { String($0.reps) }.joined(separator: ", ")
+            guard let w = only else { return sets.count == 1 ? reps(sets[0].reps) : "\(list) reps" }
+            return "\(list) at \(number(w)) \(unit)"
         }
         return sets.map { set in
             set.weight.map { "\(set.reps) at \(number($0)) \(unit)" } ?? "\(set.reps)"

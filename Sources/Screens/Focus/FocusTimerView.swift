@@ -196,7 +196,7 @@ struct FocusClock: View {
             .contentShape(Circle().inset(by: FocusClock.line / 2).stroke(lineWidth: 56))
             .highPriorityGesture(turn(left: left))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(over ? "Time is up" : "\(state.minutesLeft(at: now)) minutes left, until \(TimelineLayout.clock(state.endsAt))")
+            .accessibilityLabel(over ? "Time is up" : "\(state.minutesLeft(at: now)) \(state.minutesLeft(at: now) == 1 ? "minute" : "minutes") left, until \(TimelineLayout.clock(state.endsAt))")
             .accessibilityIdentifier("timer.clock")
             // UI tests read the whole minutes left here, as before.
             .accessibilityValue("\(state.minutesLeft(at: now))")

@@ -12,6 +12,7 @@ struct GymLogSetScreen: View {
     @State private var reps: Int = 0
     @State private var weight: Double? = nil
     @State private var ready = false
+    @State private var savedAt = Date.distantPast
 
     var body: some View {
         let gym = model.gym
@@ -104,6 +105,9 @@ struct GymLogSetScreen: View {
                     .accessibilityIdentifier("gym.clearSet")
                 }
                 Button("Save set") {
+                    // The next set comes up under the same finger: a double tap saves one.
+                    guard Date().timeIntervalSince(savedAt) > 0.6 else { return }
+                    savedAt = Date()
                     let target = gym.target(for: slot, exercise: name)
                     let corrects = logged.contains { $0.setNo == setNo }
                     gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
@@ -147,8 +151,8 @@ struct GymLogSetScreen: View {
     }
 
     static func line(_ set: LocalGymSet, unit: String) -> String {
-        guard let weight = GymFormat.weight(set.weight, unit: unit) else { return "\(set.reps) reps" }
-        return "\(set.reps) reps at \(weight)"
+        guard let weight = GymFormat.weight(set.weight, unit: unit) else { return GymFormat.reps(set.reps) }
+        return "\(GymFormat.reps(set.reps)) at \(weight)"
     }
 }
 

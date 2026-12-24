@@ -239,15 +239,16 @@ struct GymSuggestionCard: View {
         .padding(.top, Tokens.Space.s2)
     }
 
-    /// "3 × 5 at 60 kg today?". The reps are the suggestion's, else the split's; with neither, only
+    /// "3 × 5 at 60 kg today?", asked only when there is a change to decide on. The reps are the suggestion's, else the split's; with neither, only
     /// the weight is asked ("60 kg today?"), and with nothing to ask there is no headline (testers,
     /// 5 Dec: "3 × ? at 60 kg today?").
     static func headline(slot: GymSlot, suggestion: GymSuggestion, unit: String) -> String? {
         let weight = GymFormat.weight(suggestion.weight, unit: unit)
-        guard let reps = suggestion.reps ?? slot.repsHigh else { return weight.map { "\($0) today?" } }
+        let today = suggestion.asksForDecision ? "today?" : "today"
+        guard let reps = suggestion.reps ?? slot.repsHigh else { return weight.map { "\($0) \(today)" } }
         let sets = slot.sets.map { "\($0) × " } ?? ""
-        guard let weight else { return "\(sets)\(reps) today?" }
-        return "\(sets)\(reps) at \(weight) today?"
+        guard let weight else { return "\(sets)\(reps) \(today)" }
+        return "\(sets)\(reps) at \(weight) \(today)"
     }
 
     private var stayTitle: String {
@@ -315,11 +316,11 @@ struct GymSetRows: View {
 
     private func line(done: LocalGymSet?) -> String {
         if let done {
-            guard let weight = GymFormat.weight(done.weight, unit: exercise.unit) else { return "\(done.reps) reps" }
-            return "\(done.reps) reps at \(weight)"
+            guard let weight = GymFormat.weight(done.weight, unit: exercise.unit) else { return GymFormat.reps(done.reps) }
+            return "\(GymFormat.reps(done.reps)) at \(weight)"
         }
         let reps = exercise.workingReps(in: slot)
-        let target = reps.map { "\($0) reps" } ?? "Reps"
+        let target = reps.map { GymFormat.reps($0) } ?? "Reps"
         guard let weight = GymFormat.weight(exercise.weight, unit: exercise.unit) else { return target }
         return "\(target) at \(weight)"
     }
@@ -331,6 +332,15 @@ enum GymChartRange: String, CaseIterable, Identifiable {
     case year = "1Y"
     case all = "All"
     var id: String { rawValue }
+
+    /// "in the last 4 weeks"
+    var words: String {
+        switch self {
+        case .weeks4: return "4 weeks"
+        case .weeks12: return "12 weeks"
+        case .year, .all: return "year"
+        }
+    }
 
     /// Days back from today, nil for all.
     var days: Int? {
@@ -359,18 +369,24 @@ struct GymProgressChart: View {
 
     var body: some View {
         let palette = Tokens.Palette.dark
-        let shown = visible()
+        let byReps = GymProgressChart.countsReps(points)
+        let shown = visible(byReps: byReps)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             GymChoiceBar(label: "Range", options: GymChartRange.allCases, title: { $0.rawValue }, selected: range,
                          accent: accent) { range = $0 }
             .accessibilityIdentifier("gym.range")
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 HStack(spacing: Tokens.Space.s4) {
-                    legend(color: accent, title: "Top set", value: shown.last?.top)
-                    legend(color: palette.ink, title: "Est. 1RM", value: shown.last?.e1rm)
+                    if byReps {
+                        legend(color: accent, title: "Top set", value: shown.last?.top.map { GymFormat.reps(Int($0)) })
+                    } else {
+                        legend(color: accent, title: "Top set", value: GymFormat.weight(shown.last?.top))
+                        legend(color: palette.ink, title: "Est. 1RM", value: GymFormat.weight(shown.last?.e1rm))
+                    }
                 }
-                if shown.filter({ $0.top != nil }).count < 2 {
-                    Text(shown.isEmpty ? "No sessions yet. The chart starts after the first." : "One session so far. The line starts after the next.")
+                if let gap = GymProgressChart.gap(all: points.filter { byReps ? $0.reps != nil : $0.top != nil }.count,
+                                                  shown: shown.filter { $0.top != nil }.count, range: range) {
+                    Text(gap)
                         .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
@@ -407,27 +423,41 @@ struct GymProgressChart: View {
         }
     }
 
-    private func legend(color: Color, title: String, value: Double?) -> some View {
+    /// An exercise never done with a weight is followed by its reps.
+    static func countsReps(_ points: [GymTrendPoint]) -> Bool {
+        !points.isEmpty && points.allSatisfy { $0.top == nil }
+    }
+
+    /// Why there is no line, or nil when there is one: too few sessions at all, or in this range.
+    static func gap(all: Int, shown: Int, range: GymChartRange) -> String? {
+        if shown >= 2 { return nil }
+        if all == 0 { return "No sessions yet. The chart starts after the first." }
+        if all == 1 { return "One session so far. The line starts after the next." }
+        return (shown == 0 ? "No sessions" : "One session") + " in the last \(range.words). A longer range shows the rest."
+    }
+
+    private func legend(color: Color, title: String, value: String?) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 16, height: 3)
             Text(title).scaledFont(Tokens.Text.sm, weight: .semibold)
-            if let value { Text(GymFormat.weight(value) ?? "").scaledDisplay(Tokens.Text.sm, weight: .semibold) }
+            if let value { Text(value).scaledDisplay(Tokens.Text.sm, weight: .semibold) }
         }
         .foregroundStyle(Tokens.Palette.dark.ink)
     }
 
-    private func visible() -> [Point] {
+    private func visible(byReps: Bool) -> [Point] {
         var best = -Double.infinity
         var all: [Point] = []
         for (index, p) in points.enumerated() {
             guard let date = DayKey.date(day: p.day, hour: 12, minute: 0) else { continue }
             var isPR = false
-            if let top = p.top {
+            let top = byReps ? p.reps.map(Double.init) : p.top
+            if let top {
                 // A new best after the first session is a PR.
                 if top > best && index > 0 { isPR = true }
                 best = max(best, top)
             }
-            all.append(Point(id: index, date: date, top: p.top, e1rm: p.e1rm, isPR: isPR))
+            all.append(Point(id: index, date: date, top: top, e1rm: p.e1rm, isPR: isPR))
         }
         guard let days = range.days else { return all }
         let from = Date().addingTimeInterval(-Double(days) * 86_400)
