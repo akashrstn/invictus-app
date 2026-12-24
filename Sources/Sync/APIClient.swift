@@ -279,6 +279,8 @@ struct SyncTables: Decodable {
     let deadlineTicks: [DeadlineTickRow]?
     /// Wake and sleep times by day. Missing on an older server.
     let daySettings: [DaySettingRow]?
+    /// Focus timers: only the one running here is of use, for time given to it on the laptop.
+    let timerSessions: [TimerRow]?
 }
 
 /// Ids of rows that no longer exist, by table.
@@ -362,6 +364,12 @@ struct SettingRow: Decodable {
     let key: String
     let value: LooseText?
     let changedAt: String?
+}
+
+struct TimerRow: Decodable {
+    let id: String
+    let endedAt: String?
+    let extendedMinutes: Int?
 }
 
 struct DeadlineTickRow: Decodable {

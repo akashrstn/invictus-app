@@ -43,6 +43,7 @@ final class MealsUITests: XCTestCase {
         waitForExpectations(timeout: 10)
     }
 
+    /// At 12:00 Plan tomorrow's row lies right under the +, which must take the press itself.
     func testWhatShouldIEatFromThePlusSheet() {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]
@@ -56,6 +57,9 @@ final class MealsUITests: XCTestCase {
         // Lunch eaten: dinner is next.
         let next = app.staticTexts["whattoeat.next"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: next)
+        waitForExpectations(timeout: 10)
+        app.buttons["whattoeat.toast.action"].tap()
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: next)
         waitForExpectations(timeout: 10)
         app.buttons["whattoeat.close"].tap()
     }

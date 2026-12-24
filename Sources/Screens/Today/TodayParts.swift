@@ -49,6 +49,8 @@ struct AgendaList<Card: View>: View {
     let freeFrom: Date?
     /// Free time after the last block counts to here; nil: none is offered.
     let freeUntil: Date?
+    /// When the timer that runs now ends: the time up to then is not free, wherever its block was planned.
+    let timerEnd: Date?
     let moves: AgendaMoves?
     let card: (Block) -> Card
 
@@ -81,13 +83,14 @@ struct AgendaList<Card: View>: View {
     @State private var frames = Frames()
 
     init(blocks: [Block], now: Date, hiddenId: String? = nil, freeFrom: Date? = nil,
-         freeUntil: Date? = nil, moves: AgendaMoves? = nil,
+         freeUntil: Date? = nil, timerEnd: Date? = nil, moves: AgendaMoves? = nil,
          @ViewBuilder card: @escaping (Block) -> Card) {
         self.blocks = blocks
         self.now = now
         self.hiddenId = hiddenId
         self.freeFrom = freeFrom
         self.freeUntil = freeUntil
+        self.timerEnd = timerEnd
         self.moves = moves
         self.card = card
     }
@@ -115,9 +118,10 @@ struct AgendaList<Card: View>: View {
     /// 45 minutes or more are still free (time already gone is never offered), each block but
     /// the hidden one. A day still ahead (its free time starts after now) has no Now line.
     static func rows(_ blocks: [Block], now: Date, hiddenId: String? = nil, freeFrom: Date? = nil,
-                     freeUntil: Date? = nil) -> [Row] {
+                     freeUntil: Date? = nil, timerEnd: Date? = nil) -> [Row] {
         var out: [Row] = []
         var busyUntil: Date? = freeFrom
+        if let timerEnd, timerEnd > now { busyUntil = max(freeFrom ?? timerEnd, timerEnd) }
         var placedNow = freeFrom.map { $0 > now } ?? false
         for block in blocks {
             if let start = block.start {
@@ -147,7 +151,8 @@ struct AgendaList<Card: View>: View {
     }
 
     private var rows: [Row] {
-        AgendaList.rows(blocks, now: now, hiddenId: hiddenId, freeFrom: freeFrom, freeUntil: freeUntil)
+        AgendaList.rows(blocks, now: now, hiddenId: hiddenId, freeFrom: freeFrom, freeUntil: freeUntil,
+                        timerEnd: timerEnd)
     }
 
     var body: some View {
@@ -539,7 +544,7 @@ struct ReviewRow: View {
     let action: () -> Void
 
     var body: some View {
-        ChoiceRow(title: count == 1 ? "1 thing to sort" : "\(count) things to sort", value: "", symbol: "tray",
+        ChoiceRow(title: count == 1 ? "1 idea to sort" : "\(count) ideas to sort", value: "", symbol: "tray",
                   id: "today.review", action: action)
     }
 }

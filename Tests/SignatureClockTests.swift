@@ -1,8 +1,8 @@
 import XCTest
 @testable import Invictus
 
-/// The 7-day app signature: days left (whole days, rounded up, never below 0), the warning
-/// from day 5 (2 days or fewer left), the "By Fri 4 Dec" label, and where the expiry comes from.
+/// The 7-day app signature: days left (on the calendar, never below 0), the warning
+/// from day 5 (2 days or fewer left), the "By Fri 4 Dec, 10:00" label, and where the expiry comes from.
 final class SignatureClockTests: XCTestCase {
     private let day: TimeInterval = 86_400
     /// Fri 4 Dec 2026, 10:00 UTC.
@@ -45,10 +45,27 @@ final class SignatureClockTests: XCTestCase {
         XCTAssertTrue(clock.isWarning(now: now))
     }
 
-    func testPartDaysRoundUp() {
-        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-1.5 * day)), 2)
-        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-2.01 * day)), 3)
-        XCTAssertEqual(clock.daysLeft(now: expiry.addingTimeInterval(-60)), 1)
+    private let utc = TimeZone(identifier: "UTC") ?? .gmt
+
+    private func left(_ before: TimeInterval) -> Int { clock.daysLeft(now: expiry.addingTimeInterval(-before), timeZone: utc) }
+
+    func testDaysAreCountedOnTheCalendar() {
+        XCTAssertEqual(left(10 * 3600), 0, "from midnight on the last day")
+        XCTAssertEqual(left(10 * 3600 + 60), 1, "the evening before")
+        XCTAssertEqual(left(1.4 * day), 1, "Thursday 00:24")
+        XCTAssertEqual(left(1.5 * day), 2, "Wednesday 22:00")
+        XCTAssertEqual(left(60), 0)
+    }
+
+    func testTheNumberAndTheDateAgree() {
+        func says(_ before: TimeInterval) -> String {
+            let headline = clock.headline(now: expiry.addingTimeInterval(-before), timeZone: utc)
+            return headline.lead + " " + headline.rest
+        }
+        XCTAssertEqual(says(3 * day), "3 days until the app needs refreshing")
+        XCTAssertEqual(says(day), "Tomorrow the app needs refreshing")
+        XCTAssertEqual(says(60), "Today the app needs refreshing")
+        XCTAssertEqual(says(0), "Now the app needs refreshing")
     }
 
     func testZeroDaysLeftAtExpiry() {
@@ -72,8 +89,7 @@ final class SignatureClockTests: XCTestCase {
     }
 
     func testByLabel() {
-        let utc = TimeZone(identifier: "UTC") ?? .gmt
-        XCTAssertEqual(clock.byLabel(timeZone: utc), "By Fri 4 Dec")
+        XCTAssertEqual(clock.byLabel(timeZone: utc), "By Fri 4 Dec, 10:00")
     }
 
     func testExpiryIsReadFromAProvisioningProfile() throws {

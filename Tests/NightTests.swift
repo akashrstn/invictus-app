@@ -220,6 +220,43 @@ final class NightTests: XCTestCase {
                        ["Morning", chunk.title, "Return the library book", "Module B lab", "Evening reset"])
     }
 
+    /// One missed block sent to tomorrow and one to-do put there: tomorrow is still to plan, on the server
+    /// and on the phone. Setting the plan counts at once, also with no signal.
+    func testOnlyAPlanPlansTomorrow() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day
+        func isPlanned() throws -> Bool {
+            let lock = try container.mainContext.fetch(FetchDescriptor<LockCache>()).first
+            return PlanKnowledge(night: engine.night, lock: lock, queued: engine.queue.plannedDays).isPlanned(day)
+        }
+        let lunch = try XCTUnwrap(server.blockId(titled: "Rice and beans"))
+        let nine = try XCTUnwrap(DayKey.date(day: day, hour: 9, minute: 0))
+        try engine.queue.enqueue(.missedTomorrow(lunch, newBlockId: "b-lunch"))
+        try engine.queue.enqueue(.placeTask("planner-book", blockId: "b-1", day: day, start: nine, minutes: 30))
+        XCTAssertFalse(try isPlanned(), "waiting to be sent")
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertTrue(try titles(on: day, in: container).contains("Rice and beans"))
+        XCTAssertFalse(try isPlanned())
+
+        server.goOffline()
+        var rebuilds = 0
+        engine.queue.onBlocksChanged = { rebuilds += 1 }
+        try engine.queue.enqueue(.sendInbox(day: day))
+        XCTAssertTrue(try isPlanned())
+        XCTAssertEqual(rebuilds, 1, "the 22:00 reminder goes at once")
+        server.goOnline()
+        try await engine.queue.flush(force: true)
+        XCTAssertTrue(try isPlanned(), "sent, and the next sync has not come yet")
+        await engine.syncNow(force: true)
+        XCTAssertTrue(engine.night.plan.isAccepted)
+        XCTAssertTrue(try isPlanned())
+        XCTAssertEqual(engine.queue.plannedDays, [], "from here on it is the server's word")
+    }
+
     /// Undo puts a to-do back on the list, so it can be placed again.
     func testUndoAfterPlacingAToDoPutsItBack() async throws {
         let server = FixtureServer(tomorrow: true)
@@ -321,6 +358,52 @@ final class NightTests: XCTestCase {
         XCTAssertTrue(engine.night.plan.isAccepted)
     }
 
+    /// Carried over with no signal: the block shows on the next day at once, so its time is not offered
+    /// as free, and Undo puts it back, whether or not the server has it yet.
+    func testCarryingOverShowsOnTheNextDayAndCanBeUndone() async throws {
+        let server = FixtureServer(tomorrow: true)
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(on: server, container: container)
+        await engine.syncNow(force: true)
+        let day = engine.night.day, title = "Module A: read chapter 2"
+        let id = try XCTUnwrap(server.blockId(titled: title))
+        func block(_ id: String) throws -> Block? {
+            try container.mainContext.fetch(FetchDescriptor<Block>()).first { $0.id == id }
+        }
+        let eight = try XCTUnwrap(DayKey.date(day: day, hour: 20, minute: 0))
+        let shown: DayMoves.Span = (start: eight, end: eight.addingTimeInterval(1800))
+
+        server.goOffline()
+        let first = try engine.queue.enqueue(.missedTomorrow(id, newBlockId: "b-next", shown: shown)).id
+        await engine.syncNow(force: true)
+        XCTAssertTrue(engine.isOffline)
+        XCTAssertEqual(try block(id)?.state, Block.stateNotNeeded)
+        XCTAssertEqual(try block("b-next")?.day, day)
+        XCTAssertEqual(try block("b-next")?.start, eight)
+        try engine.queue.enqueue(.undoMissedTomorrow(first, blockId: id, newBlockId: "b-next"))
+        XCTAssertEqual(try block(id)?.state, Block.statePlanned)
+        XCTAssertFalse(try titles(on: day, in: container).contains(title))
+
+        server.goOnline()
+        await engine.syncNow(force: true)
+        XCTAssertEqual(engine.queue.pendingCount, 0)
+        XCTAssertNil(engine.notice)
+        XCTAssertEqual(try block(id)?.state, Block.statePlanned)
+        XCTAssertFalse(try titles(on: day, in: container).contains(title))
+
+        // Again with a signal: the server's own time replaces the phone's guess.
+        let second = try engine.queue.enqueue(.missedTomorrow(id, newBlockId: "b-again", shown: shown)).id
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertEqual(try titles(on: day, in: container).filter { $0 == title }.count, 1)
+        XCTAssertNotNil(try block("b-again")?.changedAt)
+        try engine.queue.enqueue(.undoMissedTomorrow(second, blockId: id, newBlockId: "b-again"))
+        await engine.syncNow(force: true)
+        XCTAssertNil(engine.notice)
+        XCTAssertEqual(try block(id)?.state, Block.statePlanned)
+        XCTAssertFalse(try titles(on: day, in: container).contains(title))
+    }
+
     /// The day's blocks still on it, in time order.
     private func titles(on day: String, in container: ModelContainer) throws -> [String] {
         try container.mainContext.fetch(FetchDescriptor<Block>())
@@ -330,7 +413,9 @@ final class NightTests: XCTestCase {
 
     private func isListed(_ id: String, in container: ModelContainer) throws -> Bool {
         let task = try container.mainContext.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
-        return task.map { PlannerTaskRules.isListed($0) } ?? false
+        let blocks = try container.mainContext.fetch(FetchDescriptor<Block>())
+        let held = PlannerTaskRules.Held(blocks, today: DayKey.key(for: Date()))
+        return task.map { PlannerTaskRules.isListed($0, held: held) } ?? false
     }
 
     func testOfflineLine() {

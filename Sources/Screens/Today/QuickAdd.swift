@@ -4,20 +4,26 @@ import SwiftUI
 extension QuickWhen {
     /// The start this comes to with the blocks on the phone. `today` is the day he has open.
     func start(minutes: Int, picked: Date, blocks: [Block], today: String, now: Date,
-               morning: Morning = QuickWhen.noMorning) -> Date? {
+               morning: Morning = QuickWhen.noMorning, timer: FocusTimerState? = nil) -> Date? {
         start(minutes: minutes, picked: picked, today: today, now: now, morning: morning,
-              busy: { QuickWhen.taken(blocks, day: $0) })
+              busy: { QuickWhen.taken(blocks, day: $0, timer: timer) })
     }
 
-    /// Time a day's open blocks take; finished ones leave theirs free. For moving a block.
-    static func busy(_ blocks: [Block], day: String, except id: String? = nil) -> [DayMoves.Span] {
-        spans(blocks.filter { $0.day == day && !$0.isFinished && $0.id != id })
+    /// Time a day's open blocks take; finished ones leave theirs free. For moving a block. The time a
+    /// running timer uses is taken too, besides its block's planned time, which the server still holds.
+    static func busy(_ blocks: [Block], day: String, except id: String? = nil, timer: FocusTimerState? = nil) -> [DayMoves.Span] {
+        let own = timer.map { $0.blockId != nil && $0.blockId == id } ?? false
+        return spans(blocks.filter { $0.day == day && !$0.isFinished && $0.id != id }) + (own ? [] : timed(timer))
     }
 
     /// Time a new block cannot have. The server lets a block move onto a ticked one, but refuses
     /// a new one there (place in src/planner/day-actions.js), so ticked blocks keep their time.
-    static func taken(_ blocks: [Block], day: String) -> [DayMoves.Span] {
-        spans(blocks.filter { $0.day == day && $0.state != Block.stateNotNeeded })
+    static func taken(_ blocks: [Block], day: String, timer: FocusTimerState? = nil) -> [DayMoves.Span] {
+        spans(blocks.filter { $0.day == day && $0.state != Block.stateNotNeeded }) + timed(timer)
+    }
+
+    private static func timed(_ timer: FocusTimerState?) -> [DayMoves.Span] {
+        timer.map { [$0.span] } ?? []
     }
 
     /// The server ties a placed to-do to its block by day and title, so it takes a title once a
@@ -201,6 +207,7 @@ struct FillSlotSheet: View {
     @Query private var blocks: [Block]
     @State private var text = ""
     @State private var minutes: Int
+    @State private var showingAllTasks = false
     @FocusState private var typing: Bool
 
     init(start: Date, end: Date, onClose: @escaping () -> Void) {
@@ -225,6 +232,13 @@ struct FillSlotSheet: View {
         let placed = Set(stillPlaced.compactMap(\.link))
         return tasks.filter { $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil && $0.deletedAt == nil && !placed.contains($0.title) }
             .sorted { ($0.dueDay ?? "9999", $0.sortRank ?? "") < ($1.dueDay ?? "9999", $1.sortRank ?? "") }
+    }
+
+    /// A long list opens with this many, and a button for the rest.
+    static let firstTasks = 12
+
+    static func listed(_ tasks: [PlannerTask], all: Bool) -> [PlannerTask] {
+        all ? tasks : Array(tasks.prefix(firstTasks))
     }
 
     private var chunks: [NightChunk] {
@@ -275,13 +289,18 @@ struct FillSlotSheet: View {
                 }
                 if !openTasks.isEmpty {
                     group("To-dos", palette: palette) {
-                        ForEach(openTasks.prefix(12)) { task in
+                        ForEach(FillSlotSheet.listed(openTasks, all: showingAllTasks)) { task in
                             ChoiceRow(title: task.title, value: TimelineLayout.durationText(minutes: min(minutes, room)),
                                       symbol: "circle", id: "fill.task.\(task.id)") {
                                 let title = task.title
                                 let block = model.place(taskId: task.id, start: start, minutes: min(minutes, room))
                                 finished(title) { [model] in model.takeOff(block) }
                             }
+                        }
+                        if !showingAllTasks, openTasks.count > FillSlotSheet.firstTasks {
+                            Button("Show all \(openTasks.count)") { showingAllTasks = true }
+                                .buttonStyle(PillButtonStyle(primary: false))
+                                .accessibilityIdentifier("fill.tasks.all")
                         }
                     }
                 }

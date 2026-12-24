@@ -25,8 +25,19 @@ struct ActionDraft {
                                                "end_at": ISOTime.string(from: end)])
     }
     /// Off today and onto tomorrow, in the first gap the server finds there.
-    static func missedTomorrow(_ id: String, newBlockId: String) -> ActionDraft {
-        ActionDraft(type: "missed_tomorrow", data: ["block_id": id, "new_block_id": newBlockId])
+    /// `shown` is where the phone expects that, to show it there at once; the server finds its own.
+    static func missedTomorrow(_ id: String, newBlockId: String, shown: DayMoves.Span? = nil) -> ActionDraft {
+        var data: [String: Any] = ["block_id": id, "new_block_id": newBlockId]
+        if let shown {
+            data["shown_day"] = DayKey.key(for: shown.start)
+            data["shown_start"] = ISOTime.string(from: shown.start)
+            data["shown_end"] = ISOTime.string(from: shown.end)
+        }
+        return ActionDraft(type: "missed_tomorrow", data: data)
+    }
+    /// Takes a `missedTomorrow` back: the new block goes and the old one is planned again.
+    static func undoMissedTomorrow(_ actionId: String, blockId: String, newBlockId: String) -> ActionDraft {
+        ActionDraft(type: "undo", data: ["audit_id": actionId + "#undo", "block_id": blockId, "new_block_id": newBlockId])
     }
     /// An open to-do onto a day at a time.
     static func placeTask(_ taskId: String, blockId: String, day: String, start: Date, minutes: Int) -> ActionDraft {
@@ -185,7 +196,8 @@ final class ActionQueue {
 
     /// One line for the screen when the server dropped something. The screen clears it.
     var notice: String? = nil {
-        didSet { noticeSeenAt = nil }
+        // The same words again are not shown anew, so nothing would say they were seen: count from now.
+        didSet { noticeSeenAt = notice == oldValue && noticeSeenAt != nil ? now() : nil }
     }
     /// A notice clears itself this long after it was first on screen: the change it names is long
     /// settled by then, and a stale line on Today read as a new fault (6 Dec 2026). One he has not
@@ -201,6 +213,8 @@ final class ActionQueue {
     private(set) var pendingCount = 0
     /// Review inbox choices the server took since the last sync, whose answer does not know them yet.
     private var choicesSent = ReviewChoices()
+    /// Days whose plan the server took since the last sync, whose answer does not know them yet.
+    private var plannedSent = Set<String>()
 
     private let context: ModelContext
     private let api: APIClient
@@ -289,7 +303,11 @@ final class ActionQueue {
     /// The rows that queued actions point at, so a sync does not delete what the phone just made.
     func queuedTargetIds(kind: String, createdOnly: Bool) throws -> Set<String> {
         var ids = Set<String>()
-        for action in try pending() where action.targetKind == kind {
+        for action in try pending() {
+            // The copy a carry over shows on the next day.
+            if kind == QueuedAction.targetNewBlock, action.type == "missed_tomorrow",
+               let id = action.dataObject["new_block_id"] as? String { ids.insert(id) }
+            guard action.targetKind == kind else { continue }
             if createdOnly && !action.createdTarget { continue }
             if let id = action.targetId { ids.insert(id) }
         }
@@ -306,9 +324,25 @@ final class ActionQueue {
         return choices
     }
 
-    /// A sync brought the server's own list.
+    /// The days planned on this phone that the last sync does not know of: a board's chunk put on it, or
+    /// the plan set. The other ways onto a day (a to-do, a block carried over) plan nothing on the server.
+    var plannedDays: Set<String> {
+        // Read for the screens that show it, as above.
+        guard pendingCount > 0 else { return plannedSent }
+        return ((try? pending()) ?? []).reduce(into: plannedSent) { days, action in
+            if let day = ActionQueue.plannedDay(action) { days.insert(day) }
+        }
+    }
+
+    private static func plannedDay(_ action: QueuedAction) -> String? {
+        guard ["place_chunks", "send_inbox"].contains(action.type) else { return nil }
+        return action.dataObject["day"] as? String
+    }
+
+    /// A sync brought the server's own list, and its word on which days are planned.
     func reviewListArrived() {
         if choicesSent != ReviewChoices() { choicesSent = ReviewChoices() }
+        if !plannedSent.isEmpty { plannedSent = [] }
     }
 
     // MARK: - Enqueue
@@ -337,9 +371,9 @@ final class ActionQueue {
     }
 
     /// Whether an action changes what the notifications and the widget show: a block, a day's times, the
-    /// day that is open, or a night he will not plan.
+    /// day that is open, or a night he has planned or will not plan.
     private static func changesBlocks(_ action: QueuedAction) -> Bool {
-        if action.type == "skip_plan" || (action.type == "set_setting" && action.targetId == OpenDay.settingKey) {
+        if ["skip_plan", "send_inbox"].contains(action.type) || (action.type == "set_setting" && action.targetId == OpenDay.settingKey) {
             return true
         }
         return [QueuedAction.targetBlock, QueuedAction.targetBlockTime, QueuedAction.targetNewBlock,
@@ -425,7 +459,9 @@ final class ActionQueue {
         case "missed_tomorrow", "undo":
             action.targetKind = QueuedAction.targetBlock
             action.targetId = data["block_id"] as? String
-            action.optimisticValue = Block.stateNotNeeded
+            // An undo with a new block is a carry over taken back; any other takes its block off the day.
+            let isCarryUndo = action.type == "undo" && data["new_block_id"] != nil
+            action.optimisticValue = isCarryUndo ? Block.statePlanned : Block.stateNotNeeded
         case "move_block":
             action.targetKind = QueuedAction.targetBlockTime
             action.targetId = data["block_id"] as? String
@@ -494,6 +530,7 @@ final class ActionQueue {
             action.targetTitle = row.title
             action.previousValue = row.state
             row.state = value
+            try showCarried(action, from: row)
         case QueuedAction.targetBlockTime:
             guard let row = try block(id), let end = action.dataObject["end_at"] as? String else { return }
             action.targetTitle = row.title
@@ -584,10 +621,12 @@ final class ActionQueue {
     }
 
     /// Undoes the optimistic change of a dropped action, if the cache still shows it.
-    private func revertOptimistic(_ action: QueuedAction) throws {
+    /// `refused`: for good, so a block the phone made for it goes too. While a sync writes, it stays.
+    private func revertOptimistic(_ action: QueuedAction, refused: Bool) throws {
         guard let id = action.targetId, let value = action.optimisticValue else { return }
         switch action.targetKind {
         case QueuedAction.targetBlock:
+            try hideCarried(action, refused: refused)
             guard let row = try block(id), row.state == value, let before = action.previousValue else { return }
             row.state = before
         case QueuedAction.targetBlockTime:
@@ -670,6 +709,32 @@ final class ActionQueue {
         context.insert(made)
     }
 
+    /// Carried over: a copy shows on the next day at once, and the server's row replaces it. Its undo
+    /// takes that block off again.
+    private func showCarried(_ action: QueuedAction, from row: Block) throws {
+        let data = action.dataObject
+        guard let newId = data["new_block_id"] as? String else { return }
+        let made = try block(newId)
+        if action.type == "undo" {
+            made?.state = Block.stateNotNeeded
+            return
+        }
+        guard made == nil, let day = data["shown_day"] as? String, let start = data["shown_start"] as? String,
+              let end = data["shown_end"] as? String else { return }
+        context.insert(Block(id: newId, day: day, startAt: start, endAt: end, title: row.title, kind: row.kind,
+                             chunkId: row.chunkId, linkType: row.linkType, link: row.link, firstStep: row.firstStep))
+    }
+
+    private func hideCarried(_ action: QueuedAction, refused: Bool) throws {
+        guard let newId = action.dataObject["new_block_id"] as? String, let made = try block(newId) else { return }
+        if action.type == "undo" {
+            if made.state == Block.stateNotNeeded { made.state = Block.statePlanned }
+        } else if refused, made.changedAt == nil {
+            // Never on the server: only its own rows carry a time.
+            context.delete(made)
+        }
+    }
+
     /// A replan's moves on the cache: Now blocks take their new times, Later blocks are not
     /// needed. What each block was before is kept so a dropped replan can be undone.
     private func applyReplan(_ action: QueuedAction) throws {
@@ -725,7 +790,7 @@ final class ActionQueue {
     private func rewind(_ actions: [QueuedAction]) throws {
         for action in actions.reversed() where !action.createdTarget {
             if action.targetKind == QueuedAction.targetSetting && action.previousValue == nil { continue }
-            try revertOptimistic(action)
+            try revertOptimistic(action, refused: false)
         }
     }
 
@@ -744,7 +809,7 @@ final class ActionQueue {
     /// Ids are unique across kinds, so a new timer's `id` and a later `timer_id` match.
     nonisolated static func dependencyKeys(type: String, data: [String: Any]) -> Set<String> {
         var keys = Set<String>()
-        for name in ["id", "session_id", "timer_id", "block_id", "pick_id", "task_id", "capture_id",
+        for name in ["id", "session_id", "timer_id", "block_id", "new_block_id", "pick_id", "task_id", "capture_id",
                      "item_id", "chunk_id", "deadline_key", "path"] {
             if let value = data[name] as? String { keys.insert(value) }
         }
@@ -934,6 +999,7 @@ final class ActionQueue {
                             try askForEverything()
                         }
                         choicesSent.add(type: action.type, data: action.dataObject)
+                        if let day = ActionQueue.plannedDay(action) { plannedSent.insert(day) }
                         context.delete(action)
                     case "dropped":
                         // The server never did it, so there is nothing of it to undo.
@@ -974,7 +1040,7 @@ final class ActionQueue {
     private func undoRefused(_ action: QueuedAction) throws {
         let later = try pending().filter { $0.order > action.order }
         try rewind(later)
-        try revertOptimistic(action)
+        try revertOptimistic(action, refused: true)
         // A setting row taken away here can be made again by a later edit with the same unique key:
         // the removal is saved first.
         if action.targetKind == QueuedAction.targetSetting { try context.save() }
@@ -1095,7 +1161,7 @@ final class ActionQueue {
         case "skip_plan": what = "Not tonight"
         case "add_capture": what = "A capture"
         case "undo_capture", "undo": what = "An undo"
-        case "review_capture", "approve_draft", "resolve_review": what = "A review inbox choice"
+        case "review_capture", "approve_draft", "resolve_review": what = "A choice in Ideas to sort"
         default: what = "A change"
         }
         guard let title, !title.isEmpty else { return what }

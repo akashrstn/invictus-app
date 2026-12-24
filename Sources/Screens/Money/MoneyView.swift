@@ -423,15 +423,42 @@ struct CategoryBarRow: View {
     let share: Double
     let muted: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Room for "Entertainment", and it grows with the text.
+    @ScaledMetric(relativeTo: .body) private var nameWidth: CGFloat = 124
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
+        Group {
+            if typeSize > .xLarge {
+                // Beside so wide a name there is no room left for the bar.
+                VStack(alignment: .leading, spacing: 0) {
+                    label(palette)
+                    amount(palette)
+                }
+                .padding(.vertical, Tokens.Space.s1)
+            } else {
+                HStack(spacing: Tokens.Space.s3) {
+                    label(palette)
+                        .lineLimit(2)
+                        .frame(width: nameWidth, alignment: .leading)
+                    amount(palette)
+                }
+            }
+        }
+        .frame(minHeight: 40)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ palette: Tokens.Palette) -> some View {
+        Text(name)
+            .scaledFont(Tokens.Text.md)
+            .foregroundStyle(muted ? palette.muted : palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func amount(_ palette: Tokens.Palette) -> some View {
         HStack(spacing: Tokens.Space.s3) {
-            Text(name)
-                .scaledFont(Tokens.Text.md)
-                .foregroundStyle(muted ? palette.muted : palette.ink)
-                .lineLimit(1)
-                .frame(width: 104, alignment: .leading)
             GeometryReader { geo in
                 Capsule()
                     .fill(muted ? palette.muted : palette.ink)
@@ -446,7 +473,5 @@ struct CategoryBarRow: View {
                 .lineLimit(1)
                 .frame(minWidth: 56, alignment: .trailing)
         }
-        .frame(minHeight: 40)
-        .accessibilityElement(children: .combine)
     }
 }

@@ -239,9 +239,8 @@ struct GymSuggestionCard: View {
         .padding(.top, Tokens.Space.s2)
     }
 
-    /// "3 × 5 at 60 kg today?", asked only when there is a change to decide on. The reps are the suggestion's, else the split's; with neither, only
-    /// the weight is asked ("60 kg today?"), and with nothing to ask there is no headline (testers,
-    /// 5 Dec: "3 × ? at 60 kg today?").
+    /// "3 × 5 at 60 kg today?", asked only when there is a change to decide on. The reps are the
+    /// suggestion's, else the split's; with neither, only the weight; with no weight either, nil.
     static func headline(slot: GymSlot, suggestion: GymSuggestion, unit: String) -> String? {
         let weight = GymFormat.weight(suggestion.weight, unit: unit)
         let today = suggestion.asksForDecision ? "today?" : "today"

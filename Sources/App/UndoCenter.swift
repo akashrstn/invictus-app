@@ -6,7 +6,8 @@ import UIKit
 /// The lines at the foot of the screen after a block moved or went, each with Undo while it can be
 /// undone. The newest leads; up to two older ones wait behind it, so a change to one thing does not
 /// take away the Undo of another. A second change to the same thing replaces the first: undoing them
-/// out of order would put it somewhere it never was. Each goes by itself after a few seconds.
+/// out of order would put it somewhere it never was. Each goes by itself after a few seconds, which
+/// are not counted while a sheet covers them.
 @MainActor
 @Observable
 final class UndoCenter {
@@ -27,6 +28,8 @@ final class UndoCenter {
     @ObservationIgnored private var undoActions: [Int: () -> Void] = [:]
     @ObservationIgnored private var subjects: [Int: String] = [:]
     @ObservationIgnored private var timers: [Int: Task<Void, Never>] = [:]
+    /// The screens with a sheet up over these lines.
+    @ObservationIgnored private var covers: Set<String> = []
     @ObservationIgnored private var count = 0
 
     /// The newest.
@@ -37,17 +40,41 @@ final class UndoCenter {
     }
 
     /// `about` is the one thing that changed (its title). Without it the change reached further, such
-    /// as the whole day, and every older message goes.
-    func show(_ line: String, about: String? = nil, undo: (() -> Void)? = nil) {
+    /// as the whole day, and every older message goes, except the one about `keeping`, which it left alone.
+    func show(_ line: String, about: String? = nil, keeping: String? = nil, undo: (() -> Void)? = nil) {
         count += 1
         let id = count
-        for old in toasts where about == nil || subjects[old.id] == nil || subjects[old.id] == about { forget(old.id) }
+        for old in toasts {
+            let subject = subjects[old.id]
+            if let subject, subject == keeping { continue }
+            if about == nil || subject == nil || subject == about { forget(old.id) }
+        }
         undoActions[id] = undo
         subjects[id] = about
         toasts.insert(Toast(id: id, line: line, canUndo: undo != nil), at: 0)
         for old in toasts.dropFirst(UndoCenter.most) { forget(old.id) }
         AccessibilityNotification.Announcement(line).post()
-        expire(id)
+        // Fanned out nothing expires, so a new one shuts the fan and they all get their time again.
+        if isOpen { close() } else { expire(id) }
+    }
+
+    /// The message about one thing, while it is still there.
+    func toast(about subject: String) -> Toast? {
+        toasts.first { subjects[$0.id] == subject }
+    }
+
+    /// A sheet of `screen` is up over the messages, or has gone: he cannot reach Undo under it, so
+    /// their time starts again once nothing covers them.
+    func cover(_ screen: String, _ isUp: Bool) {
+        let was = covers.isEmpty
+        if isUp { covers.insert(screen) } else { covers.remove(screen) }
+        guard covers.isEmpty != was else { return }
+        if covers.isEmpty {
+            for toast in toasts { expire(toast.id) }
+        } else {
+            for timer in timers.values { timer.cancel() }
+            timers = [:]
+        }
     }
 
     /// Undoes the newest.
@@ -96,7 +123,7 @@ final class UndoCenter {
         // Long enough to find the button by ear.
         let lasts = UIAccessibility.isVoiceOverRunning ? max(lasts, .seconds(20)) : lasts
         timers[id]?.cancel()
-        guard !isOpen else { return }
+        guard !isOpen, covers.isEmpty else { return }
         timers[id] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: lasts)
             if !Task.isCancelled { self?.remove(id) }

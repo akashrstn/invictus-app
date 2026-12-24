@@ -394,6 +394,30 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertNotNil(engine.notice)
     }
 
+    /// The server found no room: the copy the phone showed on the next day goes with the move.
+    func testARefusedCarryOverTakesItsCopyWithIt() async throws {
+        let container = try makeContainer(inMemory: true)
+        let engine = try makeEngine(in: container)
+        await engine.syncNow()
+        let id = try XCTUnwrap(server.fixture.blockId(titled: "Module A: read chapter 2"))
+        let day = DayKey.key(DayKey.key(for: clock.now), addingDays: 1)
+        let start = try XCTUnwrap(DayKey.date(day: day, hour: 20, minute: 0))
+        let shown: DayMoves.Span = (start: start, end: start.addingTimeInterval(1800))
+        try engine.queue.enqueue(.missedTomorrow(id, newBlockId: "b-next", shown: shown))
+        // A sync that leaves it queued keeps the copy, a full one too.
+        server.errorTypes = ["missed_tomorrow"]
+        await engine.syncNow(force: true, full: true)
+        XCTAssertEqual(try block("b-next", container.mainContext).day, day)
+        XCTAssertEqual(try block(id, container.mainContext).state, "not_needed")
+
+        server.errorTypes = []
+        server.refusedTypes = ["missed_tomorrow"]
+        await engine.syncNow(force: true)
+        XCTAssertEqual(try block(id, container.mainContext).state, "planned")
+        let blocks = try container.mainContext.fetch(FetchDescriptor<Block>())
+        XCTAssertFalse(blocks.contains { $0.id == "b-next" })
+    }
+
     /// The server says what a duplicate was the first time, with or without a reason.
     func testADuplicatesFirstAnswerIsFollowed() async throws {
         let container = try makeContainer(inMemory: true)

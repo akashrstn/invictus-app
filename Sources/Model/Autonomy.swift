@@ -18,7 +18,7 @@ enum AutonomyLevel: String, CaseIterable, Identifiable {
 
     var explanation: String {
         switch self {
-        case .ask: return "It waits in the review inbox with a suggestion."
+        case .ask: return "It waits in Ideas to sort with a suggestion."
         case .tell: return "It is filed at once; the undo toast and the inbox say so."
         case .quiet: return "It is filed at once with no toast; Activity still lists it."
         }
@@ -46,7 +46,7 @@ struct AutonomyType: Identifiable, Equatable {
         AutonomyType(type: "video", title: "Videos", covers: "Where its summary goes.", defaultLevel: "ask"),
         AutonomyType(type: "thought", title: "Thoughts", covers: "A note in Fleeting.", defaultLevel: "tell"),
         AutonomyType(type: "quote", title: "Quotes", covers: "A note in Sources.", defaultLevel: "tell"),
-        AutonomyType(type: "task", title: "Tasks", covers: "A Small task, when you gave an area.", defaultLevel: "tell"),
+        AutonomyType(type: "task", title: "Tasks", covers: "A to-do, when you gave an area.", defaultLevel: "tell"),
     ]
 
     /// The stored level, or nil when none (or an unknown value) is stored.

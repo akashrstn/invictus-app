@@ -10,30 +10,42 @@ struct SignatureClock: Equatable {
 
     let expiry: Date
 
-    /// Whole days left, a part day counting as one; 0 at or after expiry.
-    func daysLeft(now: Date) -> Int {
-        let seconds = expiry.timeIntervalSince(now)
-        if seconds <= 0 { return 0 }
-        return Int((seconds / SignatureClock.day).rounded(.up))
+    /// Days on the calendar, so the number agrees with the date beside it: 1 the day before, 0 on the
+    /// day it runs out and after.
+    func daysLeft(now: Date, timeZone: TimeZone = .current) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let from = calendar.startOfDay(for: now), to = calendar.startOfDay(for: expiry)
+        return max(0, calendar.dateComponents([.day], from: from, to: to).day ?? 0)
     }
 
-    func isWarning(now: Date) -> Bool {
-        daysLeft(now: now) <= SignatureClock.warningDays
+    func isWarning(now: Date, timeZone: TimeZone = .current) -> Bool {
+        daysLeft(now: now, timeZone: timeZone) <= SignatureClock.warningDays
+    }
+
+    /// The card's large word and the words after it: "3" "days until the app needs refreshing".
+    func headline(now: Date, timeZone: TimeZone = .current) -> (lead: String, rest: String) {
+        if now >= expiry { return ("Now", "the app needs refreshing") }
+        switch daysLeft(now: now, timeZone: timeZone) {
+        case 0: return ("Today", "the app needs refreshing")
+        case 1: return ("Tomorrow", "the app needs refreshing")
+        case let days: return ("\(days)", "days until the app needs refreshing")
+        }
     }
 
     /// Seven segments, the last `daysLeft` of them true (still to come).
-    func strip(now: Date) -> [Bool] {
-        let left = min(daysLeft(now: now), SignatureClock.lifetimeDays)
+    func strip(now: Date, timeZone: TimeZone = .current) -> [Bool] {
+        let left = min(daysLeft(now: now, timeZone: timeZone), SignatureClock.lifetimeDays)
         let used = SignatureClock.lifetimeDays - left
         return (0..<SignatureClock.lifetimeDays).map { $0 >= used }
     }
 
-    /// "By Fri 4 Dec".
+    /// "By Fri 4 Dec, 10:00".
     func byLabel(timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.timeZone = timeZone
-        formatter.dateFormat = "EEE d MMM"
+        formatter.dateFormat = "EEE d MMM, HH:mm"
         return "By " + formatter.string(from: expiry)
     }
 
