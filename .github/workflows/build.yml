@@ -26,6 +26,12 @@ env:
 jobs:
   privacy:
     runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+      tested: ${{ steps.tested.outputs.run }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - name: Privacy check
@@ -33,148 +39,97 @@ jobs:
       - name: Design tokens up to date
         run: python3 scripts/make-tokens.py --check
 
-  build:
-    needs: privacy
-    # Apple silicon runners (macos-26, macos-15) were never assigned on 1 Dec 2026; trying the Intel pool.
-    runs-on: macos-15-intel
-    # The Intel runners are slow: boot, build with the Sentry package, unit and UI tests, archive.
-    # 75 was too tight by 6 Dec: with 54 UI tests a green run reached the archive at 72 min and
-    # was cut off there (run 47683580642), and a busy day stretches the UI tests further.
-    # 23 Dec: 88 min went on tests alone, before the archive.
-    timeout-minutes: 175
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Tools
-        run: |
-          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
-          test -n "$XC" || { ls /Applications | grep -i xcode; echo "no Xcode 26 on this image"; exit 1; }
-          sudo xcode-select -s "$XC"
-          xcodebuild -version
-          xcodebuild -showsdks | grep -i ios || true
-          command -v xcodegen || brew install xcodegen
-          xcodegen --version
-
-      - name: Generate project
-        run: xcodegen generate
-
-      # Build products and the Sentry package from the last run, so a run only rebuilds what changed.
-      - name: Restore build cache
-        uses: actions/cache/restore@v4
-        with:
-          path: build/DD
-          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}
-          restore-keys: |
-            dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-
-
-      - name: Unit and UI tests (simulator)
+      - name: Share the tests out
+        id: shards
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          set -o pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          ios=sorted((k for k in d if 'iOS' in k), reverse=True)
-          for k in ios:
-              for dev in d[k]:
-                  if dev['name'].startswith('iPhone'):
-                      print(dev['udid']); sys.exit(0)
-          sys.exit('no iPhone simulator found')")
-          echo "simulator $UDID"
-          mkdir -p build/snapshots
-          # Boot first and wait: a cold simulator on these runners made the UI test runner time out
-          # ("Timed out waiting for AX loaded notification").
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          # Tests see SNAPSHOT_DIR (xcodebuild passes TEST_RUNNER_* through without the prefix).
-          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
-          DEST="platform=iOS Simulator,id=$UDID"
-          # Lines are cut short and stripped to printable text: a very long log line once cut the step off.
-          clean() { tr -cd '\11\12\40-\176' | cut -c1-400 | sed 's/::/: :/g'; }
-          show() { grep -E "error:|Test Case .*failed|Test Case .*UITests.*passed|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED|BUILD SUCCEEDED|BUILD FAILED)|\*\* BUILD" | clean | tail -n 300; }
-          context() { echo "---- failure context ----"; grep -nE -A8 "Testing failed|Failing tests|error:|: error|failed \(|Test crashed|Restarting after|Early unexpected exit|Fatal error|Assertion failed" "$1" | clean | tail -n 200; echo "---- last lines of $1 ----"; tail -n 80 "$1" | clean; }
-          # No -e from here: every failure is checked by hand, so the reports below always print.
-          set +e
-          summary() { xcrun xcresulttool get test-results summary --path "$1" 2>&1 | clean | head -n 120; }
-          st=0
-          xcodebuild build-for-testing -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-            CODE_SIGNING_ALLOWED=NO > build/build.log 2>&1 || st=$?
-          show < build/build.log || true
-          [ "$st" = 0 ] || { context build/build.log; exit 1; }
-          if [ -n "$ONLY" ]; then
-            echo "debug run: only $ONLY"
-            # As in the full run: once more only when the runner itself failed to start.
-            for try in 1 2; do
-              st=0
-              xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-                -only-testing:"$ONLY" CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
-              show < build/uitest.log || true
-              if [ "$try" = 1 ] && [ "$st" != 0 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
-                echo "UI test runner failed to start; trying once more"; continue
-              fi
-              break
-            done
-            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
-            [ "$st" = 0 ] || { context build/uitest.log; exit 1; }
-            exit 0
-          fi
-          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-            -only-testing:InvictusTests -resultBundlePath build/Unit.xcresult -test-timeouts-enabled YES \
-            CODE_SIGNING_ALLOWED=NO > build/test.log 2>&1 || st=$?
-          echo "unit tests: xcodebuild exit $st"
-          show < build/test.log || true
-          echo "---- end of the unit test log ----"; tail -n 40 build/test.log | clean
-          # A unit test that fails still fails this step, at the end: the UI tests run first, so one
-          # run shows everything that is broken.
-          [ "$st" = 0 ] || { echo "---- result summary ----"; summary build/Unit.xcresult; context build/test.log; }
-          # UI tests: one more try only when the runner itself failed to start (not on a failing test).
-          echo "UI tests next"
-          for try in 1 2; do
-            if xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-                -only-testing:InvictusUITests -resultBundlePath build/UI-$try.xcresult \
-                CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1; then
-              show < build/uitest.log || true; break
-            fi
-            show < build/uitest.log || true
-            if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
-              echo "UI test runner failed to start; trying once more"; continue
-            fi
-            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
-            context build/uitest.log; exit 1
-          done
-          [ "$st" = 0 ] || { echo "a unit test failed, see above"; exit 1; }
+          if [ -n "$ONLY" ]; then json=$(python3 scripts/ui-shards.py --only "$ONLY"); else json=$(python3 scripts/ui-shards.py 3); fi
+          echo "$json"
+          echo "shards=$json" >> "$GITHUB_OUTPUT"
 
-      # Performance and screenshots on the fixture day (UITests/PerfUITests, EvidenceUITests).
-      # Same simulator, Debug build and fixture data every run, so runs compare. Never fails the job.
-      - name: Performance and evidence (fixture day)
-        if: always() && inputs.only == ''
-        continue-on-error: true
-        timeout-minutes: 40
-        run: |
-          UDID=$(xcrun simctl list devices booted -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          print(next(dev['udid'] for k in d for dev in d[k] if dev['state']=='Booted'))")
-          xcrun simctl list devices booted | grep -i iphone || true
-          export TEST_RUNNER_PERF=1
-          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
-          xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DD \
-            -only-testing:InvictusUITests/PerfUITests -only-testing:InvictusUITests/EvidenceUITests \
-            CODE_SIGNING_ALLOWED=NO > build/perf.log 2>&1 || echo "perf run exit $?"
-          grep -E "measured \[|Test Case .*(passed|failed|skipped)|error:" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300
+      # A merge often puts on main exactly the files its branch was tested with. Then main only makes
+      # the release. Any difference at all, and main runs every test again.
+      - name: Already tested?
+        id: tested
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tested-run.py >> "$GITHUB_OUTPUT"
+
+  # Built once here, then tested on several Macs at the same time. GitHub gives this account at most
+  # five Macs at once, over all its repositories.
+  # The repository variable MAC_RUNNER moves every job to another pool (macos-26) without a code
+  # change. On 24 Dec 2026 GitHub had no Apple silicon Macs free, so Intel is the default.
+  build:
+    needs: privacy
+    if: needs.privacy.outputs.tested == ''
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and project
+        run: scripts/ci-mac.sh tools
+      - name: Restore compilation cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/DD/CompilationCache.noindex
+            build/DD/SourcePackages
+          key: cas-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: cas-${{ runner.arch }}-
+      - name: Build the app and its tests
+        run: scripts/ci-mac.sh build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: products
+          path: build/products.tgz
+          compression-level: 0
+          retention-days: 2
+      - name: Save compilation cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/DD/CompilationCache.noindex
+            build/DD/SourcePackages
+          key: cas-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build/build.log
+          if-no-files-found: ignore
+
+  test:
+    needs: [privacy, build]
+    strategy:
+      # One run shows everything that is broken.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.privacy.outputs.shards) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 90
+    steps: &test-steps
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: products
+          path: build
+      - name: Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
+      - name: Tests
+        env:
+          TESTS: ${{ matrix.tests || 'InvictusUITests/PerfUITests InvictusUITests/EvidenceUITests' }}
+          PERF: ${{ matrix.tests && '' || '1' }}
+        run: scripts/ci-mac.sh test "$TESTS"
       # The artifact store is out of reach for some reviewers, so the screenshots are also printed
       # as small JPEGs in base64 between EVIDENCE lines (decode with scripts/evidence-from-log.py).
       - name: Screenshots in the log
         if: always()
         continue-on-error: true
         run: |
-          # Also when the step above ran out of time.
-          if [ -f build/perf.log ]; then
-            grep -aE "Test Case .*(passed|failed)|error:" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300
-            grep -a -A100 "screen missing" build/perf.log | tr -cd '\11\12\40-\176' | cut -c1-300 | head -n 110
-          fi
           mkdir -p build/jpg
           find build/snapshots -name "*.png" | sort | while read -r f; do
             name=$(echo "${f#build/snapshots/}" | tr '/' '_' | sed 's/\.png$//')
@@ -183,27 +138,37 @@ jobs:
             base64 -i "build/jpg/$name.jpg" | fold -w 900
             echo "EVIDENCE-END $name"
           done
-
-      # Saved even when a test fails, so the next debug run starts from these build products.
-      - name: Save build cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: build/DD
-          key: dd-${{ runner.os }}-${{ hashFiles('project.yml') }}-${{ github.sha }}-${{ github.run_attempt }}
-
       - name: Test log and snapshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tests
+          name: ${{ matrix.name || 'screenshots' }}
           path: |
             build/*.log
             build/snapshots
           if-no-files-found: ignore
 
+  # Performance and screenshots on the fixture day (UITests/PerfUITests, EvidenceUITests), same
+  # simulator and data every run, so runs compare. For reading: a release does not wait for it.
+  screenshots:
+    needs: [privacy, build]
+    if: inputs.only == ''
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    continue-on-error: true
+    timeout-minutes: 90
+    steps: *test-steps
+
+  # The app for the phone. Starts at once, next to the tests; a release still waits for both.
+  archive:
+    needs: privacy
+    if: inputs.only == ''
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and project
+        run: scripts/ci-mac.sh tools
       - name: Archive (unsigned)
-        if: inputs.only == ''
         # The DSN reaches only this step, from a secret, and is never printed. Empty: no Sentry.
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
@@ -216,7 +181,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
 
       - name: Package ipa
-        if: inputs.only == ''
         run: |
           mkdir -p Payload
           cp -R build/Invictus.xcarchive/Products/Applications/Invictus.app Payload/
@@ -231,15 +195,16 @@ jobs:
           ls -l Invictus.ipa
 
       - uses: actions/upload-artifact@v4
-        if: inputs.only == ''
         with:
           name: Invictus-ipa
           path: Invictus.ipa
           if-no-files-found: error
 
   release:
-    needs: build
-    if: github.ref == 'refs/heads/main'
+    needs: [privacy, test, archive]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.archive.result == 'success' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.privacy.outputs.tested != ''))
     runs-on: ubuntu-latest
     permissions:
       contents: write
