@@ -361,15 +361,11 @@ struct PlusButton: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lastPress: TimeInterval = 0
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: press)
+        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action)
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-            // SwiftUI now and then looks past a UIKit control, just after the app opens: the tap then
-            // went to the row under the +. This circle is what it finds first.
-            .background { Color.clear.contentShape(Circle()).onTapGesture(perform: press) }
             .allowsHitTesting(!hidden)
             .overlay {
                 Image(systemName: "plus")
@@ -387,14 +383,6 @@ struct PlusButton: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-    }
-
-    /// One touch can reach both the control and the circle behind it: it counts once.
-    private func press() {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastPress > 0.25 else { return }
-        lastPress = now
-        action()
     }
 }
 
