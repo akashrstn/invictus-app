@@ -116,6 +116,7 @@ struct GymExerciseScreen: View {
                         .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                 }
+                GymRestBar(accent: accent, id: "gym.exercise.rest")
                 VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                     Text(name)
                         .scaledDisplay(Tokens.Text.xl, digits: false)
@@ -162,7 +163,7 @@ struct GymExerciseScreen: View {
                     }
                 }
 
-                GymSetRows(slot: slot, exercise: ex, logged: logged, accent: accent) { setNo in
+                GymSetRows(slot: slot, exercise: ex, logged: logged, lastTime: gym.lastTime(name), accent: accent) { setNo in
                     route = .log(slot: slot.key, setNo: setNo)
                 }
 
@@ -173,9 +174,9 @@ struct GymExerciseScreen: View {
                         .padding(.top, Tokens.Space.s3)
                     ForEach(ex.history, id: \.sessionId) { past in
                         HStack {
-                            Text(past.day).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
+                            Text(GymFormat.day(past.day)).scaledFont(Tokens.Text.sm).foregroundStyle(palette.muted)
                             Spacer()
-                            Text(GymExerciseScreen.setsLine(past.sets, unit: ex.unit))
+                            Text(GymFormat.setsLine(past.sets, unit: ex.unit))
                                 .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
                                 .foregroundStyle(palette.ink)
                         }
@@ -195,19 +196,6 @@ struct GymExerciseScreen: View {
         if ex.missing { return "No exercise note yet, so there is no weight." }
         if !slot.given { return "Sets and reps are not in the split yet; 3 sets shown for now." }
         return "No weight in the note yet. Log what you lift and accept it as the target."
-    }
-
-    /// "8, 8, 7 at 28 kg" or "8 at 30 kg, 6 at 27.5 kg" or "4, 3 reps".
-    static func setsLine(_ sets: [GymHistorySet], unit: String) -> String {
-        let weights = Set(sets.map { $0.weight })
-        if weights.count == 1, let only = weights.first {
-            let reps = sets.map { String($0.reps) }.joined(separator: ", ")
-            guard let w = only else { return "\(reps) reps" }
-            return "\(reps) at \(GymFormat.number(w)) \(unit)"
-        }
-        return sets.map { set in
-            set.weight.map { "\(set.reps) at \(GymFormat.number($0)) \(unit)" } ?? "\(set.reps)"
-        }.joined(separator: ", ")
     }
 }
 
@@ -269,6 +257,7 @@ struct GymSetRows: View {
     let slot: GymSlot
     let exercise: GymExercise
     let logged: [LocalGymSet]
+    var lastTime: GymHistorySession?
     let accent: Color
     let open: (Int) -> Void
     @ScaledMetric(relativeTo: .title) private var setWidth: CGFloat = 52
@@ -291,11 +280,20 @@ struct GymSetRows: View {
                             .scaledFont(Tokens.Text.md)
                             .foregroundStyle(palette.muted)
                             .frame(width: setWidth, alignment: .leading)
-                        Text(line(done: done))
-                            .scaledDisplay(Tokens.Text.md, weight: .semibold)
-                            .foregroundStyle(done == nil ? palette.muted : palette.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(line(done: done))
+                                .scaledDisplay(Tokens.Text.md, weight: .semibold)
+                                .foregroundStyle(done == nil ? palette.muted : palette.ink)
+                            if let last = GymFormat.lastTime(lastTime, setNo: setNo, unit: exercise.unit) {
+                                Text(last)
+                                    .scaledFont(Tokens.Text.sm, digits: true)
+                                    .foregroundStyle(palette.muted)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.vertical, Tokens.Space.s1)
                     .frame(minHeight: Tokens.Size.target)
                     .contentShape(Rectangle())
                 }

@@ -224,6 +224,154 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(again.loggedSets("Cable curl", split: "Pull").map(\.reps), [8])
     }
 
+    // MARK: - Last time, the week, and the rest between sets
+
+    /// The server's history holds the session being logged too, and last time is not today.
+    func testLastTimePassesOverTodaysSets() throws {
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-13T12:00:00Z")) // a Wednesday
+        let past = GymHistorySession(sessionId: "past", day: "2027-01-10", sets: [
+            GymHistorySet(setNo: 1, reps: 10, weight: 50), GymHistorySet(setNo: 2, reps: 9, weight: 50),
+        ])
+        var payload = try fixturePayload()
+        payload.exercises["Cable row"]?.history = [past]
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.serverUpdate(payload)
+        XCTAssertEqual(gym.lastTime("Cable row"), past)
+        XCTAssertNil(gym.lastTime("Cable curl"))
+
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 52.5, split: "Pull")
+        let id = try XCTUnwrap(gym.session?.id)
+        payload.exercises["Cable row"]?.history = [
+            GymHistorySession(sessionId: id, day: "2027-01-13", sets: [GymHistorySet(setNo: 1, reps: 8, weight: 52.5)]), past,
+        ]
+        gym.serverUpdate(payload)
+        XCTAssertEqual(gym.lastTime("Cable row"), past)
+        // Also once a second split has replaced it.
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        XCTAssertEqual(gym.lastTime("Cable row"), past)
+    }
+
+    func testLastTimeInWords() {
+        let past = GymHistorySession(sessionId: "a", day: "2027-01-10", sets: [
+            GymHistorySet(setNo: 1, reps: 8, weight: 28), GymHistorySet(setNo: 2, reps: 7, weight: 28),
+        ])
+        XCTAssertEqual(GymFormat.lastTime(past, unit: "kg"), "Last time 8, 7 at 28 kg")
+        XCTAssertEqual(GymFormat.lastTime(past, setNo: 2, unit: "kg"), "Last time 7 at 28 kg")
+        XCTAssertNil(GymFormat.lastTime(past, setNo: 3, unit: "kg"))
+        XCTAssertNil(GymFormat.lastTime(nil, unit: "kg"))
+        let body = GymHistorySession(sessionId: "b", day: "2027-01-10", sets: [GymHistorySet(setNo: 1, reps: 4, weight: nil)])
+        XCTAssertEqual(GymFormat.lastTime(body, unit: "kg"), "Last time 4 reps")
+        XCTAssertEqual(GymFormat.day("2027-01-10"), "Sun 10 Jan")
+    }
+
+    /// Monday to today, a day once, with today's own as soon as a set is logged.
+    func testSessionsThisWeek() throws {
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-13T12:00:00Z")) // a Wednesday
+        func point(_ day: String) -> GymTrendPoint { GymTrendPoint(day: day, top: 50, reps: 8, e1rm: 60) }
+        var payload = try fixturePayload()
+        for name in payload.exercises.keys { payload.exercises[name]?.trend = [] }
+        payload.exercises["Cable row"]?.trend = [point("2027-01-08"), point("2027-01-10"), point("2027-01-11")]
+        payload.exercises["Cable curl"]?.trend = [point("2027-01-11")]
+        let gym = GymStore(container: nil, now: { clock.now })
+        XCTAssertEqual(gym.sessionsThisWeek, 0)
+        gym.serverUpdate(payload)
+        XCTAssertEqual(gym.sessionsThisWeek, 1, "Sunday was last week, and Monday counts once")
+        gym.start(split: "Pull")
+        XCTAssertEqual(gym.sessionsThisWeek, 1, "nothing logged in it yet")
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.sessionsThisWeek, 2)
+        payload.exercises["Cable row"]?.trend.append(point("2027-01-13"))
+        gym.serverUpdate(payload)
+        XCTAssertEqual(gym.sessionsThisWeek, 2, "the server's copy of today is the same day")
+
+        XCTAssertEqual(GymFormat.monday(of: "2027-01-11"), "2027-01-11")
+        XCTAssertEqual(GymFormat.monday(of: "2027-01-17"), "2027-01-11")
+        XCTAssertEqual([0, 1, 2].map(GymFormat.week),
+                       ["No sessions yet this week", "1 session this week", "2 sessions this week"])
+    }
+
+    func testWhatIsNextAfterASet() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        let pull = try split(payload, "Pull")
+        let row = pull.slots[0]
+        gym.log(exercise: "Cable row", setNo: 2, reps: 8, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Set 1 of Cable row")
+        gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Set 3 of Cable row")
+        gym.log(exercise: "Cable row", setNo: 3, reps: 8, weight: 50, split: "Pull")
+        XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Weighted chin-up")
+        for slot in pull.slots.dropFirst() {
+            for setNo in 1...slot.plannedSets { gym.log(exercise: gym.chosen(slot), setNo: setNo, reps: 4, weight: nil, split: "Pull") }
+        }
+        XCTAssertNil(gym.whatIsNext(after: row, in: pull))
+    }
+
+    func testRestCountsDownAndKeepsTheLengthHeGivesAnExercise() {
+        let clock = GymTestClock()
+        let rest = GymRestTimer(defaults: nil, systemFeatures: false, now: { clock.now })
+        let began = clock.now
+        rest.start(exercise: "Cable row", setNo: 1, next: "Set 2 of Cable row")
+        XCTAssertEqual(rest.rest?.secondsLeft(at: began), 120)
+        XCTAssertEqual(rest.rest?.secondsLeft(at: began.addingTimeInterval(30.5)), 90)
+        XCTAssertEqual(rest.rest?.isOver(at: began.addingTimeInterval(119)), false)
+        XCTAssertEqual(rest.rest?.isOver(at: began.addingTimeInterval(120)), true)
+
+        rest.change(by: 15)
+        rest.change(by: 15)
+        XCTAssertEqual(rest.rest?.secondsLeft(at: began), 150)
+        rest.start(exercise: "Cable curl", setNo: 1, next: "Set 2 of Cable curl")
+        XCTAssertEqual(rest.rest?.seconds, 120, "each exercise has its own")
+        rest.start(exercise: "Cable row", setNo: 2, next: "Set 3 of Cable row")
+        XCTAssertEqual(rest.rest?.seconds, 150)
+
+        for _ in 0..<20 { rest.change(by: -15) }
+        XCTAssertEqual(rest.rest?.seconds, 15, "never under 15 seconds")
+        clock.now = clock.now.addingTimeInterval(60)
+        rest.change(by: 15)
+        XCTAssertEqual(rest.rest?.seconds, 15, "an ended rest is not made longer")
+    }
+
+    func testRestStopsWithItsSetAndTheLastOne() {
+        let rest = GymRestTimer(defaults: nil, systemFeatures: false)
+        rest.start(exercise: "Cable row", setNo: 2, next: "Set 3 of Cable row")
+        rest.setCleared(exercise: "Cable row", setNo: 1)
+        XCTAssertNotNil(rest.rest)
+        rest.setCleared(exercise: "Cable row", setNo: 2)
+        XCTAssertNil(rest.rest)
+        rest.start(exercise: "Cable row", setNo: 2, next: "Set 3 of Cable row")
+        rest.start(exercise: "Cable row", setNo: 3, next: nil)
+        XCTAssertNil(rest.rest, "the split is done")
+    }
+
+    func testRestSurvivesARelaunchUntilItIsLongOver() throws {
+        let suite = "gym-rest-tests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let clock = GymTestClock()
+        let first = GymRestTimer(defaults: defaults, systemFeatures: false, now: { clock.now })
+        first.start(exercise: "Cable row", setNo: 1, next: "Set 2 of Cable row")
+        first.change(by: 15)
+        clock.now = clock.now.addingTimeInterval(60)
+        let again = GymRestTimer(defaults: defaults, systemFeatures: false, now: { clock.now })
+        XCTAssertEqual(again.rest, first.rest)
+        XCTAssertEqual(again.length(for: "Cable row"), 135)
+        clock.now = clock.now.addingTimeInterval(3600)
+        XCTAssertNil(GymRestTimer(defaults: defaults, systemFeatures: false, now: { clock.now }).rest)
+    }
+
+    func testRestInWords() {
+        XCTAssertEqual([0, 9, 60, 105, 600].map(GymRestTimer.clock), ["0:00", "0:09", "1:00", "1:45", "10:00"])
+        XCTAssertEqual(GymRestTimer.spoken(105), "1 minute 45 seconds")
+        XCTAssertEqual(GymRestTimer.spoken(120), "2 minutes")
+        XCTAssertEqual(GymRestTimer.spoken(1), "1 second")
+        XCTAssertEqual(GymRestTimer.spoken(0), "0 seconds")
+    }
+
     // MARK: - A choice is only a choice (bug hunt, 23 Dec)
 
     func testChoosingANameNeverStartsOrEndsASession() throws {

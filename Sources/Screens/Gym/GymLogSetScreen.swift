@@ -20,6 +20,7 @@ struct GymLogSetScreen: View {
         let name = gym.chosen(slot)
         let ex = gym.exercise(name)
         let logged = gym.loggedSets(name, split: split.name)
+        let last = gym.lastTime(name)?.sets.first { $0.setNo == setNo }
         let planned = max(slot.plannedSets, setNo)
         let position = (split.slots.firstIndex(of: slot) ?? 0) + 1
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -46,7 +47,10 @@ struct GymLogSetScreen: View {
                 }
                 .accessibilityHidden(true)
             }
-            let others = logged.filter { $0.setNo != setNo }
+            GymRestBar(accent: accent, id: "gym.log.rest")
+            // The rest bar takes a row's room, so then only the two sets just done stay above.
+            let done = logged.filter { $0.setNo != setNo }
+            let others = model.rest.rest == nil ? done : Array(done.suffix(2))
             if !others.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(others) { set in
@@ -71,13 +75,14 @@ struct GymLogSetScreen: View {
             HStack(alignment: .top, spacing: Tokens.Space.s3) {
                 GymStepperColumn(
                     title: "Reps", value: "\(reps)", unit: nil,
-                    last: ex.best.map { "Last best \($0.reps)" },
+                    last: last.map { "Last time \($0.reps)" } ?? ex.best.map { "Last best \($0.reps)" },
                     id: "reps",
                     plus: { reps = min(reps + 1, 200) },
                     minus: { reps = max(reps - 1, 0) })
                 GymStepperColumn(
                     title: "Weight", value: weight.map { GymFormat.number($0) } ?? "None", unit: weight == nil ? nil : ex.unit,
-                    last: ex.best.flatMap { $0.weight }.map { "Last best \(GymFormat.number($0)) \(ex.unit)" },
+                    last: last.map { $0.weight.map { "Last time \(GymFormat.number($0)) \(ex.unit)" } ?? "Last time none" }
+                        ?? ex.best.flatMap { $0.weight }.map { "Last best \(GymFormat.number($0)) \(ex.unit)" },
                     id: "weight",
                     plus: { weight = ((weight ?? 0) + ex.step).rounded(toPlaces: 2) },
                     minus: {
@@ -90,6 +95,7 @@ struct GymLogSetScreen: View {
                 if logged.contains(where: { $0.setNo == setNo }) {
                     Button("Clear") {
                         gym.clear(exercise: name, setNo: setNo, split: split.name)
+                        model.rest.setCleared(exercise: name, setNo: setNo)
                         route = .exercise(slot: slot.key)
                     }
                     .buttonStyle(PillButtonStyle(primary: false))
@@ -98,8 +104,12 @@ struct GymLogSetScreen: View {
                 }
                 Button("Save set") {
                     let target = gym.target(for: slot, exercise: name)
+                    let corrects = logged.contains { $0.setNo == setNo }
                     gym.log(exercise: name, setNo: setNo, reps: reps, weight: weight, split: split.name, target: target)
                     Haptics.play(.done)
+                    if !corrects {
+                        model.rest.start(exercise: name, setNo: setNo, next: gym.whatIsNext(after: slot, in: split))
+                    }
                     route = setNo < planned ? .log(slot: slot.key, setNo: setNo + 1) : .exercise(slot: slot.key)
                 }
                 .buttonStyle(GymAccentButtonStyle(accent: accent))

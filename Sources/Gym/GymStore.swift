@@ -209,6 +209,37 @@ final class GymStore {
         loggedSets(chosen(slot, in: sessions), split: split, in: sessions).count >= slot.plannedSets
     }
 
+    /// His sets the last time he did an exercise. The server's history holds the session being logged
+    /// too, so today's are passed over.
+    func lastTime(_ exercise: String) -> GymHistorySession? {
+        let shown = Set(shownSessions.map(\.id))
+        return self.exercise(exercise).history.first { !shown.contains($0.sessionId) && !$0.sets.isEmpty }
+    }
+
+    /// The sessions of the week he is in, Monday first, with a set logged. Two splits on one day count
+    /// once, as in his gym log.
+    var sessionsThisWeek: Int {
+        let today = self.today
+        let monday = GymFormat.monday(of: today)
+        var days = Set(shownSessions.filter { !$0.sets.isEmpty }.map(\.day))
+        for exercise in payload.exercises.values {
+            for point in exercise.trend.reversed() {
+                if point.day < monday { break }
+                days.insert(point.day)
+            }
+        }
+        return days.filter { $0 >= monday && $0 <= today }.count
+    }
+
+    /// What follows a saved set, in words: this exercise's first set not done, else the next
+    /// exercise; nil when the split is done.
+    func whatIsNext(after slot: GymSlot, in split: GymSplit) -> String? {
+        let name = chosen(slot)
+        let logged = Set(loggedSets(name, split: split.name).map(\.setNo))
+        if let setNo = (1...slot.plannedSets).first(where: { !logged.contains($0) }) { return "Set \(setNo) of \(name)" }
+        return nextSlot(split).map { chosen($0.slot) }
+    }
+
     /// The target for a set: the accepted or suggested weight and reps.
     func target(for slot: GymSlot, exercise name: String) -> GymSet {
         let ex = exercise(name)
@@ -437,6 +468,50 @@ extension ActionDraft {
 }
 
 extension GymFormat {
+    /// The Monday of a day's week.
+    static func monday(of day: String) -> String {
+        guard let noon = DayKey.date(day: day, hour: 12, minute: 0) else { return day }
+        return DayKey.key(day, addingDays: -((DayKey.calendar.component(.weekday, from: noon) + 5) % 7))
+    }
+
+    /// "2 sessions this week"
+    static func week(_ sessions: Int) -> String {
+        switch sessions {
+        case 0: return "No sessions yet this week"
+        case 1: return "1 session this week"
+        default: return "\(sessions) sessions this week"
+        }
+    }
+
+    /// "8, 8, 7 at 28 kg" or "8 at 30 kg, 6 at 27.5 kg" or "4, 3 reps".
+    static func setsLine(_ sets: [GymHistorySet], unit: String) -> String {
+        let weights = Set(sets.map { $0.weight })
+        if weights.count == 1, let only = weights.first {
+            let reps = sets.map { String($0.reps) }.joined(separator: ", ")
+            guard let w = only else { return "\(reps) reps" }
+            return "\(reps) at \(number(w)) \(unit)"
+        }
+        return sets.map { set in
+            set.weight.map { "\(set.reps) at \(number($0)) \(unit)" } ?? "\(set.reps)"
+        }.joined(separator: ", ")
+    }
+
+    /// "Last time 8, 8, 7 at 28 kg", or nil when he has not done it before.
+    static func lastTime(_ past: GymHistorySession?, unit: String) -> String? {
+        past.map { "Last time " + setsLine($0.sets, unit: unit) }
+    }
+
+    /// The same set last time: "Last time 8 at 28 kg", or nil when there was no such set.
+    static func lastTime(_ past: GymHistorySession?, setNo: Int, unit: String) -> String? {
+        guard let set = past?.sets.first(where: { $0.setNo == setNo }) else { return nil }
+        return "Last time " + setsLine([set], unit: unit)
+    }
+
+    /// "Sat 19 Dec"
+    static func day(_ key: String) -> String {
+        DayKey.date(day: key, hour: 12, minute: 0).map { LondonFormat.weekdayAndDay.string(from: $0) } ?? key
+    }
+
     /// A done exercise as it was lifted: "3 × 6" when every set had the same reps, else "3 sets",
     /// with the heaviest weight used (nil when none was given).
     static func lifted(_ sets: [LocalGymSet]) -> (setsReps: String, weight: Double?)? {

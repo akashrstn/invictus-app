@@ -93,6 +93,8 @@ struct GymView: View {
         .onChange(of: isRouteLost(gym)) { _, lost in
             if lost { route = .split }
         }
+        // A tap when the rest ends with the app open; the notification covers a locked phone.
+        .task(id: model.rest.rest?.endsAt) { await restEnds() }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = now != .split }
@@ -106,6 +108,21 @@ struct GymView: View {
         Binding(get: { route }, set: { next in
             withAnimation(Motion.state(reduceMotion)) { route = next }
         })
+    }
+
+    private func restEnds() async {
+        guard let rest = model.rest.rest else { return }
+        let left = rest.endsAt.timeIntervalSince(AppClock.now())
+        if left > 0 {
+            try? await Task.sleep(for: .seconds(left))
+            if Task.isCancelled { return }
+            // Not when the phone slept through the end and is only now looked at.
+            if AppClock.now().timeIntervalSince(rest.endsAt) < 2 { Haptics.play(.start) }
+        }
+        let shown = rest.endsAt.addingTimeInterval(GymRestTimer.lingers).timeIntervalSince(AppClock.now())
+        if shown > 0 { try? await Task.sleep(for: .seconds(shown)) }
+        if Task.isCancelled { return }
+        withAnimation(Motion.state(reduceMotion)) { model.rest.stop() }
     }
 
     private func turnDay(_ gym: GymStore) {
@@ -202,9 +219,16 @@ struct GymSplitScreen: View {
                         .accessibilityIdentifier("gym.progress")
                 }
 
+                Text(GymFormat.week(gym.sessionsThisWeek))
+                    .scaledFont(Tokens.Text.sm, digits: true)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("gym.week")
+
                 GymDayStrip(splits: splits, current: split.name) { name in
                     picked = name
                 }
+
+                GymRestBar(accent: accent, id: "gym.split.rest")
 
                 if let next = gym.nextSlot(split) {
                     GymNextCard(split: split, group: next.group, slot: next.slot,
@@ -227,7 +251,10 @@ struct GymSplitScreen: View {
                 }
 
                 if running {
-                    Button("Finish session") { gym.end() }
+                    Button("Finish session") {
+                        gym.end()
+                        model.rest.stop()
+                    }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("gym.finish")
                         .padding(.top, Tokens.Space.s3)
@@ -304,6 +331,12 @@ struct GymNextCard: View {
                 Text(warmup)
                     .scaledFont(15, relativeTo: .subheadline)
                     .accessibilityIdentifier("gym.next.warmup")
+            }
+            if let last = GymFormat.lastTime(gym.lastTime(name), unit: ex.unit) {
+                Text(last)
+                    .scaledFont(15, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityIdentifier("gym.next.last")
             }
             // At the largest text sizes Start goes under the figures, so the weight is never cut.
             let row = typeSize.isAccessibilitySize
@@ -401,6 +434,12 @@ struct GymGroupSection: View {
                             if slot.isPickOne, !isDone {
                                 Text("or " + slot.options.filter { $0 != name }.joined(separator: ", "))
                                     .scaledFont(Tokens.Text.sm)
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(2)
+                            }
+                            if !isDone, let last = GymFormat.lastTime(gym.lastTime(name), unit: ex.unit) {
+                                Text(last)
+                                    .scaledFont(Tokens.Text.sm, digits: true)
                                     .foregroundStyle(palette.muted)
                                     .lineLimit(2)
                             }
