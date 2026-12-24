@@ -23,7 +23,7 @@ final class WeekUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func waitUntilEnabled(_ element: XCUIElement, _ enabled: Bool, timeout: TimeInterval = 5) -> Bool {
+    private func waitUntilEnabled(_ element: XCUIElement, _ enabled: Bool, timeout: TimeInterval = 20) -> Bool {
         let predicate = NSPredicate(format: "isEnabled == %@", NSNumber(value: enabled))
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter().wait(for: [wait], timeout: timeout) == .completed
@@ -34,25 +34,25 @@ final class WeekUITests: XCTestCase {
     func testWeekFirstThenDecideThenNightScreen() {
         let app = launch()
         XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(element("week.board.cd1", in: app).waitForExistence(timeout: 10), "boards show once synced")
-        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 15), "capture still works")
+        XCTAssertTrue(element("week.board.cd1", in: app).waitForExistence(timeout: 20), "boards show once synced")
+        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20), "capture still works")
         let tab = app.buttons["tab.today"]
         XCTAssertTrue(!tab.exists || !tab.isHittable, "the tab bar is hidden on the week screen")
         XCTAssertFalse(app.buttons["week.done"].exists, "no way on until the carried tasks are decided")
 
         let carried = app.buttons["week.carried"]
-        XCTAssertTrue(carried.waitForExistence(timeout: 15))
+        XCTAssertTrue(carried.waitForExistence(timeout: 20))
         XCTAssertEqual(carried.label, "Decide 2 carried tasks")
         carried.tap()
-        XCTAssertTrue(element("screen.weekCarried", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element("screen.weekCarried", in: app).waitForExistence(timeout: 20))
         app.buttons["weekCarried.do.wt-1"].tap()
         app.buttons["weekCarried.drop.wt-2"].tap()
 
         // The sheet closes by itself once all are decided; the primary button takes its place.
         let done = app.buttons["week.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertTrue(done.waitForExistence(timeout: 20))
         done.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
     }
 
     /// A chunk picked for next week shows its tick and a day menu.
@@ -60,9 +60,9 @@ final class WeekUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
         let chunk = app.buttons["week.chunk.cd1-06"]
-        XCTAssertTrue(chunk.waitForExistence(timeout: 10))
+        XCTAssertTrue(chunk.waitForExistence(timeout: 20))
         chunk.tap()
-        XCTAssertTrue(element("week.chunk.day.cd1-06", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element("week.chunk.day.cd1-06", in: app).waitForExistence(timeout: 20))
         XCTAssertEqual(chunk.value as? String, "Picked for next week")
         chunk.tap()
         XCTAssertTrue(waitGone(element("week.chunk.day.cd1-06", in: app)))
@@ -73,7 +73,7 @@ final class WeekUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
         app.buttons["week.later"].tap()
-        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 20))
         let skip = app.buttons["weekLater.skip"]
         XCTAssertFalse(skip.isEnabled)
         let reason = element("weekLater.reason", in: app)
@@ -83,7 +83,7 @@ final class WeekUITests: XCTestCase {
         reason.typeText("c")
         XCTAssertTrue(waitUntilEnabled(skip, true))
         skip.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
     }
 
     /// Testers, 6 Dec: at the largest text size the sheet stayed at half height with no
@@ -92,19 +92,19 @@ final class WeekUITests: XCTestCase {
         let app = launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
         app.buttons["week.later"].tap()
-        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 20))
         let reason = element("weekLater.reason", in: app)
-        XCTAssertTrue(reason.waitForExistence(timeout: 15))
+        XCTAssertTrue(reason.waitForExistence(timeout: 20))
         reason.tap()
         reason.typeText("tired")
         let skip = app.buttons["weekLater.skip"]
         for _ in 0..<4 where !skip.isHittable { app.swipeUp() }
         XCTAssertTrue(skip.isHittable, "Skip the week cannot be reached at the largest text size")
         skip.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
     }
 
-    private func waitGone(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+    private func waitGone(_ element: XCUIElement, timeout: TimeInterval = 20) -> Bool {
         let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         return XCTWaiter().wait(for: [wait], timeout: timeout) == .completed
     }

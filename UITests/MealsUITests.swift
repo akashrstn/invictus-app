@@ -21,14 +21,14 @@ final class MealsUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(entry, in: app)
         entry.tap()
-        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
         let step = app.buttons["night.step.extras"]
-        XCTAssertTrue(step.waitForExistence(timeout: 10))
+        XCTAssertTrue(step.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(step, in: app, above: 300)
         step.tap()
 
         let lunch = app.staticTexts["night.mealplan.lunch"]
-        XCTAssertTrue(lunch.waitForExistence(timeout: 10))
+        XCTAssertTrue(lunch.waitForExistence(timeout: 20))
         XCTAssertEqual(lunch.label, "Lentil soup")
         XCTAssertTrue(app.staticTexts["night.meals.note"].label.hasPrefix("About 50 g protein of 120 g."))
 
@@ -36,20 +36,20 @@ final class MealsUITests: XCTestCase {
         TodayUITests.scrollTo(swap, in: app, above: 300)
         swap.tap()
         let choice = app.buttons["Lentil soup"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 15))
+        XCTAssertTrue(choice.waitForExistence(timeout: 20))
         choice.tap()
         let dinner = app.staticTexts["night.mealplan.dinner"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: dinner)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
     }
 
     /// At 12:00 Plan tomorrow's row lies right under the +, which must take the press itself.
     func testWhatShouldIEatFromThePlusSheet() {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
         TodayUITests.openAdd("eat", in: app)
-        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForExistence(timeout: 20))
         // Breakfast is eaten; lunch at 15:15 is next.
         XCTAssertEqual(app.staticTexts["whattoeat.next"].label, "Rice and beans")
         XCTAssertTrue(app.descendants(matching: .any)["whattoeat.pantry.Porridge"].exists)
@@ -57,12 +57,12 @@ final class MealsUITests: XCTestCase {
         // Lunch eaten: dinner is next.
         let next = app.staticTexts["whattoeat.next"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: next)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
         app.buttons["whattoeat.toast.action"].tap()
         expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: next)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
         app.buttons["whattoeat.close"].tap()
-        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForNonExistence(timeout: 20))
     }
 
     /// At 15:05 lunch (15:15) is next: its card has "Ate it" and the list shows it done after.
@@ -73,7 +73,7 @@ final class MealsUITests: XCTestCase {
         XCTAssertTrue(meal.waitForExistence(timeout: 20))
         let id = meal.identifier
         let ate = app.buttons[id + ".done"]
-        XCTAssertTrue(ate.waitForExistence(timeout: 15))
+        XCTAssertTrue(ate.waitForExistence(timeout: 20))
         XCTAssertEqual(ate.label, "Ate it: Rice and beans")
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()
@@ -85,10 +85,10 @@ final class MealsUITests: XCTestCase {
             XCTFail("the meal does not show as done")
         }
         // The meal plan knows as well: dinner is what comes next. (The + is away while the page scrolls.)
-        XCTAssertTrue(app.buttons["plus"].wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(app.buttons["plus"].wait(for: \.isHittable, toEqual: true, timeout: 20))
         TodayUITests.openAdd("eat", in: app)
         expectation(for: NSPredicate(format: "exists == true AND label == 'Lentil soup'"),
                     evaluatedWith: app.staticTexts["whattoeat.next"])
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
     }
 }

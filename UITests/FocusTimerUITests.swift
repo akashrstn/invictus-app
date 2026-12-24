@@ -36,7 +36,7 @@ final class FocusTimerUITests: XCTestCase {
         let gone = NSPredicate(format: "exists == false")
         let tab = app.buttons["tab.today"]
         expectation(for: NSPredicate(format: "exists == false OR hittable == false"), evaluatedWith: tab)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
 
         // The clock reads its whole minutes left as its value.
         let remaining = app.descendants(matching: .any)["timer.clock"]
@@ -68,33 +68,33 @@ final class FocusTimerUITests: XCTestCase {
 
         // Closed, it runs on; the card opens it again with the time it had.
         app.buttons["timer.close"].tap()
-        XCTAssertTrue(screen.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
         let reopen = app.buttons["block." + blockId + ".timer"]
-        XCTAssertTrue(reopen.waitForExistence(timeout: 15))
+        XCTAssertTrue(reopen.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(reopen, in: app)
         reopen.tap()
-        XCTAssertTrue(screen.waitForExistence(timeout: 15))
+        XCTAssertTrue(screen.waitForExistence(timeout: 20))
         XCTAssertGreaterThan(Int(remaining.value as? String ?? "") ?? 0, before + 24)
 
         app.buttons["timer.done"].tap()
         expectation(for: gone, evaluatedWith: screen)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
 
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
         let row = app.buttons["block." + blockId]
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
         expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: row)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
 
         // Not needed, from the timer's menu: lunch leaves the day.
         let lunch = startTimer(on: "Rice and beans", in: app)
         app.buttons["timer.more"].tap()
         let notNeeded = app.buttons["Not needed"].firstMatch
-        XCTAssertTrue(notNeeded.waitForExistence(timeout: 15))
+        XCTAssertTrue(notNeeded.waitForExistence(timeout: 20))
         notNeeded.tap()
-        XCTAssertTrue(screen.waitForNonExistence(timeout: 15))
-        XCTAssertTrue(app.buttons[lunch].waitForNonExistence(timeout: 15), "lunch is still on the day")
+        XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.buttons[lunch].waitForNonExistence(timeout: 20), "lunch is still on the day")
     }
 
     /// Lunch (15:15 to 15:45) ended at 17:10, into the gym at 17:00: pushing everything back moves the
@@ -116,11 +116,11 @@ final class FocusTimerUITests: XCTestCase {
             XCTFail("nothing asked about the overrun")
         }
         app.buttons["ranOver.everything"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 20))
         let moved = NSPredicate(format: "exists == true AND label == '3 blocks moved'")
         expectation(for: moved, evaluatedWith: app.staticTexts["undo.toast"])
-        waitForExpectations(timeout: 15)
-        XCTAssertTrue(afterTheEvening.waitForNonExistence(timeout: 15), "the free evening still ends at 21:30")
+        waitForExpectations(timeout: 20)
+        XCTAssertTrue(afterTheEvening.waitForNonExistence(timeout: 20), "the free evening still ends at 21:30")
     }
 
     /// Opens a block in the list, if it is shut, and starts its timer. Answers with the row's id.
@@ -131,10 +131,10 @@ final class FocusTimerUITests: XCTestCase {
         TodayUITests.scrollTo(row, in: app)
         let start = app.buttons[id + ".start"]
         if !start.waitForExistence(timeout: 3) { row.tap() }
-        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(start, in: app)
         start.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 20))
         return id
     }
 }

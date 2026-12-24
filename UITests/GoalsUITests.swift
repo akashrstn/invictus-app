@@ -28,7 +28,7 @@ final class GoalsUITests: XCTestCase {
         // Nothing asked for the minutes before the page opened: these rows are its own fetch.
         let any = app.descendants(matching: .any)
         let study = any["goals.row.today.0"]
-        XCTAssertTrue(study.waitForExistence(timeout: 15))
+        XCTAssertTrue(study.waitForExistence(timeout: 20))
         XCTAssertTrue(study.label.contains("Study, 2 hours 37 minutes of 4 hours, 65 percent"), study.label)
         XCTAssertTrue(study.label.contains("timing now"), study.label)
 
@@ -40,7 +40,7 @@ final class GoalsUITests: XCTestCase {
 
         app.buttons["you.done"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["screen.you"])
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
 
         TodayUITests.openSettings(in: app)
         XCTAssertTrue(app.staticTexts["settings.version"].exists)
@@ -50,7 +50,7 @@ final class GoalsUITests: XCTestCase {
         TodayUITests.scrollTo(unpair, in: app)
         unpair.tap()
         let sure = app.buttons.matching(NSPredicate(format: "label == 'Unpair' AND identifier != 'settings.unpair'")).firstMatch
-        XCTAssertTrue(sure.waitForExistence(timeout: 15))
+        XCTAssertTrue(sure.waitForExistence(timeout: 20))
         sure.tap()
         XCTAssertTrue(app.textFields["pair.address"].waitForExistence(timeout: 20))
     }

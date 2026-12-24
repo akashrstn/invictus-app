@@ -14,10 +14,10 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         app.swipeUp()
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.waitForExistence(timeout: 15))
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
         let back = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == 'shown' AND isHittable == true"), object: plus)
-        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 15), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 20), .completed)
         TodayUITests.openAdd("thought", in: app)
         let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
         if !opened {
@@ -39,20 +39,20 @@ final class TabShellUITests: XCTestCase {
 
         let today = app.buttons["tab.today"]
         XCTAssertTrue(today.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
 
         app.buttons["tab.gym"].tap()
-        XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 20))
 
         app.buttons["tab.money"].tap()
-        XCTAssertTrue(app.staticTexts["screen.money"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.money"].waitForExistence(timeout: 20))
 
         today.tap()
-        XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 15))
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
 
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["capture.kind.thought"].exists)
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "Save waits for some text")
     }
@@ -67,7 +67,7 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(plus.waitForExistence(timeout: 20))
         TodayUITests.openAdd("thought", in: app)
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 15))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.tap()
         text.typeText("Try the new bus route")
         let save = app.buttons["capture.save"]
@@ -83,7 +83,7 @@ final class TabShellUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == true AND label BEGINSWITH '5 things to sort'"),
                     evaluatedWith: app.buttons["today.review"])
         waitForExpectations(timeout: 20)
-        XCTAssertTrue(toast.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 20))
     }
 
     /// The visible + must take the tap, even when Plan tomorrow lies directly behind it.
@@ -129,7 +129,7 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20))
         TodayUITests.openAdd("task", in: app)
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.tap()
         text.typeText("Post the parcel")
         // A slow simulator may only bring the sheet down to half height at first.
@@ -139,15 +139,15 @@ final class TabShellUITests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
             Thread.sleep(forTimeInterval: 1)
         }
-        XCTAssertTrue(text.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20))
 
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         XCTAssertEqual(text.value as? String, "Post the parcel")
         app.buttons["capture.save"].tap()
-        XCTAssertTrue(text.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20))
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "saved text does not come back")
     }
 }

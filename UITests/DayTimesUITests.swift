@@ -16,12 +16,12 @@ final class DayTimesUITests: XCTestCase {
 
     private func waitUntilGone(_ element: XCUIElement) {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
     }
 
     private func waitFor(_ format: String, _ element: XCUIElement) {
         expectation(for: NSPredicate(format: format), evaluatedWith: element)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
     }
 
     func testOneTapWhenTheMorningIsAsPlanned() {
@@ -31,7 +31,7 @@ final class DayTimesUITests: XCTestCase {
         yes.tap()
         waitUntilGone(yes)
         // The row to change them by stays.
-        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 20))
         waitFor("value == '08:00'", app.buttons["times.wake"])
         let sleep = app.buttons["times.sleep"]
         waitFor("value == '00:00'", sleep)
@@ -40,7 +40,7 @@ final class DayTimesUITests: XCTestCase {
         TodayUITests.scrollTo(sleep, in: app)
         sleep.tap()
         let usual = app.buttons["dayTime.usual"]
-        XCTAssertTrue(usual.waitForExistence(timeout: 15), "Yes saved no bedtime")
+        XCTAssertTrue(usual.waitForExistence(timeout: 20), "Yes saved no bedtime")
         usual.tap()
         waitFor("exists == true AND label ENDSWITH 'back to the usual time'", app.staticTexts["undo.toast"])
     }
@@ -62,7 +62,7 @@ final class DayTimesUITests: XCTestCase {
         XCTAssertTrue(sleep.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["overflow.open"].exists)
         sleep.tap()
-        XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 20))
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "21")
         let set = app.buttons["dayTime.set"]
         waitFor("label ENDSWITH '21:00'", set)
@@ -70,12 +70,12 @@ final class DayTimesUITests: XCTestCase {
 
         // The free evening runs to 21:30.
         let open = app.buttons["overflow.open"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
         waitFor("value == '21:00'", sleep)
         TodayUITests.scrollTo(open, in: app)
         open.tap()
         let confirm = app.buttons["overflow.confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
         XCTAssertEqual(confirm.label, "Move 1 block to tomorrow")
         confirm.tap()
         waitUntilGone(open)

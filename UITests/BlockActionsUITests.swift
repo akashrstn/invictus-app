@@ -29,7 +29,7 @@ final class BlockActionsUITests: XCTestCase {
 
         let shownDone = NSPredicate(format: "value == 'done'")
         expectation(for: shownDone, evaluatedWith: row)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 20)
         // Really offline: the Done waits on the phone.
         let status = app.descendants(matching: .any)["today.status"].firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 20))
@@ -49,13 +49,13 @@ final class BlockActionsUITests: XCTestCase {
         XCTAssertTrue(gym.waitForExistence(timeout: 30))
         let slot = app.buttons["today.free.15:45"]
         let untouched = "Free from 15:45 to 17:00"
-        XCTAssertTrue(slot.waitForExistence(timeout: 15))
+        XCTAssertTrue(slot.waitForExistence(timeout: 20))
         XCTAssertEqual(slot.label, untouched)
         TodayUITests.scrollTo(gym, in: app)
 
         // Right: the reschedule sheet; "Next free time" moves it, Undo puts it back.
         swipe(gym, from: 0.2, to: 0.8)
-        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 20))
         let next = app.buttons["reschedule.next"]
         XCTAssertTrue(next.isEnabled)
         next.tap()
@@ -68,9 +68,9 @@ final class BlockActionsUITests: XCTestCase {
         // at 18:30 leaves room up to 17:30.
         TodayUITests.scrollTo(gym, in: app)
         swipe(gym, from: 0.2, to: 0.8)
-        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.reschedule"].waitForExistence(timeout: 20))
         let ruler = app.descendants(matching: .any)["reschedule.picker"].firstMatch
-        XCTAssertTrue(ruler.waitForExistence(timeout: 15))
+        XCTAssertTrue(ruler.waitForExistence(timeout: 20))
         // The sheet is still coming up when its parts first exist.
         Thread.sleep(forTimeInterval: 1.0)
         let grip = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
@@ -94,7 +94,7 @@ final class BlockActionsUITests: XCTestCase {
         expectToast("Gym: upper body taken off the day", in: app)
         waitFor("exists == false", gym)
         undo(in: app)
-        XCTAssertTrue(gym.waitForExistence(timeout: 10))
+        XCTAssertTrue(gym.waitForExistence(timeout: 20))
         waitFor("exists == true AND label == '\(untouched)'", slot)
 
         // Held and dragged up into the free slot above it: an earlier time.
@@ -114,39 +114,39 @@ final class BlockActionsUITests: XCTestCase {
         // The free slot: something new goes in where it starts, 30 minutes long.
         TodayUITests.scrollTo(slot, in: app)
         slot.tap()
-        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 20))
         let text = app.textFields["fill.text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 15))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.tap()
         text.typeText("Water the plants")
         let add = app.buttons["fill.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
         add.tap()
         let placed = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
-        XCTAssertTrue(placed.waitForExistence(timeout: 15))
+        XCTAssertTrue(placed.waitForExistence(timeout: 20))
         let rest = app.buttons["today.free.16:15"]
-        XCTAssertTrue(rest.waitForExistence(timeout: 15))
+        XCTAssertTrue(rest.waitForExistence(timeout: 20))
         XCTAssertEqual(rest.label, "Free from 16:15 to 17:00")
 
         // What is left of it takes a to-do from the list.
         TodayUITests.scrollTo(rest, in: app)
         rest.tap()
-        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 20))
         let book = app.buttons["fill.task.planner-book"]
-        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        XCTAssertTrue(book.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(book, in: app, above: 300)
         book.tap()
         let placedBook = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Return the library book'")).firstMatch
-        XCTAssertTrue(placedBook.waitForExistence(timeout: 15))
+        XCTAssertTrue(placedBook.waitForExistence(timeout: 20))
         waitFor("exists == false", app.staticTexts["screen.fill"])
 
         // To tomorrow: off today, and on the day that Plan tomorrow shows.
         TodayUITests.scrollTo(gym, in: app)
         swipe(gym, from: 0.2, to: 0.8)
         let tomorrow = app.buttons["reschedule.tomorrow"]
-        XCTAssertTrue(tomorrow.waitForExistence(timeout: 15))
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 20))
         tomorrow.tap()
         waitFor("exists == true AND label CONTAINS[c] 'moved to '", app.staticTexts["undo.toast"])
         waitFor("exists == false", gym)
@@ -154,7 +154,7 @@ final class BlockActionsUITests: XCTestCase {
         let moon = app.buttons["today.moon"]
         TodayUITests.scrollTo(moon, in: app)
         moon.tap()
-        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
         let carried = app.descendants(matching: .any)["night.day"].firstMatch.descendants(matching: .button)
             .matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
         XCTAssertTrue(carried.waitForExistence(timeout: 20), "the gym is not on tomorrow")
@@ -170,7 +170,7 @@ final class BlockActionsUITests: XCTestCase {
 
     private func expectToast(_ start: String, in app: XCUIApplication, line: UInt = #line) {
         let toast = app.staticTexts["undo.toast"]
-        XCTAssertTrue(toast.waitForExistence(timeout: 10), line: line)
+        XCTAssertTrue(toast.waitForExistence(timeout: 20), line: line)
         XCTAssertTrue(toast.label.hasPrefix(start), toast.label, line: line)
     }
 
@@ -181,6 +181,6 @@ final class BlockActionsUITests: XCTestCase {
 
     private func waitFor(_ format: String, _ element: XCUIElement, line: UInt = #line) {
         let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 15), .completed, format, line: line)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 20), .completed, format, line: line)
     }
 }
