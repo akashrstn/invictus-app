@@ -61,7 +61,11 @@ final class TodayUITests: XCTestCase {
     static func openAdd(_ kind: String, in app: XCUIApplication) {
         app.buttons["plus"].tap()
         let row = app.buttons["plus." + kind]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // The simulators have been twice as slow as usual: 5 seconds ran out on 24 Dec.
+        if !row.waitForExistence(timeout: 20) {
+            report("the + menu did not open", in: app)
+            XCTFail("the + menu did not open")
+        }
         row.tap()
     }
 
