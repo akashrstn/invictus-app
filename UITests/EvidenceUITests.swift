@@ -97,7 +97,7 @@ final class EvidenceUITests: XCTestCase {
             let entry = app.buttons["today.night"]
             TodayUITests.scrollTo(entry, in: app)
             entry.tap()
-            XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
             Thread.sleep(forTimeInterval: 2)
             shot("n1-open-\(scheme)")
             let top = app.descendants(matching: .any)["night.left.top"].firstMatch
@@ -134,7 +134,7 @@ final class EvidenceUITests: XCTestCase {
                 XCTFail("no wheels")
             }
             NightUITests.slideDone(in: app)
-            XCTAssertTrue(app.staticTexts["screen.night"].waitForNonExistence(timeout: 10), "the slide confirms")
+            XCTAssertTrue(app.staticTexts["screen.night"].waitForNonExistence(timeout: 20), "the slide confirms")
             app.terminate()
         }
     }

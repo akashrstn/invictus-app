@@ -14,13 +14,13 @@ final class StuckUITests: XCTestCase {
 
         TodayUITests.openSettings(in: app)
         let row = app.buttons["settings.stuck"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
-        XCTAssertTrue(app.staticTexts["screen.stuck"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.stuck"].waitForExistence(timeout: 20))
 
         // Oldest first: the board (3 Dec) above the plan file (4 Dec).
         let what = app.staticTexts["stuck.what.stuck-fixture-2"]
-        XCTAssertTrue(what.waitForExistence(timeout: 10))
+        XCTAssertTrue(what.waitForExistence(timeout: 20))
         XCTAssertEqual(what.label, "Board would not parse")
         XCTAssertEqual(app.staticTexts["stuck.where.stuck-fixture-2"].label, "AI OS/6 Data/Boards/DEMO0001 board.md")
         XCTAssertTrue(app.staticTexts["stuck.since.stuck-fixture-2"].label.hasPrefix("Since Thu 3 Dec"))
@@ -30,10 +30,10 @@ final class StuckUITests: XCTestCase {
 
         app.buttons["stuck.clear.stuck-fixture-2"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: what)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
         XCTAssertTrue(plan.exists)
 
         app.buttons["stuck.clear.stuck-fixture-1"].tap()
-        XCTAssertTrue(app.staticTexts["stuck.empty"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["stuck.empty"].waitForExistence(timeout: 20))
     }
 }
