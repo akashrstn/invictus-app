@@ -247,7 +247,7 @@ struct GymDayStrip: View {
                         pick(split.name)
                     } label: {
                         HStack(spacing: Tokens.Space.s1) {
-                            Circle().fill(accent).frame(width: 10, height: 10)
+                            Circle().fill(on ? Tokens.Gym.on : accent).frame(width: 10, height: 10)
                             Text(split.name)
                                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                                 .foregroundStyle(on ? Tokens.Gym.on : palette.ink)

@@ -88,8 +88,9 @@ struct NightView: View {
         .animation(Motion.state(reduceMotion), value: model.undo.toast)
         .task { sendWaitingPicks() }
         .sheet(isPresented: Binding(get: { rescheduleId != nil }, set: { if !$0 { rescheduleId = nil } })) {
+            // Tall enough that "Move to" shows without a drag.
             rescheduleSheet
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.64), .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $slot) { slot in
@@ -543,8 +544,6 @@ struct ToastLine: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         HStack(spacing: Tokens.Space.s3) {
-            // Only when there is something to show: an empty list of actions here kept Undo from being
-            // pressed in Plan tomorrow.
             if let onShowAll {
                 words(palette).accessibilityAction(named: "Show all messages", onShowAll)
             } else {
