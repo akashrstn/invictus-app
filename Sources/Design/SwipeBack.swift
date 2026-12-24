@@ -28,8 +28,8 @@ extension EnvironmentValues {
 
 extension View {
     /// A screen lying over the one it was opened from: on its own paper, and dragged off from the
-    /// left edge of the phone. `back` runs inside the spring that carries the finger's movement on.
-    /// Put the transition after this. Only the top screen listens for the swipe.
+    /// left edge of the phone. The screen slides off on a spring that carries the finger's movement
+    /// on, and `back` runs once it is off. Put the transition after this. Only the top screen listens for the swipe.
     func pushedScreen(paper: Color, isTop: Bool, back: @escaping () -> Void) -> some View {
         modifier(PushedScreen(paper: paper, isTop: isTop, back: back))
     }
@@ -48,6 +48,8 @@ private struct PushedScreen: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isFrontScreen) private var isFrontScreen
     @State private var dragged: CGFloat = 0
+    /// Let go of, and on its way off.
+    @State private var isLeaving = false
 
     func body(content: Content) -> some View {
         content
@@ -55,15 +57,33 @@ private struct PushedScreen: ViewModifier {
             .background(paper.ignoresSafeArea())
             .contentShape(Rectangle())
             .offset(x: dragged)
-            .gesture(EdgePan(isEnabled: isTop && isFrontScreen, moved: { dragged = max(0, $0) }, ended: { distance, velocity, width in
+            .gesture(EdgePan(isEnabled: isTop && isFrontScreen, moved: { if !isLeaving { dragged = max(0, $0) } }, ended: { distance, velocity, width in
+                if isLeaving { return }
                 if SwipeBackRule.goesBack(distance: distance, velocity: velocity, width: width) {
-                    withAnimation(Motion.settle(reduceMotion, speed: velocity, distance: width)) { back() }
+                    leave(velocity: velocity, left: width - distance, width: width)
                 } else {
                     withAnimation(Motion.settle(reduceMotion, speed: -velocity, distance: distance)) { dragged = 0 }
                 }
             }))
             // VoiceOver's two-finger scrub goes back too.
             .accessibilityAction(.escape) { if isTop { back() } }
+    }
+
+    /// The screen slides itself off and is then taken away without an animation. With the slide as
+    /// its transition, SwiftUI now and then kept the screen after it had gone.
+    private func leave(velocity: CGFloat, left: CGFloat, width: CGFloat) {
+        if reduceMotion {
+            withAnimation(Motion.settle(true)) { back() }
+            return
+        }
+        isLeaving = true
+        withAnimation(Motion.settle(false, speed: velocity, distance: left)) { dragged = width }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Motion.settleDuration))
+            var plain = Transaction()
+            plain.disablesAnimations = true
+            withTransaction(plain) { back() }
+        }
     }
 }
 
