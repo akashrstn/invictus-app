@@ -132,7 +132,7 @@ struct MoneyTimelineItem: Identifiable, Equatable {
     let id: String
     let kind: Kind
     let title: String
-    /// The chip: "Late 5 days" "Today", "Tomorrow" or a date such as "Fri 4 Dec".
+    /// The chip: "Late 5 days", "Today", "Tomorrow" or a date such as "Fri 4 Dec".
     let chip: String
     /// Late, or its day has passed: the outlined crimson chip.
     let warns: Bool

@@ -44,7 +44,7 @@ struct RunningOnlyPlaceholder: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             Text(openTimer == nil ? "A session is running" : "Your timer is running")
-                .scaledDisplay(Tokens.Text.xxl, digits: false)
+                .scaledDisplay(Tokens.Text.xxxl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("lock.runningOnly")
