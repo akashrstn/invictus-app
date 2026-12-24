@@ -378,4 +378,27 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(plain.event)
         XCTAssertGreaterThan(ReviewEventSheet.firstMoment(plain, now: now), now)
     }
+
+    /// London times wherever the phone is, and the date as written: 00:30 is not the next night's.
+    func testTheEventSheetSendsTheDayAndTimeItShows() throws {
+        for (date, start) in [("2027-01-14", "13:00"), ("2027-01-01", "00:30"), ("2027-07-14", "23:45")] {
+            let moment = try XCTUnwrap(ReviewEventHint(date: date, start: start, end: nil).startDate)
+            let sent = ReviewEventSheet.parts(of: moment)
+            XCTAssertEqual(sent.date, date)
+            XCTAssertEqual(sent.start, start)
+        }
+        XCTAssertEqual(ReviewEventHint(date: "2027-01-01", start: "00:30", end: nil).startDate, ISOTime.parse("2027-01-01T00:30:00Z"))
+        XCTAssertEqual(ReviewEventHint(date: "2027-07-14", start: "13:00", end: nil).startDate, ISOTime.parse("2027-07-14T12:00:00Z"))
+        XCTAssertNil(ReviewEventHint(date: "14 January", start: "13:00", end: nil).startDate)
+        let plain = ReviewEntry(id: "rvc-2", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: ["event"])
+        let now = try XCTUnwrap(ISOTime.parse("2027-01-13T20:00:00Z"))
+        XCTAssertEqual(ReviewEventSheet.firstMoment(plain, now: now), ISOTime.parse("2027-01-14T09:00:00Z"))
+    }
+
+    func testWhatTheUndoLineSaysAfterAChoice() {
+        XCTAssertEqual(ReviewChoiceRule.doneLine("bin", title: "Ring the dentist"), "Binned: Ring the dentist")
+        XCTAssertEqual(ReviewChoiceRule.doneLine("task", title: "Ring the dentist"), "Added to your to-dos: Ring the dentist")
+        XCTAssertEqual(ReviewChoiceRule.doneLine("event", title: ""), "Added to Events")
+        XCTAssertEqual(ReviewChoiceRule.label("task", summarised: false), "To-do")
+    }
 }
