@@ -31,7 +31,7 @@ struct AutonomyView: View {
                     Button("Done", action: onDone)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                        .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("autonomy.done")
                 }
                 Text("How much each kind of capture does by itself. Summaries are always made; this decides where things are filed.")

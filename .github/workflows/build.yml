@@ -104,10 +104,18 @@ jobs:
           [ "$st" = 0 ] || { context build/build.log; exit 1; }
           if [ -n "$ONLY" ]; then
             echo "debug run: only $ONLY"
-            xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
-              -only-testing:"$ONLY" CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
-            show < build/uitest.log || true
-            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            # As in the full run: once more only when the runner itself failed to start.
+            for try in 1 2; do
+              st=0
+              xcodebuild test-without-building -project Invictus.xcodeproj -scheme Invictus -destination "$DEST" -derivedDataPath build/DD \
+                -only-testing:"$ONLY" CODE_SIGNING_ALLOWED=NO > build/uitest.log 2>&1 || st=$?
+              show < build/uitest.log || true
+              if [ "$try" = 1 ] && [ "$st" != 0 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
+                echo "UI test runner failed to start; trying once more"; continue
+              fi
+              break
+            done
+            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
             [ "$st" = 0 ] || { context build/uitest.log; exit 1; }
             exit 0
           fi
@@ -132,7 +140,7 @@ jobs:
             if [ "$try" = 1 ] && grep -q "failed to initialize for UI testing" build/uitest.log; then
               echo "UI test runner failed to start; trying once more"; continue
             fi
-            grep -n -A100 "screen missing" build/uitest.log | clean | head -n 140
+            grep -n -B45 -A100 "screen missing" build/uitest.log | clean | head -n 190
             context build/uitest.log; exit 1
           done
           [ "$st" = 0 ] || { echo "a unit test failed, see above"; exit 1; }
@@ -159,7 +167,7 @@ jobs:
       # The artifact store is out of reach for some reviewers, so the screenshots are also printed
       # as small JPEGs in base64 between EVIDENCE lines (decode with scripts/evidence-from-log.py).
       - name: Screenshots in the log
-        if: always() && inputs.only == ''
+        if: always()
         continue-on-error: true
         run: |
           mkdir -p build/jpg

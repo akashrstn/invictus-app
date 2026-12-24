@@ -77,7 +77,7 @@ struct WeekView: View {
                 Button("Later") { showingLater = true }
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("week.later")
             }
             if !payload.isEmpty {
@@ -292,7 +292,7 @@ struct WeekCarriedSheet: View {
                 Button("Done", action: onClose)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .frame(minHeight: Tokens.Size.target)
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("weekCarried.close")
             }
             Text("Do it Monday, put it on another day, or drop it.")

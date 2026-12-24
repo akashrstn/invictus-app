@@ -239,6 +239,32 @@ extension View {
     }
 }
 
+/// A button that is only a word (Done, Close, Undo), pressable over the full touch size. A frame set
+/// around such a button does not count: only the word itself would take the press.
+struct TextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension View {
+    /// Paper behind the clock and a short fade under it, so a page never scrolls through the time.
+    func statusBarPaper(_ paper: Color) -> some View {
+        overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                paper.ignoresSafeArea(edges: .top).frame(height: 0)
+                LinearGradient(colors: [paper, paper.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 14)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 // MARK: - Motion
 
 /// One shared set of motion, so everything in the app feels like one material: a press answers in

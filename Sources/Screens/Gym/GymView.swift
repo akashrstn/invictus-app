@@ -238,6 +238,7 @@ struct GymSplitScreen: View {
             // Room for the floating tab bar and the + over the end of the list.
             .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s7 * 2)
         }
+        .statusBarPaper(Tokens.Palette.dark.paper)
     }
 }
 

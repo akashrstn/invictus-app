@@ -187,6 +187,7 @@ struct GymExerciseScreen: View {
             .padding(.top, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s7 * 2)
         }
+        .statusBarPaper(Tokens.Palette.dark.paper)
     }
 
     /// What is still missing from his notes, said plainly (placeholders, not blockers).

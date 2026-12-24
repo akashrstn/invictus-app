@@ -483,7 +483,7 @@ struct NoteBlockView: View {
                 Button("Open in Obsidian") { openURL(url) }
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .frame(minHeight: Tokens.Size.target)
+                    .buttonStyle(TextButtonStyle())
             }
         }
         .padding(.horizontal, Tokens.Space.s3)

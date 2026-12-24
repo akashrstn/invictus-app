@@ -278,6 +278,7 @@ struct TodayView: View {
             withAnimation(Motion.state(reduceMotion)) { showingSearch = true }
             await model.refresh()
         }
+        .statusBarPaper(palette.paper)
         .overlay(alignment: .top) {
             if leadIsAway, let onNowBlock {
                 NowPill(block: onNowBlock, end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
