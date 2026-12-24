@@ -8,6 +8,8 @@ import SwiftUI
 struct ReviewInboxSection: View {
     let needs: [ReviewEntry]
     let done: [SortedCapture]
+    /// Inside Plan tomorrow, which names the section on its fold and shows the Undo line at its foot.
+    var inPlan = false
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -17,16 +19,29 @@ struct ReviewInboxSection: View {
     @State private var editing: ReviewEntry?
     @State private var editTitle = ""
     @State private var eventFor: ReviewEntry?
+    /// The one whose Bin cannot be taken back, asked about first.
+    @State private var binning: ReviewEntry?
+    /// Something was filed from here, so the Undo line shows here: the app's own is behind this sheet.
+    @State private var hasFiled = false
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Text("Review inbox")
-                .scaledFont(Tokens.Text.sm, weight: .semibold)
-                .foregroundStyle(palette.muted)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("night.review.inbox")
+            if !inPlan {
+                Text("Ideas to sort")
+                    .scaledFont(Tokens.Text.sm, weight: .semibold)
+                    .foregroundStyle(palette.muted)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("night.review.inbox")
+                if hasFiled, let toast = model.undo.toast {
+                    ToastLine(text: toast.line, id: "review.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
+                        Haptics.play(.undo)
+                        model.undo.undo()
+                    })
+                    .id(toast.id)
+                }
+            }
             Text(needs.isEmpty ? "Nothing needs you" : "Needs you (\(needs.count))")
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
@@ -53,6 +68,11 @@ struct ReviewInboxSection: View {
             ForEach(SmallTaskRules.areas, id: \.self) { area in
                 Button(area) { chooseTask(item, area: area) }
             }
+        }
+        .confirmationDialog("Bin this? It can't be undone.", isPresented: isPresented($binning), titleVisibility: .visible,
+                            presenting: binning) { item in
+            Button("Bin it", role: .destructive) { bin(item) }
+            Button("Keep it", role: .cancel) {}
         }
         .alert("Change the name", isPresented: isPresented($editing), presenting: editing) { item in
             TextField("Title", text: $editTitle)
@@ -126,9 +146,7 @@ struct ReviewInboxSection: View {
                     editTitle = item.title
                     editing = item
                 }
-                choiceButton("Bin", id: "\(item.id).bin") {
-                    settle(item, .approveDraft(item.id, choice: "bin"))
-                }
+                choiceButton("Bin", id: "\(item.id).bin") { binning = item }
             case ReviewEntry.kindCapture:
                 let suggested = ReviewChoiceRule.suggested(item)
                 if let suggested {
@@ -144,9 +162,7 @@ struct ReviewInboxSection: View {
                 }
             default:
                 choiceButton("Make it a task", id: "\(item.id).task", primary: true) { areaFor = item }
-                choiceButton("Bin", id: "\(item.id).bin") {
-                    settle(item, .resolveReview(item.id, choice: "bin"))
-                }
+                choiceButton("Bin", id: "\(item.id).bin") { binning = item }
             }
         }
     }
@@ -184,8 +200,21 @@ struct ReviewInboxSection: View {
                                    title: title == item.title ? nil : title))
     }
 
+    /// A draft or a carried to-do: the server cannot bring one back.
+    private func bin(_ item: ReviewEntry) {
+        settle(item, item.kind == ReviewEntry.kindDraft ? .approveDraft(item.id, choice: "bin") : .resolveReview(item.id, choice: "bin"))
+    }
+
+    /// A capture can be taken back whatever he chose: it waits here again.
     private func settle(_ item: ReviewEntry, _ draft: ActionDraft) {
-        model.engine?.perform(draft)
+        guard let engine = model.engine else { return }
+        engine.perform(draft)
+        guard item.kind == ReviewEntry.kindCapture, let captureId = item.captureId,
+              let choice = draft.data["choice"] as? String else { return }
+        hasFiled = true
+        model.undo.show(ReviewChoiceRule.doneLine(choice, title: item.title), about: item.title) {
+            engine.perform(.undoCapture(captureId))
+        }
     }
 
     // MARK: - Sorted on its own
@@ -267,7 +296,7 @@ enum ReviewChoiceRule {
     static func label(_ choice: String, summarised: Bool) -> String {
         switch choice {
         case "event": return "Event"
-        case "task": return "Small task"
+        case "task": return "To-do"
         case "thought": return summarised ? "Fleeting" : "Thought"
         case "quote": return summarised ? "Sources" : "Quote"
         case "summary": return "Summarise"
@@ -275,6 +304,17 @@ enum ReviewChoiceRule {
         case "bin": return "Bin"
         default: return choice.capitalized
         }
+    }
+
+    /// "Binned: Ring the dentist". What happened comes first: a long title is cut at its end.
+    static func doneLine(_ choice: String, title: String) -> String {
+        let what: String
+        switch choice {
+        case "bin": what = "Binned"
+        case "keep": what = "Kept"
+        default: what = SortedCapture.line(for: choice)
+        }
+        return title.isEmpty ? what : what + ": " + title
     }
 }
 
@@ -301,8 +341,15 @@ struct ReviewEventSheet: View {
     /// (testers, 5 Dec: it opened on 09:00 although the summary said "Wed 16 Dec, 13:00").
     static func firstMoment(_ item: ReviewEntry, now: Date) -> Date {
         if let named = item.event?.startDate { return named }
-        let base = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
-        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base
+        let base = DayKey.calendar.date(byAdding: .day, value: 1, to: now) ?? now
+        return DayKey.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base
+    }
+
+    /// The day and time as they are sent: the London date and clock, wherever the phone is.
+    static func parts(of moment: Date) -> (date: String, start: String) {
+        let parts = DayKey.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: moment)
+        return (String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0),
+                String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
     }
 
     var body: some View {
@@ -319,6 +366,7 @@ struct ReviewEventSheet: View {
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
                 .accessibilityIdentifier("review.event.title")
             DatePicker("Starts", selection: $when, displayedComponents: [.date, .hourAndMinute])
+                .environment(\.timeZone, DayKey.timeZone)
                 .scaledFont(Tokens.Text.md)
                 .accessibilityIdentifier("review.event.when")
             HStack(spacing: Tokens.Space.s2) {
@@ -326,11 +374,9 @@ struct ReviewEventSheet: View {
                     .buttonStyle(PillButtonStyle(primary: false))
                     .accessibilityIdentifier("review.event.cancel")
                 Button("Add") {
-                    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
-                    let date = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-                    let start = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+                    let picked = ReviewEventSheet.parts(of: when)
                     let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onSave(clean.isEmpty ? item.title : clean, date, start)
+                    onSave(clean.isEmpty ? item.title : clean, picked.date, picked.start)
                 }
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("review.event.add")

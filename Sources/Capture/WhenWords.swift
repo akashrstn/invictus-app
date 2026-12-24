@@ -49,6 +49,9 @@ struct WhenWords: Equatable {
         // A day or a time still in the title: two answers, so none.
         for index in start..<end {
             if namesDay(words[index]) || time(words[index]) != nil { return nil }
+            if namesDate(words[start..<end], at: index) { return nil }
+            // "05/01 14:30". With a day named as well, "1/2 pint tomorrow" is a half.
+            if found.time != nil, found.offset == nil, isSlashDate(words[index]) { return nil }
             if index + 1 < end, let pair = together([words[index], words[index + 1]]), time(pair) != nil { return nil }
         }
         let title = tidy(typed[start..<end])
@@ -120,6 +123,36 @@ struct WhenWords: Equatable {
 
     private static func namesDay(_ word: String) -> Bool {
         ["today", "tonight", "tomorrow"].contains(word) || weekdays.contains(word)
+    }
+
+    private static let months: Set<String> = [
+        "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july",
+        "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
+    ]
+
+    /// A month with a day of it beside it: "5 jan", "jan 5th", "5th of january" or "5jan".
+    private static func namesDate(_ words: ArraySlice<String>, at index: Int) -> Bool {
+        let word = words[index]
+        let number = word.prefix(while: \.isNumber)
+        if !number.isEmpty, isDayNumber(String(number)), months.contains(String(word.dropFirst(number.count))) { return true }
+        guard months.contains(word) else { return false }
+        if index + 1 < words.endIndex, isDayNumber(words[index + 1]) { return true }
+        var before = index - 1
+        if before >= words.startIndex, words[before] == "of" { before -= 1 }
+        return before >= words.startIndex && isDayNumber(words[before])
+    }
+
+    /// "5", "05" or "5th".
+    private static func isDayNumber(_ word: String) -> Bool {
+        guard let match = word.wholeMatch(of: #/(\d{1,2})(?:st|nd|rd|th)?/#), let day = Int(match.1) else { return false }
+        return (1...31).contains(day)
+    }
+
+    /// "05/01" or "5/1/27", day first.
+    private static func isSlashDate(_ word: String) -> Bool {
+        guard let match = word.wholeMatch(of: #/(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?/#),
+              let day = Int(match.1), let month = Int(match.2) else { return false }
+        return (1...31).contains(day) && (1...12).contains(month)
     }
 
     /// The longest piece at the end of the words, with its "at", "on", "this" or "for".

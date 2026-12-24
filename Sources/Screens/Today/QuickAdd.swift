@@ -207,6 +207,7 @@ struct FillSlotSheet: View {
     @Query private var blocks: [Block]
     @State private var text = ""
     @State private var minutes: Int
+    @State private var showingAllTasks = false
     @FocusState private var typing: Bool
 
     init(start: Date, end: Date, onClose: @escaping () -> Void) {
@@ -231,6 +232,13 @@ struct FillSlotSheet: View {
         let placed = Set(stillPlaced.compactMap(\.link))
         return tasks.filter { $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil && $0.deletedAt == nil && !placed.contains($0.title) }
             .sorted { ($0.dueDay ?? "9999", $0.sortRank ?? "") < ($1.dueDay ?? "9999", $1.sortRank ?? "") }
+    }
+
+    /// A long list opens with this many, and a button for the rest.
+    static let firstTasks = 12
+
+    static func listed(_ tasks: [PlannerTask], all: Bool) -> [PlannerTask] {
+        all ? tasks : Array(tasks.prefix(firstTasks))
     }
 
     private var chunks: [NightChunk] {
@@ -281,13 +289,18 @@ struct FillSlotSheet: View {
                 }
                 if !openTasks.isEmpty {
                     group("To-dos", palette: palette) {
-                        ForEach(openTasks.prefix(12)) { task in
+                        ForEach(FillSlotSheet.listed(openTasks, all: showingAllTasks)) { task in
                             ChoiceRow(title: task.title, value: TimelineLayout.durationText(minutes: min(minutes, room)),
                                       symbol: "circle", id: "fill.task.\(task.id)") {
                                 let title = task.title
                                 let block = model.place(taskId: task.id, start: start, minutes: min(minutes, room))
                                 finished(title) { [model] in model.takeOff(block) }
                             }
+                        }
+                        if !showingAllTasks, openTasks.count > FillSlotSheet.firstTasks {
+                            Button("Show all \(openTasks.count)") { showingAllTasks = true }
+                                .buttonStyle(PillButtonStyle(primary: false))
+                                .accessibilityIdentifier("fill.tasks.all")
                         }
                     }
                 }

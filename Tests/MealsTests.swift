@@ -111,6 +111,39 @@ final class MealsTests: XCTestCase {
         XCTAssertTrue(store.localStates.isEmpty)
     }
 
+    /// The next meal takes the answered one's place under the finger.
+    func testASecondTapDoesNotAnswerForTheNextMeal() throws {
+        let store = MealsStore(payload: try decode())
+        var sent: [ActionDraft] = []
+        store.perform = { sent.append($0) }
+        let dinner = try XCTUnwrap(store.next)
+        XCTAssertTrue(store.answerNext(dinner, eaten: true, at: 100))
+        let lunch = try XCTUnwrap(store.next)
+        XCTAssertNotEqual(lunch.id, dinner.id)
+        XCTAssertFalse(store.answerNext(lunch, eaten: true, at: 100.4))
+        XCTAssertFalse(store.answerNext(lunch, eaten: false, at: 100.9))
+        XCTAssertEqual(store.next?.id, lunch.id)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertTrue(store.answerNext(lunch, eaten: false, at: 101.5))
+        XCTAssertNil(sent[1].data["done"], "only an undo says so")
+        XCTAssertNil(store.next)
+    }
+
+    func testAnAnswerCanBeTakenBack() throws {
+        for eaten in [true, false] {
+            let store = MealsStore(payload: try decode())
+            var sent: [ActionDraft] = []
+            store.perform = { sent.append($0) }
+            let dinner = try XCTUnwrap(store.next)
+            store.answerNext(dinner, eaten: eaten, at: 100)
+            store.takeBackAnswer(dinner, eaten: eaten)
+            XCTAssertEqual(store.next?.id, dinner.id)
+            XCTAssertEqual(sent.map(\.type), eaten ? ["ate", "ate"] : ["skip_meal", "skip_meal"])
+            XCTAssertEqual(sent.last?.data["done"] as? Bool, false)
+            XCTAssertTrue(store.answerNext(dinner, eaten: eaten, at: 100.5), "and answered again at once")
+        }
+    }
+
     func testAMealBlockFindsItsMealByRecipe() throws {
         let store = MealsStore(payload: try decode())
         var sent: [ActionDraft] = []

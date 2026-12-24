@@ -153,6 +153,47 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(server.uploadsReceived, 1, "a drained capture is not sent again")
     }
 
+    /// What was typed and not saved outlives the sheet and the app, and is never sent as a capture.
+    func testTypedTextIsKeptUntilItIsSaved() {
+        let outbox = CaptureOutbox(folder: folder)
+        let center = CaptureCenter(outbox: outbox)
+        XCTAssertEqual(center.unsent, "")
+        center.unsent = "Ask about the lab\nand the \u{201C}late\u{201D} mark"
+        center.saveUnsent()
+        XCTAssertEqual(CaptureCenter(outbox: outbox).unsent, "Ask about the lab\nand the \u{201C}late\u{201D} mark")
+        XCTAssertEqual(outbox.count, 0)
+        center.unsent = "  "
+        center.saveUnsent()
+        XCTAssertEqual(CaptureCenter(outbox: outbox).unsent, "")
+    }
+
+    func testAPhotoSaysWhenItCouldNotBeKeptAndWhenItWaits() async throws {
+        let server = FixtureServer()
+        let engine = try makeEngine(on: server)
+        let outbox = CaptureOutbox(folder: folder)
+        let center = CaptureCenter(outbox: outbox)
+        center.engine = engine
+        XCTAssertFalse(center.addImage(Data("not a picture".utf8), fromCamera: false))
+        XCTAssertEqual(outbox.count, 0)
+
+        server.goOffline()
+        XCTAssertTrue(center.addImage(plainImage(), fromCamera: true))
+        XCTAssertEqual(center.waiting, 1)
+        for _ in 0..<200 where center.toast == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(center.toast?.line, CaptureCenter.keptLine)
+        XCTAssertEqual(center.toast?.canUndo, false)
+        center.dismissToast()
+        // Said once, not at every later try.
+        await center.drain()
+        XCTAssertNil(center.toast)
+        XCTAssertEqual(outbox.count, 1)
+
+        server.goOnline()
+        await center.drain()
+        XCTAssertEqual(outbox.count, 0)
+        XCTAssertEqual(server.uploadsReceived, 1)
+    }
+
     func testImageIsPreparedAsAJPEGNoLongerThanTheLimit() throws {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
@@ -377,5 +418,28 @@ final class CaptureTests: XCTestCase {
         let plain = ReviewEntry(id: "rvc-2", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: ["event"])
         XCTAssertNil(plain.event)
         XCTAssertGreaterThan(ReviewEventSheet.firstMoment(plain, now: now), now)
+    }
+
+    /// London times wherever the phone is, and the date as written: 00:30 is not the next night's.
+    func testTheEventSheetSendsTheDayAndTimeItShows() throws {
+        for (date, start) in [("2027-01-14", "13:00"), ("2027-01-01", "00:30"), ("2027-07-14", "23:45")] {
+            let moment = try XCTUnwrap(ReviewEventHint(date: date, start: start, end: nil).startDate)
+            let sent = ReviewEventSheet.parts(of: moment)
+            XCTAssertEqual(sent.date, date)
+            XCTAssertEqual(sent.start, start)
+        }
+        XCTAssertEqual(ReviewEventHint(date: "2027-01-01", start: "00:30", end: nil).startDate, ISOTime.parse("2027-01-01T00:30:00Z"))
+        XCTAssertEqual(ReviewEventHint(date: "2027-07-14", start: "13:00", end: nil).startDate, ISOTime.parse("2027-07-14T12:00:00Z"))
+        XCTAssertNil(ReviewEventHint(date: "14 January", start: "13:00", end: nil).startDate)
+        let plain = ReviewEntry(id: "rvc-2", kind: ReviewEntry.kindCapture, title: "t", line: "l", choices: ["event"])
+        let now = try XCTUnwrap(ISOTime.parse("2027-01-13T20:00:00Z"))
+        XCTAssertEqual(ReviewEventSheet.firstMoment(plain, now: now), ISOTime.parse("2027-01-14T09:00:00Z"))
+    }
+
+    func testWhatTheUndoLineSaysAfterAChoice() {
+        XCTAssertEqual(ReviewChoiceRule.doneLine("bin", title: "Ring the dentist"), "Binned: Ring the dentist")
+        XCTAssertEqual(ReviewChoiceRule.doneLine("task", title: "Ring the dentist"), "Added to your to-dos: Ring the dentist")
+        XCTAssertEqual(ReviewChoiceRule.doneLine("event", title: ""), "Added to Events")
+        XCTAssertEqual(ReviewChoiceRule.label("task", summarised: false), "To-do")
     }
 }

@@ -533,7 +533,7 @@ final class FixtureServer: @unchecked Sendable {
         case "set_day_times":
             dropped = setDayTimesLocked(data)
         case "missed_tomorrow":
-            dropped = missedTomorrowLocked(data)
+            dropped = missedTomorrowLocked(data, actionId: id)
         case "place_task":
             dropped = placeTaskLocked(data, actionId: id)
         case "place_chunks":
@@ -1131,7 +1131,7 @@ final class FixtureServer: @unchecked Sendable {
         }
     }
 
-    private func missedTomorrowLocked(_ data: [String: Any]) -> String? {
+    private func missedTomorrowLocked(_ data: [String: Any], actionId: String) -> String? {
         guard let id = data["block_id"] as? String, let newId = data["new_block_id"] as? String,
               var block = row(in: "blocks", id: id) else { return "no such block" }
         guard (block["kind"] as? String) != "fixed" else { return "fixed block" }
@@ -1146,6 +1146,7 @@ final class FixtureServer: @unchecked Sendable {
                                      minutes: minutes,
                                      title: block["title"] as? String ?? "", kind: block["kind"] as? String ?? "life")
         if dropped != nil { return dropped }
+        undoRows[actionId] = [(table: "blocks", id: newId, before: nil), (table: "blocks", id: id, before: block)]
         block["state"] = "not_needed"
         put(block, in: "blocks")
         return nil

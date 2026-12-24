@@ -312,11 +312,14 @@ struct ReviewEventHint: Codable, Equatable {
     var start: String
     var end: String?
 
-    /// The moment it starts, in the app's calendar.
+    /// The moment it starts, in London. `date` is the calendar date: DayKey.date would put 00:30 on the
+    /// next one.
     var startDate: Date? {
-        let parts = start.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return DayKey.date(day: date, hour: parts[0], minute: parts[1])
+        let day = date.split(separator: "-").compactMap { Int($0) }
+        let time = start.split(separator: ":").compactMap { Int($0) }
+        guard day.count == 3, time.count == 2 else { return nil }
+        let parts = DateComponents(year: day[0], month: day[1], day: day[2], hour: time[0], minute: time[1])
+        return DayKey.calendar.date(from: parts)
     }
 }
 
@@ -440,7 +443,7 @@ struct SortedCapture: Codable, Equatable, Identifiable {
         case "event": return "Added to Events"
         case "thought": return "Saved as a thought"
         case "quote": return "Saved to Sources"
-        case "task": return "Added to Small tasks"
+        case "task": return "Added to your to-dos"
         case "summary": return "Waiting for a summary"
         case "meal": return "Kept for meals"
         default: return "Sorted"

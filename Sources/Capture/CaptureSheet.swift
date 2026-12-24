@@ -30,7 +30,7 @@ enum CaptureStart: String, CaseIterable, Identifiable {
 
 /// The + sheet, live (N6 task 4; design pick 6B, write first): the type switch above the text,
 /// the text area taking the sheet, Save at the foot. A task can take an area (without one it
-/// waits in the review inbox); a screenshot or photo comes from the library or the camera.
+/// waits in Ideas to sort); a screenshot or photo comes from the library or the camera.
 /// A task can also go straight onto a day: he taps When, or types it ("call mum tomorrow 14:30"),
 /// and Add puts it there and leaves the sheet ready for the next one.
 /// Works during the 22:00 lock too: the + stays over the night screen.
@@ -41,6 +41,7 @@ struct CaptureSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @Query private var blocks: [Block]
     @Query private var syncStates: [SyncState]
@@ -55,6 +56,10 @@ struct CaptureSheet: View {
     @State private var text = ""
     @State private var area: String?
     @State private var photo: PhotosPickerItem?
+    /// What happened to a photo, while the sheet stays open.
+    @State private var photoNote: String?
+    /// The kind he last typed as in this sheet. Nil while only the picture choices have been open.
+    @State private var textKind: CaptureKind?
     @State private var showingCamera = false
     @State private var loadingPhoto = false
     @State private var showingWhatToEat = false
@@ -89,6 +94,13 @@ struct CaptureSheet: View {
                         .accessibilityIdentifier("capture.whattoeat")
                 }
                 kindSwitch
+                if let photoNote {
+                    Text(photoNote)
+                        .scaledFont(Tokens.Text.sm)
+                        .foregroundStyle(palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("capture.photo.note")
+                }
                 if kind == .photo {
                     photoChoices
                 } else {
@@ -117,15 +129,25 @@ struct CaptureSheet: View {
             case .image: kind = .photo
             default: break
             }
-            if kind != .photo { textFocused = true }
+            if kind != .photo {
+                textFocused = true
+                textKind = kind
+            }
+            if text.isEmpty { text = model.capture.unsent }
         }
-        .onChange(of: text) { readWords() }
+        .onDisappear { model.capture.saveUnsent() }
+        .onChange(of: text) { _, now in
+            model.capture.unsent = now
+            photoNote = nil
+            readWords()
+        }
         .task(id: text) {
             // A pause in the typing, not every letter, takes a half-typed time away again.
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { draft.settle(today: openDay, now: AppClock.now()) }
         }
         .onChange(of: kind) { _, now in
+            if now != .photo { textKind = now }
             guard now == .task else { return }
             detent = .large
             readWords()
@@ -133,28 +155,43 @@ struct CaptureSheet: View {
         .onChange(of: photo) { _, item in
             guard let item else { return }
             loadingPhoto = true
+            photoNote = nil
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 await MainActor.run {
                     loadingPhoto = false
                     photo = nil
-                    if let data {
-                        model.capture.addImage(data, fromCamera: false)
-                        dismiss()
-                    }
+                    photoAdded(data, fromCamera: false)
                 }
             }
         }
         .fullScreenCover(isPresented: $showingCamera) {
             CameraPicker { data in
                 showingCamera = false
-                if let data {
-                    model.capture.addImage(data, fromCamera: true)
-                    dismiss()
-                }
+                if let data { photoAdded(data, fromCamera: true) }
             }
             .ignoresSafeArea()
         }
+    }
+
+    /// Closes the sheet, unless he has typed something too: a photo never takes his words with it.
+    private func photoAdded(_ data: Data?, fromCamera: Bool) {
+        guard let data, model.capture.addImage(data, fromCamera: fromCamera) else {
+            say("That photo could not be opened. One that is only in iCloud needs a connection.")
+            Haptics.play(.error)
+            return
+        }
+        guard !trimmed.isEmpty, let typed = textKind else {
+            dismiss()
+            return
+        }
+        kind = typed
+        say("Photo added. Your text is still here.")
+    }
+
+    private func say(_ line: String) {
+        photoNote = line
+        AccessibilityNotification.Announcement(line).post()
     }
 
     // MARK: - Onto a day
@@ -336,7 +373,11 @@ struct CaptureSheet: View {
     }
 
     private var kindSwitch: some View {
-        HStack(spacing: Tokens.Space.s1) {
+        // At the largest text sizes three in a row leaves no room for the words.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s1))
+            : AnyLayout(HStackLayout(spacing: Tokens.Space.s1))
+        return layout {
             ForEach(CaptureKind.allCases) { item in
                 let selected = item == kind
                 Button {
@@ -394,34 +435,43 @@ struct CaptureSheet: View {
             Text(areaTitle)
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
-            HStack(spacing: Tokens.Space.s2) {
-                ForEach(SmallTaskRules.areas, id: \.self) { name in
-                    let selected = area == name
-                    Button {
-                        area = selected ? nil : name
-                    } label: {
-                        Text(name)
-                            .scaledFont(Tokens.Text.sm, weight: .semibold)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                            .padding(.horizontal, Tokens.Space.s2)
-                            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                            .background(Capsule().fill(selected ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("capture.area.\(name)")
+            if typeSize.isAccessibilitySize {
+                let half = GridItem(.flexible(), spacing: Tokens.Space.s2)
+                LazyVGrid(columns: [half, half], spacing: Tokens.Space.s2) {
+                    ForEach(SmallTaskRules.areas, id: \.self) { areaChip($0) }
+                }
+            } else {
+                HStack(spacing: Tokens.Space.s2) {
+                    ForEach(SmallTaskRules.areas, id: \.self) { areaChip($0) }
                 }
             }
         }
     }
 
+    private func areaChip(_ name: String) -> some View {
+        let selected = area == name
+        return Button {
+            area = selected ? nil : name
+        } label: {
+            Text(name)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .foregroundStyle(selected ? palette.buttonInk : palette.ink)
+                .padding(.horizontal, Tokens.Space.s2)
+                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                .background(Capsule().fill(selected ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("capture.area.\(name)")
+    }
+
     /// With a time it goes to the to-do list either way; without one the area decides.
     private var areaTitle: String {
         if canPlace, draft.when != .none { return "Area (optional)" }
-        return area == nil ? "Area (or leave it for the review inbox)" : "Area"
+        return area == nil ? "Area (or leave it in Ideas to sort)" : "Area"
     }
 
     private var photoChoices: some View {
@@ -470,6 +520,7 @@ struct CaptureSheet: View {
             return
         }
         model.capture.add(kind: kind, text: trimmed, area: kind == .task ? area : nil)
+        model.capture.unsent = ""
         dismiss()
     }
 }
