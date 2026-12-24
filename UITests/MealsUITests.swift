@@ -57,6 +57,9 @@ final class MealsUITests: XCTestCase {
         let next = app.staticTexts["whattoeat.next"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: next)
         waitForExpectations(timeout: 10)
+        app.buttons["whattoeat.toast.action"].tap()
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: next)
+        waitForExpectations(timeout: 10)
         app.buttons["whattoeat.close"].tap()
     }
 

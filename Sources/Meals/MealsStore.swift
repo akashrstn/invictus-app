@@ -15,6 +15,8 @@ final class MealsStore {
     private(set) var localStates: [String: String] = [:]
 
     @ObservationIgnored var perform: ((ActionDraft) -> Void)?
+    /// When the next meal was last answered, in seconds since the phone started.
+    @ObservationIgnored private var answeredAt: TimeInterval?
 
     init(container: ModelContainer?) {
         let state = container.flatMap { try? SyncState.current(in: $0.mainContext) }
@@ -93,9 +95,27 @@ final class MealsStore {
         perform?(ActionDraft(type: "ate", data: ["id": meal.id, "done": done]))
     }
 
-    func skip(_ meal: PlannedMeal) {
-        localStates[meal.id] = "skipped"
-        perform?(ActionDraft(type: "skip_meal", data: ["id": meal.id]))
+    /// Skipped (or undo with `done: false`).
+    func skip(_ meal: PlannedMeal, done: Bool = true) {
+        localStates[meal.id] = done ? "skipped" : "planned"
+        var data: [String: Any] = ["id": meal.id]
+        if !done { data["done"] = false }
+        perform?(ActionDraft(type: "skip_meal", data: data))
+    }
+
+    /// "Ate it" or "Skip" on the next meal. The one after it takes its place under the finger, so a
+    /// second tap within a second is not an answer about that one. Returns whether this one counted.
+    @discardableResult
+    func answerNext(_ meal: PlannedMeal, eaten: Bool, at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        if let last = answeredAt, uptime - last < 1 { return false }
+        answeredAt = uptime
+        if eaten { ate(meal) } else { skip(meal) }
+        return true
+    }
+
+    func takeBackAnswer(_ meal: PlannedMeal, eaten: Bool) {
+        answeredAt = nil
+        if eaten { ate(meal, done: false) } else { skip(meal, done: false) }
     }
 
     /// "Ate it" from a meal block on the timeline: the planned meal with the block's recipe that
