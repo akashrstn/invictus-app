@@ -65,98 +65,103 @@ struct TabShell: View {
                                               removal: .offset(y: 1100)))
                     .zIndex(1)
             }
-
-            if lock.screen == .runningOnly {
-                VStack {
-                    PlanAfterThisBanner()
-                        .padding(.top, Tokens.Space.s2)
-                    Spacer(minLength: 0)
-                }
-                .allowsHitTesting(false)
-                .zIndex(3)
-            }
-
-            // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
-            if let toast = model.capture.toast {
-                ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
-                    model.capture.undo(toast)
-                })
-                .padding(.horizontal, Tokens.Space.s4)
-                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
-                .transition(.opacity)
-                .zIndex(4)
-            } else if !model.undo.toasts.isEmpty {
-                UndoStack(center: model.undo)
-                .padding(.horizontal, Tokens.Space.s4)
-                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
-                .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
-                .zIndex(4)
-            }
-
-            if showingAdd {
-                // A tap anywhere else closes the menu.
-                Color.black.opacity(0.28)
-                    .ignoresSafeArea()
-                    .onTapGesture { closeAdd() }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                    .zIndex(5)
-                AddMenu { start in
-                    closeAdd()
-                    captureStart = start
-                    showingCapture = true
-                }
-                .accessibilityAction(.escape) { closeAdd() }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, Tokens.Space.s4)
-                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 + Tokens.Space.s2)
-                .ignoresSafeArea(.container, edges: .bottom)
-                .transition(reduceMotion ? .opacity
-                            : .scale(scale: 0.25, anchor: UnitPoint(x: 0.92, y: 1.1)).combined(with: .opacity))
-                .zIndex(6)
-            }
-
-            // The page fades out under the floating row, so nothing shows between the pill and the +.
-            if !tabBar.isHidden && !lock.screen.hidesTabBar {
-                let paper = Tokens.Palette.for(scheme).paper
-                LinearGradient(stops: [.init(color: paper.opacity(0), location: 0),
-                                       .init(color: paper.opacity(0.92), location: 0.5),
-                                       .init(color: paper, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: Tokens.Size.tabbar + Tokens.Space.s4 * 2)
-                    .background(alignment: .bottom) { paper.frame(height: 60).offset(y: 60) }
+        }
+        // The page is under and the row over by structure, not by zIndex: as siblings in one ZStack, some
+        // starts of the app gave a tap on the row to the page under it (24 Dec: Plan tomorrow opened).
+        .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                if lock.screen == .runningOnly {
+                    VStack {
+                        PlanAfterThisBanner()
+                            .padding(.top, Tokens.Space.s2)
+                        Spacer(minLength: 0)
+                    }
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                    .zIndex(1.5)
-            }
+                    .zIndex(3)
+                }
 
-            // One row: the pill and the + beside it (testers, 4 Dec: a + one row above the pill
-            // covered buttons and text on the right edge). It stays at the bottom when the keyboard
-            // opens, so it never sits over a text field's Add button.
-            HStack(alignment: .center, spacing: Tokens.Space.s3) {
-                // Hidden while the timer shows or the lock holds the screen; the + stays.
-                let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
-                FloatingTabBar(selection: $selection)
-                    .frame(maxWidth: .infinity)
-                    .opacity(hideTabs ? 0 : 1)
-                    .allowsHitTesting(!hideTabs && !showingAdd)
-                    .accessibilityHidden(hideTabs)
-                PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture, isOpen: showingAdd) {
-                    if showingAdd {
+                // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
+                if let toast = model.capture.toast {
+                    ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
+                        model.capture.undo(toast)
+                    })
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                    .transition(.opacity)
+                    .zIndex(4)
+                } else if !model.undo.toasts.isEmpty {
+                    UndoStack(center: model.undo)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                    .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
+                    .zIndex(4)
+                }
+
+                if showingAdd {
+                    // A tap anywhere else closes the menu.
+                    Color.black.opacity(0.28)
+                        .ignoresSafeArea()
+                        .onTapGesture { closeAdd() }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                        .zIndex(5)
+                    AddMenu { start in
                         closeAdd()
-                    } else {
-                        Haptics.play(.start)
-                        withAnimation(Motion.settle(reduceMotion)) { showingAdd = true }
+                        captureStart = start
+                        showingCapture = true
+                    }
+                    .accessibilityAction(.escape) { closeAdd() }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 + Tokens.Space.s2)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .transition(reduceMotion ? .opacity
+                                : .scale(scale: 0.25, anchor: UnitPoint(x: 0.92, y: 1.1)).combined(with: .opacity))
+                    .zIndex(6)
+                }
+
+                // The page fades out under the floating row, so nothing shows between the pill and the +.
+                if !tabBar.isHidden && !lock.screen.hidesTabBar {
+                    let paper = Tokens.Palette.for(scheme).paper
+                    LinearGradient(stops: [.init(color: paper.opacity(0), location: 0),
+                                           .init(color: paper.opacity(0.92), location: 0.5),
+                                           .init(color: paper, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                        .background(alignment: .bottom) { paper.frame(height: 60).offset(y: 60) }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                        .zIndex(1.5)
+                }
+
+                // One row: the pill and the + beside it (testers, 4 Dec: a + one row above the pill
+                // covered buttons and text on the right edge). It stays at the bottom when the keyboard
+                // opens, so it never sits over a text field's Add button.
+                HStack(alignment: .center, spacing: Tokens.Space.s3) {
+                    // Hidden while the timer shows or the lock holds the screen; the + stays.
+                    let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
+                    FloatingTabBar(selection: $selection)
+                        .frame(maxWidth: .infinity)
+                        .opacity(hideTabs ? 0 : 1)
+                        .allowsHitTesting(!hideTabs && !showingAdd)
+                        .accessibilityHidden(hideTabs)
+                    PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture, isOpen: showingAdd) {
+                        if showingAdd {
+                            closeAdd()
+                        } else {
+                            Haptics.play(.start)
+                            withAnimation(Motion.settle(reduceMotion)) { showingAdd = true }
+                        }
                     }
                 }
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Space.s4)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                // Over its own menu's shade, so the + (now a cross) closes it.
+                .zIndex(showingAdd ? 6 : 2)
             }
-            .padding(.horizontal, Tokens.Space.s4)
-            .padding(.bottom, Tokens.Space.s4)
-            .ignoresSafeArea(.container, edges: .bottom)
-            .ignoresSafeArea(.keyboard, edges: .bottom)
-            // Over its own menu's shade, so the + (now a cross) closes it.
-            .zIndex(showingAdd ? 6 : 2)
         }
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.settle(reduceMotion), value: model.undo.toasts)
@@ -345,53 +350,30 @@ struct PlusButton: View {
     /// Open into its menu: the + turns to a cross.
     let isOpen: Bool
     let action: () -> Void
-    @State private var lastPress = Date.distantPast
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: press)
+        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action)
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-            // Keep the native control for presses while a scroll is settling. SwiftUI must also
-            // have a real foreground button, rather than a gesture behind the representable:
-            // otherwise a SwiftUI row under the + can win the hit test (Plan tomorrow).
-            .overlay {
-                Button(action: press) {
-                    ZStack {
-                        // A fixed circular hit area; the visible symbol can animate independently.
-                        Circle().fill(Color.clear)
-                        Image(systemName: "plus")
-                            .scaledFont(22, weight: .medium)
-                            // The circle keeps its size, so the + stops growing before it fills it.
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .foregroundStyle(palette.buttonInk)
-                            .rotationEffect(.degrees(isOpen ? 45 : 0))
-                            .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-                            .background(Circle().fill(palette.button))
-                            .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
-                            .opacity(hidden ? 0 : 1)
-                            .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
-                            .animation(Motion.state(reduceMotion), value: hidden)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                // The native control exposes the single accessible Add/Close button.
-                .accessibilityHidden(true)
-            }
             .allowsHitTesting(!hidden)
-    }
-
-    /// One touch can reach both the control and the view behind it: it counts once.
-    private func press() {
-        let now = Date()
-        guard !hidden, now.timeIntervalSince(lastPress) > 0.3 else { return }
-        lastPress = now
-        action()
+            .overlay {
+                Image(systemName: "plus")
+                    .scaledFont(22, weight: .medium)
+                    // The circle keeps its size, so the + stops growing before it fills it.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(palette.buttonInk)
+                    .rotationEffect(.degrees(isOpen ? 45 : 0))
+                    .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
+                    .background(Circle().fill(palette.button))
+                    .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                    .opacity(hidden ? 0 : 1)
+                    .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
+                    .animation(Motion.state(reduceMotion), value: hidden)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }
 
