@@ -81,4 +81,29 @@ final class TabShellUITests: XCTestCase {
         // Sooner than it would go by itself: the press did it.
         XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
     }
+
+    /// The + is over the "Plan tomorrow" row at noon. A tap on it opens the menu, never the row
+    /// (24 Dec: now and then the row took it, just after the app opened).
+    func testATapOnThePlusNeverReachesWhatIsUnderIt() {
+        continueAfterFailure = true
+        for round in 1...6 {
+            let app = XCUIApplication()
+            app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "12:00"]
+            app.launch()
+            let plus = app.buttons["plus"]
+            XCTAssertTrue(plus.waitForExistence(timeout: 30))
+            let row = app.buttons["today.night"]
+            let places = "+ \(plus.frame), row \(row.exists ? "\(row.frame)" : "none")"
+            plus.tap()
+            if !app.buttons["plus.eat"].waitForExistence(timeout: 20) {
+                let night = app.staticTexts["screen.night"].exists
+                let state = plus.exists ? "\(plus.label), \(plus.value as? String ?? "")" : "not there"
+                TodayUITests.picture("plus-round-\(round)")
+                XCTFail("round \(round): no menu; Plan tomorrow open: \(night); the + says: \(state); before: \(places)")
+            } else {
+                XCTAssertFalse(app.staticTexts["screen.night"].exists, "round \(round): the menu and Plan tomorrow both opened")
+            }
+            app.terminate()
+        }
+    }
 }
