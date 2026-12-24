@@ -498,6 +498,27 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(rig.engine.notice)
     }
 
+    /// The screen does not draw the same words again, so it never says a second time that they were seen.
+    func testTheSameNoticeAgainStillClearsItself() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        rig.queue.notice = "Two other blocks are still started"
+        rig.engine.noticeSeen()
+        rig.clock.now = rig.clock.now.addingTimeInterval(8 * 60)
+        rig.queue.notice = "Two other blocks are still started"
+        rig.clock.now = rig.clock.now.addingTimeInterval(8 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice, "ten minutes from the second time")
+        rig.clock.now = rig.clock.now.addingTimeInterval(3 * 60)
+        try await rig.queue.flush()
+        XCTAssertNil(rig.engine.notice)
+        // Another one starts unseen.
+        rig.queue.notice = "Something else"
+        rig.clock.now = rig.clock.now.addingTimeInterval(60 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice)
+    }
+
     /// Locking the phone cancels the task that asked for a sync: the sync still finishes, and nothing
     /// reads as offline.
     func testACancelledCallerDoesNotCutTheSyncOff() async throws {

@@ -196,7 +196,8 @@ final class ActionQueue {
 
     /// One line for the screen when the server dropped something. The screen clears it.
     var notice: String? = nil {
-        didSet { noticeSeenAt = nil }
+        // The same words again are not shown anew, so nothing would say they were seen: count from now.
+        didSet { noticeSeenAt = notice == oldValue && noticeSeenAt != nil ? now() : nil }
     }
     /// A notice clears itself this long after it was first on screen: the change it names is long
     /// settled by then, and a stale line on Today read as a new fault (6 Dec 2026). One he has not
