@@ -110,15 +110,12 @@ struct RescheduleSheet: View {
         let lands = landing(wanted)
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-                SheetHead(title: "Reschedule", detail: "\(title), \(TimelineLayout.durationText(minutes: minutes))",
-                          id: "screen.reschedule")
+                SheetHead(title: title, detail: "Reschedule, \(TimelineLayout.durationText(minutes: minutes))", id: "screen.reschedule")
                     .padding(.bottom, Tokens.Space.s1)
-                ChoiceRow(title: "Next free time", value: nextFree.map { TimelineLayout.clock($0) } ?? "None left",
-                          symbol: "arrow.forward.to.line", id: "reschedule.next", enabled: nextFree != nil) {
-                    if let nextFree { onMove(nextFree) }
-                }
-                if let onTomorrow {
-                    ChoiceRow(title: nextDay, value: "First free time", symbol: "sunrise", id: "reschedule.tomorrow", action: onTomorrow)
+                // Side by side, or one under the other when the words are too long for that.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Tokens.Space.s2) { choices }
+                    VStack(spacing: Tokens.Space.s2) { choices }
                 }
                 VStack(spacing: Tokens.Space.s2) {
                     Text("Move to")
@@ -132,28 +129,54 @@ struct RescheduleSheet: View {
                         .animation(Motion.press(reduceMotion), value: wanted)
                     TimeRuler(start: ruler.start, end: ruler.end, picked: $picked)
                         .accessibilityIdentifier("reschedule.picker")
+                    Text(note(wanted: wanted, lands: lands))
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                        .foregroundStyle(palette.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Tokens.Space.s4)
+                        .accessibilityIdentifier("reschedule.note")
                 }
                 .padding(.vertical, Tokens.Space.s4)
                 .frame(maxWidth: .infinity)
                 .card(RowCorners.outer, fill: palette.paper3)
-                Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "No room left that day") {
+                Button(lands.map { "Move to \(TimelineLayout.clock($0))" } ?? "Move") {
                     if let lands { onMove(lands) }
                 }
                 .buttonStyle(PillButtonStyle())
                 .disabled(lands == nil)
                 .accessibilityIdentifier("reschedule.move")
-                if let lands, let note = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) {
-                    Text(note)
-                        .scaledFont(Tokens.Text.sm)
-                        .foregroundStyle(palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
             .padding(Tokens.Space.s4)
             .padding(.top, Tokens.Space.s4)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(palette.paper.ignoresSafeArea())
+    }
+
+    /// The times one tap away.
+    @ViewBuilder
+    private var choices: some View {
+        Button(nextFree.map { "Next free, \(TimelineLayout.clock($0))" } ?? "No free time left") {
+            if let nextFree { onMove(nextFree) }
+        }
+        .buttonStyle(PillButtonStyle(primary: false))
+        .disabled(nextFree == nil)
+        .accessibilityIdentifier("reschedule.next")
+        if let onTomorrow {
+            Button(nextDay, action: onTomorrow)
+                .buttonStyle(PillButtonStyle(primary: false))
+                .accessibilityHint("The first free time that day")
+                .accessibilityIdentifier("reschedule.tomorrow")
+        }
+    }
+
+    /// What comes of the time on the ruler, said before he presses Move.
+    private func note(wanted: Date, lands: Date?) -> String {
+        guard let lands else { return "No room left that day." }
+        if let moved = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) { return moved }
+        let end = lands.addingTimeInterval(TimeInterval(minutes * 60))
+        return "\(TimelineLayout.clock(lands)) to \(TimelineLayout.clock(end)) is free"
     }
 }
 
@@ -174,7 +197,7 @@ struct RanOverSheet: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 SheetHead(title: "That ran over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
                     .padding(.bottom, Tokens.Space.s1)
-                ChoiceRow(title: "Push everything back", value: "\(everything.minutes) min", symbol: "arrow.down.to.line",
+                ChoiceRow(title: "Push everything back", value: TimelineLayout.durationText(minutes: everything.minutes), symbol: "arrow.down.to.line",
                           id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
                     onPush(.everything)
                 }
@@ -205,6 +228,6 @@ struct RanOverSheet: View {
     /// "Dam case study went into Lunch, which now starts 20 min late."
     static func detail(title: String, push: DayPush) -> String {
         guard let next = push.moves.first?.title ?? push.unplaced.first else { return title }
-        return "\(title) went into \(next), which is now \(push.minutes) min late."
+        return "\(title) went into \(next), which is now \(TimelineLayout.durationText(minutes: push.minutes)) late."
     }
 }

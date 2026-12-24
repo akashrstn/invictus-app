@@ -49,7 +49,7 @@ struct BlockCard: View {
     let role: Role
     let expanded: Bool
     let now: Date
-    /// Start is the screen's primary button only when no block is current.
+    /// On paper, Start is the primary button only when no block is current; on a colour it always is.
     var startIsPrimary = true
     /// The block has steps to tick (RoutinesPayload.hasSteps): it shows Steps.
     var hasSteps = false
@@ -227,7 +227,7 @@ struct BlockCard: View {
             }
             if hasSteps || block.linkType == "routine" {
                 Button("Steps") { actions.openRoutine(block.id) }
-                    .buttonStyle(OnFillButtonStyle(area: block.isFinished ? .neutral : block.area, primary: false))
+                    .buttonStyle(OnFillButtonStyle(area: isSolid ? block.area : .neutral, primary: false))
                     .accessibilityIdentifier("block.\(block.id).steps")
                     .accessibilityLabel("Steps: \(block.title)")
             }
@@ -240,7 +240,7 @@ struct BlockCard: View {
     /// per row at the largest text sizes. A fixed block has no timer, so only Done, once it has begun.
     @ViewBuilder
     private var buttons: some View {
-        let area = block.isFinished ? BlockArea.neutral : block.area
+        let area = isSolid ? block.area : BlockArea.neutral
         if block.isFinished {
             Button(undoTitle) { actions.undo(block.id) }
                 .buttonStyle(OnFillButtonStyle(area: .neutral, primary: false))
@@ -260,7 +260,7 @@ struct BlockCard: View {
                             .accessibilityIdentifier("block.\(block.id).timer")
                     } else {
                         Button("Start") { actions.start(block.id) }
-                            .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary))
+                            .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary || isSolid))
                             .accessibilityIdentifier("block.\(block.id).start")
                     }
                     // N12: a meal block's Done reads "Ate it" (it also marks the meal plan).

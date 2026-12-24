@@ -554,13 +554,23 @@ struct DueSection: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+        VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             Text("Due")
-                .scaledDisplay(Tokens.Text.xl, digits: false)
-                .foregroundStyle(palette.ink)
+                .scaledFont(Tokens.Text.md, weight: .medium)
+                .foregroundStyle(palette.muted)
+                .padding(.leading, Tokens.Space.s1)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.due")
+            rows(palette)
+        }
+    }
+
+    private func rows(_ palette: Tokens.Palette) -> some View {
+        VStack(spacing: 0) {
             ForEach(deadlines, id: \.key) { deadline in
+                if deadline.key != deadlines.first?.key {
+                    RowDivider(leading: Tokens.Space.s4 + 22 + Tokens.Space.s3)
+                }
                 Button { onTick(deadline) } label: {
                     HStack(spacing: Tokens.Space.s3) {
                         ZStack {
@@ -589,6 +599,9 @@ struct DueSection: View {
                         }
                         Spacer(minLength: 0)
                     }
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, Tokens.Space.s3)
                     .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -597,6 +610,7 @@ struct DueSection: View {
                 .accessibilityValue(deadline.ticked ? "ticked" : "not ticked")
             }
         }
+        .card(RowCorners.outer, fill: palette.paper3)
     }
 }
 

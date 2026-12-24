@@ -20,7 +20,7 @@ struct StuckListView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Stuck list")
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.stuck")

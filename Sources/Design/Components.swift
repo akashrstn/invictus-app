@@ -98,31 +98,33 @@ struct HidesPlusWhileScrolling: ViewModifier {
 }
 
 /// Full pill, 48 high. Primary: ink fill with a paper label, one per screen.
-/// Secondary: the same pill with ink at 8%. Dimmed to 40% when disabled.
+/// Secondary: the same pill with ink at 8%, or `pane` on a coloured card. Disabled, either is quiet words on that wash.
 struct PillButtonStyle: ButtonStyle {
     var primary = true
+    var pane: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        PillButtonBody(configuration: configuration, primary: primary)
+        PillButtonBody(configuration: configuration, primary: primary, pane: pane)
     }
 }
 
 private struct PillButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let primary: Bool
+    let pane: Color?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
+        let solid = primary && isEnabled
         configuration.label
             .scaledFont(Tokens.Text.md, weight: .semibold)
-            .foregroundStyle(primary ? palette.buttonInk : palette.ink)
+            .foregroundStyle(solid ? palette.buttonInk : isEnabled ? palette.ink : palette.muted)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
             .padding(.horizontal, Tokens.Space.s4)
-            .background(Capsule().fill(primary ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
+            .background(Capsule().fill(solid ? palette.button : pane ?? palette.ink.opacity(Tokens.Alpha.wash)))
             .contentShape(Capsule())
-            .opacity(isEnabled ? 1 : Tokens.Alpha.disabled)
             .modifier(PressScale(pressed: configuration.isPressed))
     }
 }
@@ -178,6 +180,21 @@ extension View {
     func card(_ radius: CGFloat = Tokens.Radius.card, fill: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(shape.fill(fill)).modifier(CardEdge(shape: shape))
+    }
+}
+
+/// The hairline between two rows of a card, inset on both sides. `leading` starts it at the words, past an icon.
+struct RowDivider: View {
+    var leading: CGFloat = Tokens.Space.s4
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle()
+            .fill(Tokens.Palette.for(scheme).ink.opacity(Tokens.Alpha.rule))
+            .frame(height: 1)
+            .padding(.leading, leading)
+            .padding(.trailing, Tokens.Space.s4)
+            .accessibilityHidden(true)
     }
 }
 

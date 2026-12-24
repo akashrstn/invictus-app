@@ -63,8 +63,7 @@ struct GoalsView: View {
     }
 }
 
-/// "Goals today" ("Goals on Tuesday" for another day's figures) or "Goals this week" with its date on the right and a hairline under it, then the goals in one
-/// card: a soft outer tray and the paper card inside it, corners kept concentric.
+/// "Goals today" ("Goals on Tuesday" for another day's figures) or "Goals this week" with its date on the right, then the goals in one card.
 struct GoalsSection: View {
     let id: String
     let title: String
@@ -73,15 +72,13 @@ struct GoalsSection: View {
     let empty: String
     @Environment(\.colorScheme) private var scheme
 
-    private let inset: CGFloat = 6
-
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
                 Text(title)
-                    .scaledDisplay(Tokens.Text.xl, weight: .semibold, digits: false)
-                    .foregroundStyle(palette.ink)
+                    .scaledFont(Tokens.Text.md, weight: .medium)
+                    .foregroundStyle(palette.muted)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("goals.\(id).title")
                 Spacer(minLength: Tokens.Space.s2)
@@ -91,10 +88,7 @@ struct GoalsSection: View {
                     .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("goals.\(id).date")
             }
-            Rectangle()
-                .fill(palette.ink.opacity(Tokens.Alpha.rule))
-                .frame(height: 1)
-                .accessibilityHidden(true)
+            .padding(.leading, Tokens.Space.s1)
             if goals.isEmpty {
                 Text(empty)
                     .scaledFont(Tokens.Text.md)
@@ -103,23 +97,13 @@ struct GoalsSection: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(goals.enumerated()), id: \.offset) { index, goal in
-                        if index > 0 {
-                            Rectangle()
-                                .fill(palette.ink.opacity(Tokens.Alpha.rule))
-                                .frame(height: 1)
-                                .padding(.leading, Tokens.Space.s4)
-                                .accessibilityHidden(true)
-                        }
+                        if index > 0 { RowDivider() }
                         GoalRow(goal: goal, color: GoalsPalette.color(for: goal.name, palette: palette),
                                 isModule: GoalsPalette.isModule(goal.name))
                             .accessibilityIdentifier("goals.row.\(id).\(index)")
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card - inset, style: .continuous).fill(palette.paper2))
-                .padding(inset)
                 .card(fill: palette.paper3)
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                    .stroke(palette.ink.opacity(Tokens.Alpha.rule * 0.6), lineWidth: 1))
             }
         }
     }

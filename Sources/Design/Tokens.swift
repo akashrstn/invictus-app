@@ -144,7 +144,7 @@ enum Tokens {
     /// Corner radii in points. `pill` is fully round.
     enum Radius {
         static let chip: CGFloat = 10
-        static let card: CGFloat = 22
+        static let card: CGFloat = 24
         static let sheet: CGFloat = 30
         static let pill: CGFloat = 999
     }

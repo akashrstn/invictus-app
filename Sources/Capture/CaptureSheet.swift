@@ -391,37 +391,17 @@ struct CaptureSheet: View {
 
     private var areaChips: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            Text(areaTitle)
-                .scaledFont(Tokens.Text.sm, weight: .semibold)
-                .foregroundStyle(palette.muted)
-            HStack(spacing: Tokens.Space.s2) {
-                ForEach(SmallTaskRules.areas, id: \.self) { name in
-                    let selected = area == name
-                    Button {
-                        area = selected ? nil : name
-                    } label: {
-                        Text(name)
-                            .scaledFont(Tokens.Text.sm, weight: .semibold)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                            .padding(.horizontal, Tokens.Space.s2)
-                            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                            .background(Capsule().fill(selected ? palette.button : palette.ink.opacity(Tokens.Alpha.wash)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("capture.area.\(name)")
-                }
+            HStack {
+                Text("Area")
+                    .fontWeight(.semibold)
+                Spacer(minLength: Tokens.Space.s2)
+                Text("Optional")
             }
+            .scaledFont(Tokens.Text.sm)
+            .foregroundStyle(palette.muted)
+            .accessibilityElement(children: .combine)
+            AreaChips(area: $area) { "capture.area.\($0)" }
         }
-    }
-
-    /// With a time it goes to the to-do list either way; without one the area decides.
-    private var areaTitle: String {
-        if canPlace, draft.when != .none { return "Area (optional)" }
-        return area == nil ? "Area (or leave it for the review inbox)" : "Area"
     }
 
     private var photoChoices: some View {

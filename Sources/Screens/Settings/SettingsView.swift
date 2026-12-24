@@ -30,7 +30,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Settings")
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.settings")
@@ -169,12 +169,7 @@ struct SettingsView: View {
         .card(fill: palette.paper3)
     }
 
-    private var divider: some View {
-        Rectangle()
-            .fill(palette.ink.opacity(Tokens.Alpha.rule))
-            .frame(height: 1)
-            .padding(.leading, Tokens.Space.s4)
-    }
+    private var divider: some View { RowDivider() }
 
     private func linkRow(_ title: String, detail: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

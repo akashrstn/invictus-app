@@ -54,7 +54,7 @@ struct SmallTasksView: View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 Text(plannerMode ? "Tasks" : "Small tasks")
-                    .scaledDisplay(Tokens.Text.xxl, digits: false)
+                    .scaledDisplay(Tokens.Text.xl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(plannerMode ? "screen.tasks" : "screen.smalltasks")
@@ -112,16 +112,7 @@ struct SmallTasksView: View {
                     .accessibilityIdentifier("smalltasks.limit")
             }
             if !plannerMode || selectedList == .todo {
-                VStack(spacing: Tokens.Space.s2) {
-                    HStack(spacing: Tokens.Space.s2) {
-                        areaChip(SmallTaskRules.areas[0])
-                        areaChip(SmallTaskRules.areas[1])
-                    }
-                    HStack(spacing: Tokens.Space.s2) {
-                        areaChip(SmallTaskRules.areas[2])
-                        areaChip(SmallTaskRules.areas[3])
-                    }
-                }
+                AreaChips(area: $area) { "smalltasks.area." + $0.lowercased().replacingOccurrences(of: " ", with: "-") }
             }
             Button("Add", action: add)
                 .buttonStyle(PillButtonStyle())
@@ -156,29 +147,6 @@ struct SmallTasksView: View {
         .card(fill: palette.paper3)
     }
 
-    /// One of the four areas. Selected it is the solid area colour; otherwise the tag tint.
-    private func areaChip(_ name: String) -> some View {
-        let colour = SmallTaskRules.colour(of: name)
-        let selected = area == name
-        return Button {
-            withAnimation(animation) {
-                area = selected ? nil : name
-            }
-        } label: {
-            Text(name)
-                .scaledFont(Tokens.Text.sm, weight: .semibold)
-                .foregroundStyle(selected ? colour.ink(palette) : AreaTag.textColour(colour, palette))
-                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
-                    .fill(selected ? colour.fill(palette) : colour.fill(palette).opacity(Tokens.Alpha.tag)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("smalltasks.area." + name.lowercased().replacingOccurrences(of: " ", with: "-"))
-    }
-
     private func add() {
         guard canAdd, let actions else { return }
         let added: Bool
@@ -205,10 +173,7 @@ struct SmallTasksView: View {
             VStack(spacing: 0) {
                 ForEach(tasks, id: id) { task in
                     if task[keyPath: id] != first[keyPath: id] {
-                        Rectangle()
-                            .fill(palette.ink.opacity(Tokens.Alpha.rule))
-                            .frame(height: 1)
-                            .padding(.leading, Tokens.Space.s4 + 22 + Tokens.Space.s3)
+                        RowDivider(leading: Tokens.Space.s4 + 22 + Tokens.Space.s3)
                     }
                     row(task)
                 }
@@ -349,6 +314,42 @@ struct RoundTick: View {
             }
         }
         .frame(width: 22, height: 22)
+    }
+}
+
+/// The four areas to choose from: a tap picks one, a second tap lets it go. Picked, it is the solid area colour.
+struct AreaChips: View {
+    @Binding var area: String?
+    let id: (String) -> String
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
+            : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
+        layout {
+            ForEach(SmallTaskRules.areas, id: \.self) { name in
+                let colour = SmallTaskRules.colour(of: name), on = area == name
+                Button {
+                    withAnimation(Motion.press(reduceMotion)) { area = on ? nil : name }
+                } label: {
+                    Text(name)
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(on ? colour.ink(palette) : palette.ink)
+                        .padding(.horizontal, Tokens.Space.s2)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                        .background(Capsule().fill(on ? colour.fill(palette) : palette.ink.opacity(Tokens.Alpha.wash)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier(id(name))
+            }
+        }
     }
 }
 
