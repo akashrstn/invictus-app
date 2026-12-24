@@ -51,5 +51,10 @@ jobs:
             xcrun swiftc "${FLAGS[@]}" "${TESTING[@]}" -module-name InvictusUITests -typecheck @/tmp/tc/uitests.txt > /tmp/tc/uitests.log 2>&1 || st=1
             grep -hE 'error:' /tmp/tc/tests.log /tmp/tc/uitests.log | sort -u | head -n 200
           fi
+          # With two optional closures, one after the brackets can land on the wrong one: Undo did nothing
+          # for that reason. Swift only warns, so it fails here.
+          if grep -h 'unlabeled trailing closure' /tmp/tc/*.log | sort -u | grep .; then
+            echo "::error::Name the closure in the call above."; st=1
+          fi
           [ "$st" = 0 ] && echo "type check: clean"
           exit $st

@@ -54,6 +54,7 @@ final class QuickAddUITests: XCTestCase {
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30")
         app.buttons["capture.added.action"].tap()
+        XCTAssertTrue(app.buttons["capture.added.action"].waitForNonExistence(timeout: 2.5), "Undo did nothing")
 
         // The next one, without closing the sheet.
         type("Post a parcel 19:15", in: app)

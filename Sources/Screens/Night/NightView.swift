@@ -151,10 +151,10 @@ struct NightView: View {
     private var foot: some View {
         VStack(spacing: Tokens.Space.s2) {
             if let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil) {
+                ToastLine(text: toast.line, id: "night.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
                     Haptics.play(.undo)
                     model.undo.undo()
-                }
+                })
                 .id(toast.id)
                 .padding(.horizontal, Tokens.Space.s4)
                 .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
@@ -536,6 +536,7 @@ struct ToastLine: View {
     let text: String
     var id = "toast"
     var actionTitle: String? = nil
+    /// Always passed by name: a closure after the brackets would go to `onShowAll`, and the button do nothing.
     var action: () -> Void = {}
     /// Older messages wait behind this one: VoiceOver's way to them.
     var onShowAll: (() -> Void)? = nil

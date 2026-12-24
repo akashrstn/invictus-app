@@ -78,7 +78,7 @@ final class TabShellUITests: XCTestCase {
         let undo = app.buttons["capture.toast.action"]
         XCTAssertTrue(undo.exists)
         undo.tap()
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: toast)
-        waitForExpectations(timeout: 10)
+        // Sooner than it would go by itself: the press did it.
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 2.5), "Undo did nothing")
     }
 }
