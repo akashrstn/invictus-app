@@ -150,6 +150,38 @@ final class GymUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
+    // TEMPORARY (24 Dec): the exercise screen was once still there after the second swipe back.
+    func testManySwipesBack() {
+        continueAfterFailure = true
+        var missed: [String] = []
+        for round in 1...15 {
+            let app = launch()
+            press(app.buttons["gym.next.start"], in: app)
+            XCTAssertTrue(app.buttons["gym.set.1"].shows(within: 5))
+            press(app.buttons["gym.set.1"], in: app)
+            let log = app.staticTexts["screen.gym.log"], exercise = app.staticTexts["screen.gym.exercise"]
+            XCTAssertTrue(appears(log, in: app))
+            swipeFromEdge(app, to: 0.15)
+            swipeFromEdge(app, to: 0.9)
+            if !log.waitForNonExistence(timeout: 5) { missed.append(left("log", round, in: app)) }
+            swipeFromEdge(app, to: 0.9)
+            if !exercise.waitForNonExistence(timeout: 5) { missed.append(left("exercise", round, in: app)) }
+            app.terminate()
+        }
+        XCTAssertEqual(missed, [], "screens left after a swipe back, out of 15 starts")
+    }
+
+    /// Where the left-over screen lies, whether the page under it is back, and whether it stays.
+    private func left(_ screen: String, _ round: Int, in app: XCUIApplication) -> String {
+        let label = app.staticTexts["screen.gym.\(screen)"]
+        let frame = label.exists ? "\(label.frame)" : "gone by now"
+        let start = app.buttons["gym.next.start"]
+        let below = start.exists ? "page back, hittable \(start.isHittable)" : "page not back"
+        print("screen missing: round \(round)\n\(app.debugDescription)")
+        let stays = !label.waitForNonExistence(timeout: 20)
+        return "round \(round): \(screen) at \(frame), \(below), still there after 20 s: \(stays)"
+    }
+
     func testUseTheSuggestedTarget() {
         let app = launch()
         press(app.buttons["gym.split.Pull"], in: app)
