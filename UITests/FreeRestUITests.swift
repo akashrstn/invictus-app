@@ -18,7 +18,7 @@ final class FreeRestUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, line: line)
     }
 
-    /// The gym comes off, the evening stays, and the missed meal stops asking;
+    /// The gym comes off, the daily routine and the evening stay, and the missed meal stops asking;
     /// one button brings the gym back.
     func testFreeTheRestAndBringItBack() {
         let app = XCUIApplication()
@@ -40,7 +40,10 @@ final class FreeRestUITests: XCTestCase {
         FreeRestUITests.slide(in: app)
 
         XCTAssertTrue(app.staticTexts["rest.title"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["rest.next"].label, "Next is Free evening at 20:00.")
+        let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.staticTexts["rest.title"])
+        XCTAssertEqual(XCTWaiter.wait(for: [seen], timeout: 20), .completed, "the page goes up to the card")
+        // The laundry is part of a routine he does every day, so it stays.
+        XCTAssertEqual(app.staticTexts["rest.next"].label, "Next is Laundry and tidy up at 18:30.")
         waitGone(title)
         waitGone(app.buttons["today.replan"])
         XCTAssertFalse(button.exists)
