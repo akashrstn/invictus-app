@@ -123,9 +123,9 @@ final class NightUITests: XCTestCase {
         // The earlier pick is on the day (10:00), so its row has gone.
         waitGone(app.buttons["night.chunk.cmoda-03"])
 
-        place("night.chunk.cmodb-01", says: "Module B: lab write-up intro at 08:15", in: app)
-        place("night.chunk.guitar-02", says: "Guitar: second chord shape at 08:45", in: app)
-        place("night.task.planner-book", says: "Return the library book at 09:30", in: app)
+        place("night.chunk.cmodb-01", says: "Module B: lab write-up intro is at 08:15.", in: app)
+        place("night.chunk.guitar-02", says: "Guitar: second chord shape is at 08:45.", in: app)
+        place("night.task.planner-book", says: "Return the library book is at 09:30.", in: app)
 
         NightUITests.slideDone(in: app)
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
@@ -147,14 +147,14 @@ final class NightUITests: XCTestCase {
         let app = launch(NightUITests.planned)
         openNight(app)
         waitGone(app.buttons["night.chunk.cmoda-03"])
-        place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
+        place("night.task.planner-book", says: "Return the library book is at 08:15.", in: app)
         app.buttons["night.toast.action"].tap()
         if !app.buttons["night.task.planner-book"].waitForExistence(timeout: 15) {
             TodayUITests.report("the to-do did not come back", in: app)
             XCTFail("the to-do does not wait again")
         }
         // It can go on again.
-        place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
+        place("night.task.planner-book", says: "Return the library book is at 08:15.", in: app)
     }
 
     /// Swiped off the day, a to-do waits on the list again (a "not needed" one would be on none).
@@ -162,7 +162,7 @@ final class NightUITests: XCTestCase {
         let app = launch(NightUITests.planned)
         openNight(app)
         waitGone(app.buttons["night.chunk.cmoda-03"])
-        place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
+        place("night.task.planner-book", says: "Return the library book is at 08:15.", in: app)
         let card = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Return the library book'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20))
