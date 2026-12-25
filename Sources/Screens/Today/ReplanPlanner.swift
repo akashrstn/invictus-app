@@ -30,6 +30,8 @@ struct ReplanPlanner {
         var state: String
         var isFixed: Bool
         var onBoard: Bool
+        /// A to-do or a routine: taken off, it is still on its list.
+        var isListed = false
 
         var length: TimeInterval { end.timeIntervalSince(start) }
         var minutes: Int { Int((length / 60).rounded()) }
@@ -61,11 +63,28 @@ struct ReplanPlanner {
     let now: Date
     /// No Now slot may end after this (the app keeps to midnight; the server allows 04:00).
     let latestEnd: Date
+    /// Asked about, but on now and not started: they stay unless he says otherwise.
+    let onNow: Set<String>
+    /// The ones Today calls missed; nil: all it asks about.
+    let missed: Set<String>?
+    /// The timer that runs, with the time it takes, wherever its block was planned.
+    let running: Running?
 
-    init(items: [Item], now: Date, latestEnd: Date) {
+    struct Running: Equatable {
+        let title: String
+        let start: Date
+        let end: Date
+    }
+
+    /// `now` counts in whole minutes, as the sheet's clock does, so the slot he taps is the one it showed.
+    init(items: [Item], now: Date, latestEnd: Date, onNow: Set<String> = [], missed: Set<String>? = nil,
+         running: Running? = nil) {
         self.items = items.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
-        self.now = now
+        self.now = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
         self.latestEnd = latestEnd
+        self.onNow = onNow
+        self.missed = missed
+        self.running = running
     }
 
     /// The blocks to ask about: planned (not started, not finished), not fixed, and their start
@@ -80,9 +99,12 @@ struct ReplanPlanner {
         return Date(timeIntervalSinceReferenceDate: (seconds / ReplanPlanner.step).rounded(.up) * ReplanPlanner.step)
     }
 
-    /// Now for every block (the starting point for `suggestedChoices`).
+    /// Now, but Keep for the block that is on now. Also what a block that joins an open sheet starts on.
+    func usualChoice(for id: String) -> ReplanChoice { onNow.contains(id) ? .keep : .now }
+
+    /// The usual choice for every block (the starting point for `suggestedChoices`).
     func defaultChoices() -> [String: ReplanChoice] {
-        Dictionary(uniqueKeysWithValues: affected.map { ($0.id, ReplanChoice.now) })
+        Dictionary(uniqueKeysWithValues: affected.map { ($0.id, usualChoice(for: $0.id)) })
     }
 
     /// What the sheet opens on, so accepting it is two taps: Now where it fits, in his order;
@@ -99,29 +121,36 @@ struct ReplanPlanner {
         return choices
     }
 
-    /// What each affected block's choice comes to. Now blocks are placed in order into the free
-    /// time from `earliest`, each after the one before (his order is kept), around everything
-    /// still on the day; a gap too short is skipped, an exact fit is used.
+    /// The choices a sheet opened again starts on: today's suggestion, and what he had changed himself.
+    static func reopened(_ suggested: [String: ReplanChoice], earlier: [String: ReplanChoice],
+                         suggestedThen: [String: ReplanChoice]) -> [String: ReplanChoice] {
+        var choices = suggested
+        for (id, choice) in earlier where choices[id] != nil && suggestedThen[id] != choice { choices[id] = choice }
+        return choices
+    }
+
+    /// What each affected block's choice comes to. Now blocks take the first free time that fits, in
+    /// his order, around everything still on the day; an exact fit is used. A later, shorter block may
+    /// go into an earlier gap that the ones before it did not fit; otherwise his order is kept.
     func preview(_ choices: [String: ReplanChoice]) -> [Entry] {
         let asked = affected
-        let leaving = Set(asked.filter { (choices[$0.id] ?? .now) != .keep }.map(\.id))
+        let leaving = Set(asked.filter { (choices[$0.id] ?? usualChoice(for: $0.id)) != .keep }.map(\.id))
         var taken: [(Date, Date)] = items
             .filter { !leaving.contains($0.id) && ($0.state == Block.statePlanned || $0.state == Block.stateStarted) }
             .map { ($0.start, $0.end) }
-        var cursor = earliest
+        if let running { taken.append((running.start, running.end)) }
         var entries: [Entry] = []
         for item in asked {
-            let choice = choices[item.id] ?? .now
+            let choice = choices[item.id] ?? usualChoice(for: item.id)
             switch choice {
             case .keep:
                 entries.append(Entry(item: item, choice: choice, destination: .stays))
             case .later:
                 entries.append(Entry(item: item, choice: choice, destination: .off(onBoard: item.onBoard)))
             case .now:
-                if let start = ReplanPlanner.firstFit(length: item.length, from: cursor, taken: taken, latestEnd: latestEnd) {
+                if let start = ReplanPlanner.firstFit(length: item.length, from: earliest, taken: taken, latestEnd: latestEnd) {
                     let end = start.addingTimeInterval(item.length)
                     taken.append((start, end))
-                    cursor = end
                     entries.append(Entry(item: item, choice: choice, destination: .slot(start: start, end: end)))
                 } else {
                     entries.append(Entry(item: item, choice: choice, destination: .noRoom))
@@ -216,6 +245,7 @@ struct ReplanPlanner {
             var around: [(title: String, start: Date, end: Date)] = items
                 .filter { !leaving.contains($0.id) && $0.state != Block.stateNotNeeded }
                 .map { ($0.title, $0.start, $0.end) }
+            if let running { around.append((running.title, running.start, running.end)) }
             for other in entries where other.id != entry.id {
                 if case let .slot(s, e) = other.destination { around.append((other.item.title, s, e)) }
             }
@@ -231,9 +261,12 @@ struct ReplanPlanner {
         case .noRoom:
             return "Needs \(ReplanPlanner.lengthText(minutes: entry.item.minutes)) and no gap that long is left today. Choose Later or Keep."
         case .off(let onBoard):
-            return onBoard ? "Off today. Its board offers it again tonight." : "Off today. It has no board, so it is not offered again."
+            if onBoard { return "Off today. Its board offers it again tonight." }
+            return entry.item.isListed ? "Off today. A to-do stays on your list, and a daily routine comes back tomorrow."
+                : "Off today. It is on no list, so it is not offered again."
         case .stays:
-            return "Shown as missed. Nothing moves."
+            let isMissed = missed?.contains(entry.item.id) ?? true
+            return isMissed ? "Shown as missed. Nothing moves." : "Not missed yet. Nothing moves."
         }
     }
 
@@ -250,19 +283,31 @@ extension ReplanPlanner.Item {
         guard let start = block.start, let end = block.end else { return nil }
         self.init(id: block.id, title: block.title, start: start, end: end,
                   startText: block.startAt, endText: block.endAt, state: block.state,
-                  isFixed: block.kind == "fixed", onBoard: block.chunkId != nil)
+                  isFixed: block.kind == "fixed", onBoard: block.chunkId != nil, isListed: block.linkType == "routine")
     }
 }
 
 extension ReplanPlanner {
     /// The planner for a day's cached blocks. Now slots end by midnight, or by his bedtime when that is
     /// later; once both have gone, by the day's own end at 04:00.
-    static func forDay(_ blocks: [Block], day: String, now: Date, bedtime: Date? = nil) -> ReplanPlanner {
-        let items = blocks.filter { $0.day == day }.compactMap(Item.init)
+    static func forDay(_ blocks: [Block], day: String, now: Date, bedtime: Date? = nil,
+                       timer: FocusTimerState? = nil) -> ReplanPlanner {
+        let held = blocks.filter { $0.day == day }
+        let items = held.compactMap(Item.init)
+        // The words Today uses. A block waiting behind one he started is neither missed nor on now, and
+        // it is for him to move, so it opens on Now like the missed ones.
+        let summary = NowSummary.make(held, now: now, timer: timer)
+        var onNow: Set<String> = []
+        if summary.isCurrentLead, !summary.isHis {
+            onNow = Set(items.filter { $0.start <= now && now < $0.end }.map(\.id))
+        }
+        // To the next 5 minute mark, where slots start.
+        let running = timer.map { Running(title: $0.title, start: $0.startedAt, end: DayMoves.roundedUp($0.endsAt)) }
         // Hours before 04:00 belong to the day key, so 00:00 is the midnight that ends it.
         let midnight = DayKey.date(day: day, hour: 0, minute: 0) ?? now.addingTimeInterval(24 * 3600)
         let end = QuickWhen.end(of: day, after: now)
         let usual = min(max(midnight, bedtime ?? midnight), end)
-        return ReplanPlanner(items: items, now: now, latestEnd: max(now < usual ? usual : end, now))
+        return ReplanPlanner(items: items, now: now, latestEnd: max(now < usual ? usual : end, now),
+                             onNow: onNow, missed: Set(summary.missed), running: running)
     }
 }

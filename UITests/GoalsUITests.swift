@@ -44,5 +44,14 @@ final class GoalsUITests: XCTestCase {
 
         TodayUITests.openSettings(in: app)
         XCTAssertTrue(app.staticTexts["settings.version"].exists)
+
+        // Unpair asks first, then the phone is back on pairing.
+        let unpair = app.buttons["settings.unpair"]
+        TodayUITests.scrollTo(unpair, in: app)
+        unpair.tap()
+        let sure = app.buttons.matching(NSPredicate(format: "label == 'Unpair' AND identifier != 'settings.unpair'")).firstMatch
+        XCTAssertTrue(sure.shows(within: 20))
+        sure.tap()
+        XCTAssertTrue(app.textFields["pair.address"].shows(within: 20))
     }
 }

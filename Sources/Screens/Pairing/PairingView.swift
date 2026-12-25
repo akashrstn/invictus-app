@@ -39,7 +39,7 @@ struct PairingView: View {
 
                 step(1, "Server address") { addressField }
                 step(2, "Code") { codeSection }
-                step(3, "Pair") { pairSection }
+                pairSection
             }
             .padding(Tokens.Space.s4)
             .padding(.top, Tokens.Space.s5)

@@ -93,19 +93,18 @@ struct NightNote: View {
     }
 }
 
-/// A change the server turned down, else offline with what waits: Today's own line is behind
-/// this screen.
+/// A change the server turned down, else offline with what waits: the app's own line and Today's
+/// are behind this screen.
 struct NightStatus: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let engine = model.engine {
-            if let notice = engine.notice {
-                StatusLine(text: notice, symbol: "exclamationmark.circle", identifier: "night.notice", warning: true,
-                           onTap: { withAnimation(Motion.state(reduceMotion)) { engine.notice = nil } })
+            // Under the 22:00 lock this screen is not a sheet, so the shell's line is above it.
+            if engine.notice != nil, !model.lockHoldsScreen {
+                RefusalLine(engine: engine, id: "night.notice")
             } else if engine.isOffline {
-                StatusLine(text: NightStatus.offlineLine(waiting: engine.queue.pendingCount), symbol: "wifi.slash",
+                StatusLine(text: NightStatus.offlineLine(waiting: engine.queue.pendingCount + model.capture.waiting), symbol: "wifi.slash",
                            identifier: "night.status")
             }
         }
@@ -172,7 +171,8 @@ struct NightWaitingRow: View {
             .accessibilityLabel("Pick a time for \(row.title)")
             .accessibilityIdentifier("night.\(row.id).time")
         }
-        .card(fill: area.fill(palette))
+        // A to-do has no area: paper, so its muted words read.
+        .card(fill: area == .neutral ? palette.paper3 : area.fill(palette))
     }
 }
 
@@ -322,7 +322,7 @@ struct NightFoldCard<Content: View>: View {
     }
 }
 
-/// Today in review: what is left over, each to tick off or carry over to the planned day, then
+/// Today in review: what is not done (some of it may still be ahead), each to tick off or carry over to the planned day, then
 /// what was done.
 struct NightReviewList: View {
     let done: [NightPlan.Past]
@@ -333,7 +333,7 @@ struct NightReviewList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            group("Left over", items: left, id: "left") { leftRow($0) }
+            group("Not done", items: left, id: "left") { leftRow($0) }
             group("Done", items: done, id: "done") { doneRow($0) }
         }
     }

@@ -53,6 +53,23 @@ extension BlockArea {
     }
 }
 
+/// The light's own time: it stands still while the light is out of sight.
+private final class LightClock {
+    private var restedAt: TimeInterval?
+    private var skipped: TimeInterval = 0
+
+    func time(_ now: TimeInterval, resting: Bool) -> TimeInterval {
+        if resting {
+            let at = restedAt ?? now
+            restedAt = at
+            return at - skipped
+        }
+        if let at = restedAt { skipped += now - at }
+        restedAt = nil
+        return now - skipped
+    }
+}
+
 /// One soft body of coloured light that rises from the foot of a card and slowly drifts. It is the
 /// only glow in the app and it stays inside the thing it belongs to: the block on now. On the dark
 /// paper nothing bright reaches the upper part, where the words are.
@@ -70,6 +87,7 @@ struct AreaLight: View, Animatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
     @Environment(\.isFrontScreen) private var isFront
+    @State private var clock = LightClock()
 
     init(hue: LightHue, level: Double, flood: Double = 0, moving: Bool = true, overPage: Bool = false) {
         self.hue = hue
@@ -92,9 +110,10 @@ struct AreaLight: View, Animatable {
     }
 
     var body: some View {
-        let still = !moving || reduceMotion || isSnapshot || !isFront
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { context in
-            mesh(at: still ? 4 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
+        let still = !moving || reduceMotion || isSnapshot
+        // Out of sight it stops where it is, so it does not jump when it is seen again.
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still || !isFront)) { context in
+            mesh(at: still ? 4 : clock.time(context.date.timeIntervalSinceReferenceDate, resting: !isFront).truncatingRemainder(dividingBy: 3600))
         }
         .overlay { grain }
         .allowsHitTesting(false)

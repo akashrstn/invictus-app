@@ -19,6 +19,7 @@ final class QuickAddUITests: XCTestCase {
         let task = app.buttons["capture.kind.task"]
         XCTAssertTrue(task.shows(within: 20))
         task.tap()
+        XCTAssertTrue(task.wait(for: \.isSelected, toEqual: true, timeout: 20))
         return app
     }
 
@@ -30,7 +31,7 @@ final class QuickAddUITests: XCTestCase {
     }
 
     private func waitForLabel(_ label: String, of element: XCUIElement) {
-        expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: element)
+        expectation(for: NSPredicate(format: "exists == true AND label == %@", label), evaluatedWith: element)
         waitForExpectations(timeout: 20)
     }
 
@@ -54,7 +55,11 @@ final class QuickAddUITests: XCTestCase {
         XCTAssertTrue(toast.shows(within: 20))
         XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30")
         app.buttons["capture.added.action"].tap()
-        XCTAssertTrue(app.buttons["capture.added.action"].waitForNonExistence(timeout: 2.5), "Undo did nothing")
+        // The time is free again: another one can have it. (Taken, it would land after it.)
+        type("Post a letter tomorrow 14:30 20 min", in: app)
+        waitForLabel("Tomorrow, 14:30 to 14:50", of: line)
+        add.tap()
+        waitForLabel("Post a letter is on tomorrow at 14:30", of: toast)
 
         // The next one, without closing the sheet.
         type("Post a parcel 19:15", in: app)

@@ -22,14 +22,31 @@ final class SyncEngine {
     private(set) var isSyncing = false
     /// The night screen's data from the last sync (kept in SyncState, so it shows offline).
     private(set) var night: NightPayload = .empty
+    /// The welcome back after a gap, while there is one (kept in SyncState too).
+    private(set) var restart: RestartPayload?
 
     let queue: ActionQueue
+
+    /// The review inbox without what he has already dealt with here: the list, and every count of it.
+    var toSort: [ReviewEntry] {
+        let choices = queue.reviewChoices
+        return night.reviewItems.filter { !choices.covers($0) }
+    }
+
+    /// What was sorted on its own, without the ones he has undone here.
+    var sortedAlone: [SortedCapture] {
+        let choices = queue.reviewChoices
+        return night.sorted.filter { !choices.undone.contains($0.id) }
+    }
 
     /// One line for the screen when the server dropped an action. The screen clears it.
     var notice: String? {
         get { queue.notice }
         set { queue.notice = newValue }
     }
+
+    /// The notice is in front of him: from now on it may clear itself.
+    func noticeSeen() { queue.noticeSeen() }
 
     private let context: ModelContext
     /// Kept so the store outlives its context: a context whose container is gone crashes.
@@ -43,6 +60,8 @@ final class SyncEngine {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
+    /// Called with the focus timers a sync brings (FocusTimerController takes them).
+    @ObservationIgnored var onTimers: (@MainActor ([TimerRow]) -> Void)?
     /// Called with each gym object a sync brings (GymStore takes it).
     @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
     /// Called with each routines object a sync brings (RoutinesStore takes it, N11).
@@ -62,6 +81,7 @@ final class SyncEngine {
         let saved = (try? context.fetch(FetchDescriptor<SyncState>()))?.first
         self.lastSyncedAt = saved?.lastSyncedAt
         self.night = NightPayload.fromCache(saved?.nightJSON)
+        self.restart = RestartPayload.fromCache(saved?.restartJSON)
     }
 
     // MARK: - Sync
@@ -86,7 +106,11 @@ final class SyncEngine {
             rerun = false
             pendingForce = false
             pendingFull = false
-            await syncOnce(force: passForce, full: passFull)
+            // In a task of its own: locking the phone cancels the one that asked, and a request cut off
+            // half way read as offline.
+            await Task { [passForce, passFull] in
+                await self.syncOnce(force: passForce, full: passFull)
+            }.value
             // A rerun carries what the call made meanwhile asked for (a pull to refresh is full).
             passForce = pendingForce
             passFull = pendingFull
@@ -133,6 +157,8 @@ final class SyncEngine {
             syncFailed = false
             needsPairing = false
             onSynced?()
+        } catch is CancellationError {
+            // Says nothing about the network or the server.
         } catch {
             switch error as? APIError {
             case .some(.offline): isOffline = true
@@ -418,6 +444,9 @@ final class SyncEngine {
             state.nightJSON = nightNow.cacheData()
             nightWritten = Written(payload: nightNow, data: state.nightJSON)
         }
+        var restartNow = response.restart
+        restartNow?.day = response.lock?.today ?? DayKey.key(for: moment)
+        if RestartPayload.fromCache(state.restartJSON) != restartNow { state.restartJSON = restartNow?.cacheData() }
         // The gym object: kept as it was when the server sends none (an older server).
         if let gym = response.gym {
             if !gymWritten.holds(gym, in: state.gymJSON) {
@@ -452,6 +481,9 @@ final class SyncEngine {
         lastSyncedAt = moment
         // Only now: a store that saves something of its own must not save half an answer.
         if night != nightNow { night = nightNow }
+        queue.reviewListArrived()
+        if let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
+        if restart != restartNow { restart = restartNow }
         if let gym = response.gym { onGym?(gym) }
         if let routines = response.routines { onRoutines?(routines) }
         if let meals = response.meals { onMeals?(meals) }
@@ -547,7 +579,7 @@ final class SyncEngine {
         }
     }
 
-    /// Call when scenePhase leaves active: stops the 5 minute timer.
+    /// Call when scenePhase leaves active: stops the 5 minute timer. A sync under way finishes.
     func sceneBecameInactive() {
         timerTask?.cancel()
         timerTask = nil

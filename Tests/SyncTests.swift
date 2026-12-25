@@ -191,7 +191,7 @@ final class SyncTests: XCTestCase {
         let delete = try rig.queue.enqueue(.deleteTask(id))
         XCTAssertEqual(delete.dataObject["id"] as? String, id)
         XCTAssertEqual(task.deletedAt, delete.atISO)
-        XCTAssertFalse(PlannerTaskRules.isListed(task))
+        XCTAssertFalse(PlannerTaskRules.isListed(task, held: PlannerTaskRules.Held([], today: DayKey.key(for: Date()))))
         await rig.engine.syncNow()
         XCTAssertNil(try rig.plannerTask(id))
         XCTAssertTrue(try rig.queued().isEmpty)
@@ -486,12 +486,62 @@ final class SyncTests: XCTestCase {
         rig.server.replaceTodayPlan()
         await rig.engine.syncNow()
         XCTAssertNotNil(rig.engine.notice)
+        rig.clock.now = rig.clock.now.addingTimeInterval(60 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice, "he has not seen it yet")
+        rig.engine.noticeSeen()
         rig.clock.now = rig.clock.now.addingTimeInterval(9 * 60)
         try await rig.queue.flush()
         XCTAssertNotNil(rig.engine.notice, "still fresh at 9 minutes")
         rig.clock.now = rig.clock.now.addingTimeInterval(2 * 60)
         try await rig.queue.flush()
         XCTAssertNil(rig.engine.notice)
+    }
+
+    /// The screen does not draw the same words again, so it never says a second time that they were seen.
+    func testTheSameNoticeAgainStillClearsItself() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        rig.queue.notice = "Two other blocks are still started"
+        rig.engine.noticeSeen()
+        rig.clock.now = rig.clock.now.addingTimeInterval(8 * 60)
+        rig.queue.notice = "Two other blocks are still started"
+        rig.clock.now = rig.clock.now.addingTimeInterval(8 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice, "ten minutes from the second time")
+        rig.clock.now = rig.clock.now.addingTimeInterval(3 * 60)
+        try await rig.queue.flush()
+        XCTAssertNil(rig.engine.notice)
+        // Another one starts unseen.
+        rig.queue.notice = "Something else"
+        rig.clock.now = rig.clock.now.addingTimeInterval(60 * 60)
+        try await rig.queue.flush()
+        XCTAssertNotNil(rig.engine.notice)
+    }
+
+    /// Locking the phone cancels the task that asked for a sync: the sync still finishes, and nothing
+    /// reads as offline.
+    func testACancelledCallerDoesNotCutTheSyncOff() async throws {
+        let rig = try Rig()
+        let task = Task { await rig.engine.syncNow() }
+        task.cancel()
+        await task.value
+        XCTAssertFalse(rig.engine.isOffline)
+        XCTAssertNotNil(rig.engine.lastSyncedAt)
+        XCTAssertFalse(try rig.blocks().isEmpty)
+    }
+
+    func testACancelledRequestIsNotOffline() async throws {
+        let rig = try Rig()
+        let api = rig.api
+        let task = Task { try await api.sync(since: 0) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("it was cancelled")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
     }
 
     // MARK: - A refusal, then the truth from the server
@@ -541,7 +591,7 @@ final class SyncTests: XCTestCase {
         let stays = "The new day couldn't be opened, so this one stays."
         XCTAssertEqual(ahead, stays)
         let back = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: -1)))
-        XCTAssertEqual(back, stays)
+        XCTAssertNil(back, "a day already over: a later one is open")
         let unknown = try await notice(.setSetting(key: "inbox_sent", value: "1"))
         XCTAssertTrue(unknown?.hasSuffix("setting not allowed") ?? false, unknown ?? "applied")
         let next = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: 1)))
@@ -1057,6 +1107,21 @@ final class SyncTests: XCTestCase {
         try engine.apply(answer(rows(marker: 2, blockTitle: "Read")))
         XCTAssertEqual(written.filter { $0 != "SyncState" }, [])
         XCTAssertEqual(try SyncState.current(in: context).marker, 2)
+    }
+
+    /// Time given to the timer on the laptop comes in its own table.
+    func testTheTimersOfASyncAreHandedOn() throws {
+        let server = FixtureServer()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api)
+        var seen: [TimerRow] = []
+        engine.onTimers = { seen += $0 }
+        let row = #"{"id": "t1", "block_id": null, "started_at": "x", "ended_at": null, "extended_minutes": 15, "state": "running"}"#
+        try engine.apply(answer(#"{"marker": 1, "full": false, "changed": {"timer_sessions": [\#(row)]}, "gone": {}}"#))
+        try engine.apply(answer(#"{"marker": 2, "full": false, "changed": {}, "gone": {}}"#))
+        XCTAssertEqual(seen.map(\.id), ["t1"])
+        XCTAssertEqual(seen.first?.extendedMinutes, 15)
+        XCTAssertNil(seen.first?.endedAt)
     }
 
     /// The other side: a changed row, a row gone and a full answer all still arrive.

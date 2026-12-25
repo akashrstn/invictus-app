@@ -50,10 +50,13 @@ final class TodayUITests: XCTestCase {
     static func report(_ what: String, in app: XCUIApplication) {
         let tree = app.debugDescription.split(separator: "\n").filter { $0.contains("identifier") }
         print("screen missing: \(what)\n\(tree.prefix(95).joined(separator: "\n"))")
+        picture("fail-" + what.prefix(24).map { $0.isLetter ? String($0) : "-" }.joined())
+    }
+
+    static func picture(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !folder.isEmpty else { return }
         let directory = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("ui", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let name = "fail-" + what.prefix(24).map { $0.isLetter ? String($0) : "-" }.joined()
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: directory.appendingPathComponent(name + ".png"))
     }
 
@@ -125,10 +128,29 @@ final class TodayUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
         waitForExpectations(timeout: 20)
 
+        // Not done after all: on the day again, and missed, as its time has gone.
+        TodayUITests.scrollTo(porridge, in: app)
+        porridge.tap()
+        XCTAssertTrue(undo.shows(within: 20))
+        TodayUITests.scrollTo(undo, in: app)
+        undo.tap()
+        expectation(for: NSPredicate(format: "value == 'missed'"), evaluatedWith: porridge)
+        waitForExpectations(timeout: 20)
+        XCTAssertTrue(app.buttons["today.replan"].shows(within: 20), "Porridge does not count as missed")
+
         // Due lists the coursework (in 2 days), not the quiz (in 9).
         XCTAssertTrue(app.staticTexts["today.due"].exists)
         XCTAssertTrue(app.buttons["deadline.module-a-cw1"].exists)
         XCTAssertFalse(app.buttons["deadline.module-b-quiz"].exists)
+        // It ticks and unticks where it is.
+        let coursework = app.buttons["deadline.module-a-cw1"]
+        TodayUITests.scrollTo(coursework, in: app)
+        XCTAssertEqual(coursework.value as? String, "not ticked")
+        for value in ["ticked", "not ticked"] {
+            coursework.tap()
+            expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: coursework)
+            waitForExpectations(timeout: 20)
+        }
 
         // The quiet foot line opens Small tasks.
         let footer = app.buttons["today.footer"]
@@ -163,14 +185,72 @@ final class ReplanUITests: XCTestCase {
         let later = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.later' AND identifier BEGINSWITH 'replan.'")).firstMatch
         XCTAssertTrue(later.exists)
         later.tap()
-        XCTAssertEqual(confirm.label, "Move 1, take 1 off")
+        expectation(for: NSPredicate(format: "label == 'Move 1, take 1 off'"), evaluatedWith: confirm)
+        waitForExpectations(timeout: 20)
         confirm.tap()
 
-        XCTAssertTrue(app.staticTexts.matching(identifier: "today.replanned").firstMatch.shows(within: 20)
-                      || app.otherElements["today.replanned"].exists)
+        // Lunch (Now) is the next thing on the card, where the gym was; Module A (Later) is off the day.
+        // The line that says so stays only 6 seconds, less than a slow simulator needs to look.
+        let title = app.staticTexts["now.title"]
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: title)
+        waitForExpectations(timeout: 20)
+        let chapter = TodayUITests.blockRows(in: app)
+            .matching(NSPredicate(format: "label == 'Module A: read chapter 2'")).firstMatch
+        XCTAssertTrue(chapter.waitForNonExistence(timeout: 20), "Module A is still on the day")
         // Nothing is missed any more.
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: app.buttons["today.replan"])
         waitForExpectations(timeout: 20)
+    }
+}
+
+/// Back after some quiet days, at 16:10, with the gym at 17:00: Today leads with the welcome back.
+final class WelcomeBackUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10", "-fixtureAway"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["back.title"].shows(within: 30))
+        return app
+    }
+
+    private func waitGone(_ element: XCUIElement) {
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
+        waitForExpectations(timeout: 20)
+    }
+
+    /// One tap puts the card on now and opens its timer; the welcome back does not return.
+    func testOneTapStartsTheFirstStep() {
+        let app = launch()
+        let row = app.buttons["back.start.cmoda-03"]
+        XCTAssertTrue(row.label.contains("Do question 1 on paper"))
+        XCTAssertTrue(row.label.contains("Due in 9 days"))
+        TodayUITests.scrollTo(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].shows(within: 20))
+        app.buttons["timer.close"].tap()
+        let title = app.staticTexts["now.title"]
+        XCTAssertTrue(title.shows(within: 20))
+        XCTAssertEqual(title.label, "Module A: practice set 3")
+        XCTAssertFalse(app.staticTexts["back.title"].exists)
+    }
+
+    func testSomethingElseOpensTheSlotAndNotNowClosesTheCard() {
+        let app = launch()
+        let other = app.buttons["back.else"]
+        TodayUITests.scrollTo(other, in: app)
+        other.tap()
+        XCTAssertTrue(app.staticTexts["screen.fill"].shows(within: 20))
+        app.swipeDown(velocity: .fast)
+        waitGone(app.staticTexts["screen.fill"])
+        let notNow = app.buttons["back.notNow"]
+        TodayUITests.scrollTo(notNow, in: app)
+        notNow.tap()
+        waitGone(app.staticTexts["back.title"])
+        XCTAssertEqual(app.staticTexts["now.title"].label, "Gym: upper body")
     }
 }

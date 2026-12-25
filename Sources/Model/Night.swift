@@ -312,11 +312,14 @@ struct ReviewEventHint: Codable, Equatable {
     var start: String
     var end: String?
 
-    /// The moment it starts, in the app's calendar.
+    /// The moment it starts, in London. `date` is the calendar date: DayKey.date would put 00:30 on the
+    /// next one.
     var startDate: Date? {
-        let parts = start.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return DayKey.date(day: date, hour: parts[0], minute: parts[1])
+        let day = date.split(separator: "-").compactMap { Int($0) }
+        let time = start.split(separator: ":").compactMap { Int($0) }
+        guard day.count == 3, time.count == 2 else { return nil }
+        let parts = DateComponents(year: day[0], month: day[1], day: day[2], hour: time[0], minute: time[1])
+        return DayKey.calendar.date(from: parts)
     }
 }
 
@@ -381,6 +384,36 @@ struct ReviewEntry: Codable, Equatable, Identifiable {
     }
 }
 
+/// Choices made in the review inbox on this phone, by what they are about.
+struct ReviewChoices: Equatable {
+    private(set) var items = Set<String>()
+    private(set) var captures = Set<String>()
+    /// Captures sorted on their own whose filing he took back.
+    private(set) var undone = Set<String>()
+
+    /// Oldest first: an Undo puts back a capture he had filed.
+    mutating func add(type: String, data: [String: Any]) {
+        switch type {
+        case "approve_draft", "resolve_review":
+            if let id = data["item_id"] as? String { items.insert(id) }
+        case "review_capture":
+            guard let id = data["capture_id"] as? String else { return }
+            captures.insert(id)
+            undone.remove(id)
+        case "undo_capture":
+            guard let id = data["capture_id"] as? String else { return }
+            undone.insert(id)
+            captures.remove(id)
+        default:
+            break
+        }
+    }
+
+    func covers(_ item: ReviewEntry) -> Bool {
+        items.contains(item.id) || item.captureId.map { captures.contains($0) } ?? false
+    }
+}
+
 /// A capture the router sorted on its own in the last day: shown quieter, with Undo.
 struct SortedCapture: Codable, Equatable, Identifiable {
     let id: String
@@ -410,7 +443,7 @@ struct SortedCapture: Codable, Equatable, Identifiable {
         case "event": return "Added to Events"
         case "thought": return "Saved as a thought"
         case "quote": return "Saved to Sources"
-        case "task": return "Added to Small tasks"
+        case "task": return "Added to your to-dos"
         case "summary": return "Waiting for a summary"
         case "meal": return "Kept for meals"
         default: return "Sorted"

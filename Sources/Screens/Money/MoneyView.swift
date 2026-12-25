@@ -229,32 +229,42 @@ struct MoneyTimelinePage: View {
     }
 }
 
-/// A dated chip on the left and a neutral block on the right: name and signed sum.
+/// A dated chip on the left and a neutral block on the right: name and signed sum. At the largest
+/// text sizes the date goes above the name and the sum below it.
 struct MoneyTimelineRow: View {
     let item: MoneyTimelineItem
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var chipColumn: CGFloat = 118
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        HStack(spacing: Tokens.Space.s2) {
+        let stacked = typeSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s1))
+            : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
+        let words = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s1))
+            : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
+        row {
             chip(palette)
-                .frame(width: 118, alignment: .leading)
-            HStack(spacing: Tokens.Space.s2) {
+                .frame(minWidth: stacked ? 0 : chipColumn, alignment: .leading)
+            words {
                 Text(item.title)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: Tokens.Space.s1)
+                    .lineLimit(stacked ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !stacked { Spacer(minLength: Tokens.Space.s1) }
                 if let pence = item.amountPence {
                     Text(MoneyFormat.pounds(pence, signed: true))
                         .scaledDisplay(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .padding(.horizontal, Tokens.Space.s4)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control + 8)
+            .padding(.vertical, Tokens.Space.s2)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control + 8, alignment: .leading)
             .card(fill: palette.paper3)
         }
         .accessibilityElement(children: .combine)
@@ -266,13 +276,13 @@ struct MoneyTimelineRow: View {
         if item.warns {
             WarningChip(text: item.chip)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize()
         } else {
             Text(item.chip)
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize()
                 .padding(.horizontal, Tokens.Space.s2)
                 .padding(.vertical, Tokens.Space.s1)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip).fill(palette.paper3))
@@ -321,15 +331,17 @@ struct MoneyAccountsPage: View {
                     .padding(.top, -Tokens.Space.s3)
 
                 card(palette) {
-                    if payload.byAccount.isEmpty && payload.lisa == nil {
+                    if payload.byAccount.isEmpty {
                         row(palette, title: "Nothing spent yet", detail: nil, amount: nil)
                     }
                     ForEach(Array(payload.byAccount.enumerated()), id: \.offset) { index, account in
                         if index > 0 { divider(palette) }
                         row(palette, title: account.name, detail: nil, amount: MoneyFormat.pounds(account.spentPence))
                     }
-                    if let lisa = payload.lisa {
-                        if !payload.byAccount.isEmpty { divider(palette) }
+                }
+                // Savings, not spending: a card of its own, outside the total above.
+                if let lisa = payload.lisa {
+                    card(palette) {
                         row(palette, title: "LISA", detail: "Typed in by hand, as of \(MoneyFormat.firstOfMonth(lisa.month))",
                             amount: MoneyFormat.pounds(lisa.amountPence))
                             .accessibilityIdentifier("money.lisa")
@@ -411,15 +423,42 @@ struct CategoryBarRow: View {
     let share: Double
     let muted: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Room for "Entertainment", and it grows with the text.
+    @ScaledMetric(relativeTo: .body) private var nameWidth: CGFloat = 124
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
+        Group {
+            if typeSize > .xLarge {
+                // Beside so wide a name there is no room left for the bar.
+                VStack(alignment: .leading, spacing: 0) {
+                    label(palette)
+                    amount(palette)
+                }
+                .padding(.vertical, Tokens.Space.s1)
+            } else {
+                HStack(spacing: Tokens.Space.s3) {
+                    label(palette)
+                        .lineLimit(2)
+                        .frame(width: nameWidth, alignment: .leading)
+                    amount(palette)
+                }
+            }
+        }
+        .frame(minHeight: 40)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ palette: Tokens.Palette) -> some View {
+        Text(name)
+            .scaledFont(Tokens.Text.md)
+            .foregroundStyle(muted ? palette.muted : palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func amount(_ palette: Tokens.Palette) -> some View {
         HStack(spacing: Tokens.Space.s3) {
-            Text(name)
-                .scaledFont(Tokens.Text.md)
-                .foregroundStyle(muted ? palette.muted : palette.ink)
-                .lineLimit(1)
-                .frame(width: 104, alignment: .leading)
             GeometryReader { geo in
                 Capsule()
                     .fill(muted ? palette.muted : palette.ink)
@@ -434,7 +473,5 @@ struct CategoryBarRow: View {
                 .lineLimit(1)
                 .frame(minWidth: 56, alignment: .trailing)
         }
-        .frame(minHeight: 40)
-        .accessibilityElement(children: .combine)
     }
 }

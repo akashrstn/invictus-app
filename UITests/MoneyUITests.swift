@@ -41,6 +41,7 @@ final class MoneyUITests: XCTestCase {
         XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS 'Groceries'")).firstMatch.exists)
 
         app.buttons["money.back"].tap()
+        XCTAssertTrue(app.staticTexts["screen.money.accounts"].waitForNonExistence(timeout: 20))
         XCTAssertTrue(total.shows(within: 20))
         // the tab bar stays on both pages
         XCTAssertTrue(tab.isHittable)
@@ -67,7 +68,9 @@ final class MoneyUITests: XCTestCase {
         let exercise = app.staticTexts["screen.gym.exercise"]
         XCTAssertTrue(exercise.shows(within: 20))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45))
-        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
+        // Held at the end, so only the distance counts.
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)),
+                   withVelocity: .default, thenHoldForDuration: 0.3)
         XCTAssertTrue(exercise.waitForNonExistence(timeout: 20))
 
         XCTAssertTrue(money.shows(within: 20))

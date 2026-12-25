@@ -49,12 +49,14 @@ struct AreaTile: View {
     var onFill = false
     var size: CGFloat = 38
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let plain = quiet || area == .neutral
         let colour = area.fill(palette)
         Image(systemName: symbol)
+            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             .font(.system(size: size * 0.44, weight: .medium))
             .foregroundStyle(onFill ? area.ink(palette) : plain ? palette.muted : (scheme == .dark ? colour : colour.mix(with: .black, by: 0.38)))
             .frame(width: size, height: size)
@@ -157,5 +159,26 @@ extension EnvironmentValues {
     var landingStart: Date? {
         get { self[LandingStartKey.self] }
         set { self[LandingStartKey.self] = newValue }
+    }
+}
+
+/// The highlight that moves to what he chose. With Reduce Motion it fades there instead.
+struct Glides: ViewModifier {
+    let id: String
+    let space: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(id: String, in space: Namespace.ID) {
+        self.id = id
+        self.space = space
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content.transition(.opacity)
+        } else {
+            content.matchedGeometryEffect(id: id, in: space)
+        }
     }
 }

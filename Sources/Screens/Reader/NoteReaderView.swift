@@ -38,11 +38,11 @@ struct NoteScreen: View {
     @State private var problem: String?
     /// Ticks he made here that the reloaded note has not shown yet, by "path:line".
     @State private var ticks: [String: Bool] = [:]
-    /// Book chapters: the furthest he has scrolled (0...1), when the note opened, and whether the
-    /// chapter has been sent as read.
+    /// Book chapters: the furthest he has scrolled (0...1), when the note opened, and the furthest
+    /// already sent.
     @State private var furthest: Double = 0
     @State private var openedAt = Date()
-    @State private var sentRead = false
+    @State private var sentFraction: Double = 0
     @State private var sliderPct: Double? = nil
     /// The queued action behind each value shown ahead of the server: his value stays until that
     /// action has been sent, and goes once it was applied or refused.
@@ -83,6 +83,12 @@ struct NoteScreen: View {
                         .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("reader.problem")
+                    Button("Try again") {
+                        self.problem = nil
+                        Task { _ = await load() }
+                    }
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .accessibilityIdentifier("reader.retry")
                 } else {
                     Text("Opening…")
                         .scaledFont(Tokens.Text.sm)
@@ -94,11 +100,13 @@ struct NoteScreen: View {
             .textSelection(.enabled)
         }
         .background(palette.paper)
-        .onScrollGeometryChange(for: Double.self) { geo in
-            let height = max(geo.contentSize.height, 1)
-            return min(1, max(0, (geo.contentOffset.y + geo.containerSize.height) / height))
+        // With the height, so the note taking the place of "Opening…" is a change of its own.
+        .onScrollGeometryChange(for: ReadPosition.self) { geo in
+            ReadPosition(bottom: geo.contentOffset.y + geo.containerSize.height, height: geo.contentSize.height)
         } action: { _, seen in
-            furthest = max(furthest, seen)
+            // "Opening…" is shorter than the screen: it would count as all of the chapter.
+            guard doc != nil else { return }
+            furthest = max(furthest, seen.fraction)
             sendReadIfDue(leaving: false)
         }
         .onDisappear { sendReadIfDue(leaving: true) }
@@ -182,17 +190,15 @@ struct NoteScreen: View {
     }
 
     /// A chapter counts as read once he has seen 90% of it after at least 8 seconds (so a short
-    /// chapter is not read just by opening it); when he leaves earlier, how far he got is sent.
+    /// chapter is not read just by opening it); when he leaves earlier, how far he got is sent, and
+    /// again when he comes back and gets further.
     private func sendReadIfDue(leaving: Bool) {
-        guard let doc, let book = doc.book, book.isChapter, !sentRead, let engine = model.engine else { return }
-        let dwelt = Date().timeIntervalSince(openedAt) >= 8
-        if furthest >= 0.9 && dwelt {
-            sentRead = true
-            engine.perform(.readProgress(path: doc.path, fraction: 1))
-        } else if leaving && dwelt && furthest > 0.05 {
-            sentRead = true
-            engine.perform(.readProgress(path: doc.path, fraction: min(furthest, 0.89)))
-        }
+        guard let doc, let book = doc.book, book.isChapter, let engine = model.engine else { return }
+        let seconds = Date().timeIntervalSince(openedAt)
+        guard let due = ReadPosition.toSend(furthest: furthest, seconds: seconds, leaving: leaving,
+                                            sent: sentFraction) else { return }
+        sentFraction = due
+        engine.perform(.readProgress(path: doc.path, fraction: due))
     }
 
     private func setPct(_ pct: Int, on list: NoteListLine) {
@@ -279,16 +285,22 @@ struct NoteScreen: View {
 
     /// True when the note came fresh from the server.
     private func load() async -> Bool {
-        if doc?.path == nil { openedAt = Date() }
         guard let api = model.engine?.api else {
             problem = "Pair the app to read notes"
             return false
         }
         do {
+            let fresh: NoteDoc
             switch route {
-            case .path(let path): doc = try await api.note(path: path)
-            case .link(let target, let from): doc = try await api.note(link: target, from: from)
+            case .path(let path): fresh = try await api.note(path: path)
+            case .link(let target, let from): fresh = try await api.note(link: target, from: from)
             }
+            if doc == nil {
+                // The reading starts now, not while it was opening.
+                openedAt = Date()
+                furthest = 0
+            }
+            doc = fresh
             problem = nil
             return true
         } catch APIError.offline {
@@ -301,6 +313,23 @@ struct NoteScreen: View {
             problem = "The note did not open just now"
         }
         return false
+    }
+}
+
+/// How far down a note the foot of the screen is, and what of a chapter is worth sending.
+struct ReadPosition: Equatable {
+    var bottom: CGFloat
+    var height: CGFloat
+
+    var fraction: Double { Double(min(1, max(0, bottom / max(height, 1)))) }
+
+    /// 1 once 90% has been seen, else how far he got when he leaves. Nil before 8 seconds, and when
+    /// that much was sent already: he may come back to a chapter and read on.
+    static func toSend(furthest: Double, seconds: TimeInterval, leaving: Bool, sent: Double) -> Double? {
+        guard seconds >= 8 else { return nil }
+        if furthest >= 0.9 { return sent < 1 ? 1 : nil }
+        guard leaving, furthest > 0.05, furthest > sent else { return nil }
+        return furthest
     }
 }
 
@@ -412,10 +441,12 @@ struct NoteBlockView: View {
                 } label: {
                     Image(systemName: checked ? "checkmark.square.fill" : "square")
                         .foregroundStyle(checked ? palette.muted : Tokens.glow)
-                        .frame(minWidth: 28, minHeight: 28)
+                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // A full target, with the words as near to the box as before.
+                .padding(.horizontal, (28 - Tokens.Size.target) / 2)
                 .accessibilityLabel(checked ? "Done" : "Not done")
                 .accessibilityHint(checked ? "Untick in the note" : "Tick in the note")
                 .accessibilityIdentifier("reader.task.\(item.line ?? -1)")

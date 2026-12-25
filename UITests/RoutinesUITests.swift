@@ -34,7 +34,8 @@ final class RoutinesUITests: XCTestCase {
         let ticked = NSPredicate(format: "value == 'ticked'")
         expectation(for: ticked, evaluatedWith: first)
         waitForExpectations(timeout: 20)
-        XCTAssertEqual(app.staticTexts["routine.stepcount"].label, "1 of 3 steps")
+        expectation(for: NSPredicate(format: "label == '1 of 3 steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
+        waitForExpectations(timeout: 20)
         XCTAssertTrue(app.staticTexts["routine.count"].label.hasPrefix("Done 12 of the last 14 days"))
         // Morning is 6 of 14 days in, so a new routine is not offered yet.
         let notYet = app.staticTexts["routine.add.notyet"]
@@ -44,7 +45,7 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["routine.add.offered"].exists)
 
         app.buttons["routine.close"].tap()
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.routine"].waitForNonExistence(timeout: 20))
     }
 
     /// 6 Dec: an ordinary block (a meal) opens to its own steps from the same Steps button, and
@@ -73,7 +74,8 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["routine.count"].exists)
         XCTAssertFalse(app.staticTexts["routine.add.notyet"].exists)
         app.buttons["routine.step.1"].tap()
-        XCTAssertEqual(app.staticTexts["routine.stepcount"].label, "1 of 4 steps")
+        expectation(for: NSPredicate(format: "label == '1 of 4 steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
+        waitForExpectations(timeout: 20)
         let eat = app.buttons["routine.step.4"]
         XCTAssertTrue(eat.shows(within: 20))
         eat.tap()
@@ -82,6 +84,8 @@ final class RoutinesUITests: XCTestCase {
         expectation(for: notDone, evaluatedWith: app.buttons["routine.done"])
         waitForExpectations(timeout: 20)
         app.buttons["routine.close"].tap()
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.routine"].waitForNonExistence(timeout: 20))
+        expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: app.buttons[id])
+        waitForExpectations(timeout: 20)
     }
 }

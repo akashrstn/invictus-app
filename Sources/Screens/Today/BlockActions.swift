@@ -19,6 +19,14 @@ enum BlockIntent: Equatable {
     }
 }
 
+extension Block {
+    /// Done is offered: always, but for a fixed block (a shift, a lecture) only once it has begun.
+    func canBeDone(at now: Date) -> Bool {
+        guard kind == "fixed", let start else { return true }
+        return start <= now
+    }
+}
+
 /// Turns taps on a block into queued actions. The queue saves each one and makes the
 /// optimistic change at once (done, not needed, started); a replan changes nothing on the phone
 /// until the server has moved the unstarted blocks and the next sync brings them.

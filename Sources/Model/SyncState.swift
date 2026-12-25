@@ -33,6 +33,8 @@ final class SyncState {
     var mealsJSON: Data?
     /// The last `week` object from the server (WeekPayload's cache form, N9). Optional too.
     var weekJSON: Data?
+    /// The last `restart` object from the server (RestartPayload's cache form); nil when there is none.
+    var restartJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

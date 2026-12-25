@@ -30,7 +30,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Settings")
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.settings")
@@ -106,10 +106,10 @@ struct SettingsView: View {
                 // also in ThirdParty/UpLift-LICENSE.txt.
                 VStack(alignment: .leading, spacing: Tokens.Space.s1) {
                     Text("Acknowledgements")
-                        .font(.system(size: Tokens.Text.sm, weight: .semibold))
+                        .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.ink)
                     Text("The gym's progression rule is adapted from UpLift (strength-training) by Daniel Kuhlwein, MIT licence, Copyright (c) 2025 Daniel Kuhlwein.")
-                        .font(.system(size: Tokens.Text.sm))
+                        .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("settings.acknowledgements")
                 }
@@ -169,12 +169,7 @@ struct SettingsView: View {
         .card(fill: palette.paper3)
     }
 
-    private var divider: some View {
-        Rectangle()
-            .fill(palette.ink.opacity(Tokens.Alpha.rule))
-            .frame(height: 1)
-            .padding(.leading, Tokens.Space.s4)
-    }
+    private var divider: some View { RowDivider() }
 
     private func linkRow(_ title: String, detail: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -219,7 +214,7 @@ struct SettingsView: View {
     }
 }
 
-/// Days until the app's signature runs out, a 7-day strip and "By Fri 4 Dec".
+/// Days until the app's signature runs out, a 7-day strip and "By Fri 4 Dec, 10:00".
 /// Close to expiry (2 days or fewer) the card is outlined in crimson, never filled.
 struct SignatureCard: View {
     let clock: SignatureClock
@@ -229,16 +224,16 @@ struct SignatureCard: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let days = clock.daysLeft(now: now)
+        let headline = clock.headline(now: now)
         let warning = clock.isWarning(now: now)
         let accent = warning ? Tokens.warningText(scheme) : palette.ink
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
-                Text("\(days)")
+                Text(headline.lead)
                     .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .monospacedDigit()
                     .foregroundStyle(accent)
-                Text(days == 1 ? "day until the app needs refreshing" : "days until the app needs refreshing")
+                Text(headline.rest)
                     .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.ink)
             }

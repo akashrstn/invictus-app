@@ -81,6 +81,14 @@ final class QuickWhenTests: XCTestCase {
         XCTAssertEqual(QuickWhen.added("Call mum", start: at(9, days: 3), today: day), "Call mum is on Fri 15 Jan at 09:00")
     }
 
+    /// A free slot offers only the lengths that fit it.
+    @MainActor
+    func testLengthsThatFitTheSlot() {
+        XCTAssertEqual(LengthPicker.lengths(chosen: 30, room: 45), [15, 30, 45])
+        XCTAssertEqual(LengthPicker.lengths(chosen: 10, room: 10), [10])
+        XCTAssertEqual(LengthPicker.lengths(chosen: 20), [15, 20, 30, 45, 60, 90])
+    }
+
     func testSaysWhyAPickedTimeMoved() {
         XCTAssertNil(QuickWhen.pick.moved(from: at(17), to: at(17), now: at(10)))
         XCTAssertNil(QuickWhen.pick.moved(from: at(17, 2), to: at(17), now: at(10)), "only the 5 minute step")

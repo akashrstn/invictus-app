@@ -61,7 +61,7 @@ struct YouPage: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("You")
-                .scaledDisplay(Tokens.Text.xxl, digits: false)
+                .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.you")

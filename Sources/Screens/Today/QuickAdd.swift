@@ -4,20 +4,26 @@ import SwiftUI
 extension QuickWhen {
     /// The start this comes to with the blocks on the phone. `today` is the day he has open.
     func start(minutes: Int, picked: Date, blocks: [Block], today: String, now: Date,
-               morning: Morning = QuickWhen.noMorning) -> Date? {
+               morning: Morning = QuickWhen.noMorning, timer: FocusTimerState? = nil) -> Date? {
         start(minutes: minutes, picked: picked, today: today, now: now, morning: morning,
-              busy: { QuickWhen.taken(blocks, day: $0) })
+              busy: { QuickWhen.taken(blocks, day: $0, timer: timer) })
     }
 
-    /// Time a day's open blocks take; finished ones leave theirs free. For moving a block.
-    static func busy(_ blocks: [Block], day: String, except id: String? = nil) -> [DayMoves.Span] {
-        spans(blocks.filter { $0.day == day && !$0.isFinished && $0.id != id })
+    /// Time a day's open blocks take; finished ones leave theirs free. For moving a block. The time a
+    /// running timer uses is taken too, besides its block's planned time, which the server still holds.
+    static func busy(_ blocks: [Block], day: String, except id: String? = nil, timer: FocusTimerState? = nil) -> [DayMoves.Span] {
+        let own = timer.map { $0.blockId != nil && $0.blockId == id } ?? false
+        return spans(blocks.filter { $0.day == day && !$0.isFinished && $0.id != id }) + (own ? [] : timed(timer))
     }
 
     /// Time a new block cannot have. The server lets a block move onto a ticked one, but refuses
     /// a new one there (place in src/planner/day-actions.js), so ticked blocks keep their time.
-    static func taken(_ blocks: [Block], day: String) -> [DayMoves.Span] {
-        spans(blocks.filter { $0.day == day && $0.state != Block.stateNotNeeded })
+    static func taken(_ blocks: [Block], day: String, timer: FocusTimerState? = nil) -> [DayMoves.Span] {
+        spans(blocks.filter { $0.day == day && $0.state != Block.stateNotNeeded }) + timed(timer)
+    }
+
+    private static func timed(_ timer: FocusTimerState?) -> [DayMoves.Span] {
+        timer.map { [$0.span] } ?? []
     }
 
     /// The server ties a placed to-do to its block by day and title, so it takes a title once a
@@ -74,6 +80,23 @@ extension AppModel {
         let blockId = UUID().uuidString.lowercased()
         engine?.perform(.placeTask(taskId, blockId: blockId, day: DayKey.key(for: start), start: start, minutes: minutes))
         return blockId
+    }
+
+    /// Undo for `place`: back where it came from, or marked not needed once that can no longer be done.
+    func takeOff(_ blockId: String) {
+        guard let engine else { return }
+        if engine.queue.unplace(blockId) {
+            Task { await engine.syncNow() }
+        } else {
+            BlockActions(engine: engine).notNeeded(blockId)
+        }
+    }
+
+    /// The day he has open, from what the phone has saved.
+    var openDay: String {
+        let context = container.mainContext
+        return OpenDay.shown(settings: (try? context.fetch(FetchDescriptor<Setting>())) ?? [],
+                             days: (try? context.fetch(FetchDescriptor<DaySetting>())) ?? [], now: AppClock.now())
     }
 
     /// A board's next chunk, onto a day at a time. Answers with its block's id.
@@ -156,14 +179,17 @@ struct WhenPicker: View {
 
 struct LengthPicker: View {
     @Binding var minutes: Int
+    /// The free time there is, when it is for one slot.
+    var room: Int? = nil
 
     /// A length he typed ("20 min") gets a chip of its own.
-    private var lengths: [Int] {
-        WhenPicker.lengths.contains(minutes) ? WhenPicker.lengths : (WhenPicker.lengths + [minutes]).sorted()
+    static func lengths(chosen: Int, room: Int? = nil) -> [Int] {
+        let fitting = WhenPicker.lengths.filter { $0 <= room ?? .max }
+        return fitting.contains(chosen) ? fitting : (fitting + [chosen]).sorted()
     }
 
     var body: some View {
-        ChipRow(values: lengths, title: { TimelineLayout.durationText(minutes: $0) },
+        ChipRow(values: LengthPicker.lengths(chosen: minutes, room: room), title: { TimelineLayout.durationText(minutes: $0) },
                 id: { "length.\($0)" }, chosen: $minutes)
     }
 }
@@ -180,8 +206,17 @@ struct FillSlotSheet: View {
     @Query private var tasks: [PlannerTask]
     @Query private var blocks: [Block]
     @State private var text = ""
-    @State private var minutes = 30
+    @State private var minutes: Int
+    @State private var showingAllTasks = false
     @FocusState private var typing: Bool
+
+    init(start: Date, end: Date, onClose: @escaping () -> Void) {
+        self.start = start
+        self.end = end
+        self.onClose = onClose
+        let room = Int((end.timeIntervalSince(start) / 60).rounded())
+        _minutes = State(initialValue: max(min(30, room), 5))
+    }
 
     private var room: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -197,6 +232,13 @@ struct FillSlotSheet: View {
         let placed = Set(stillPlaced.compactMap(\.link))
         return tasks.filter { $0.list == PlannerTaskList.todo.rawValue && $0.doneAt == nil && $0.deletedAt == nil && !placed.contains($0.title) }
             .sorted { ($0.dueDay ?? "9999", $0.sortRank ?? "") < ($1.dueDay ?? "9999", $1.sortRank ?? "") }
+    }
+
+    /// A long list opens with this many, and a button for the rest.
+    static let firstTasks = 12
+
+    static func listed(_ tasks: [PlannerTask], all: Bool) -> [PlannerTask] {
+        all ? tasks : Array(tasks.prefix(firstTasks))
     }
 
     private var chunks: [NightChunk] {
@@ -227,7 +269,7 @@ struct FillSlotSheet: View {
                     .frame(minHeight: Tokens.Size.tabbar)
                     .card(fill: palette.paper3)
                     .accessibilityIdentifier("fill.text")
-                LengthPicker(minutes: $minutes)
+                LengthPicker(minutes: $minutes, room: room)
                 if !trimmed.isEmpty {
                     Button("Add", action: addNew)
                         .buttonStyle(PillButtonStyle())
@@ -239,20 +281,26 @@ struct FillSlotSheet: View {
                             let length = max(min(chunk.min > 0 ? chunk.min : 30, room), 5)
                             ChoiceRow(title: chunk.title, value: TimelineLayout.durationText(minutes: length),
                                       symbol: "square.stack", id: "fill.chunk.\(chunk.id)") {
-                                model.place(chunk: chunk, start: start, minutes: length)
-                                finished()
+                                let block = model.place(chunk: chunk, start: start, minutes: length)
+                                finished(chunk.title, about: block) { [model] in model.takeOff(block) }
                             }
                         }
                     }
                 }
                 if !openTasks.isEmpty {
                     group("To-dos", palette: palette) {
-                        ForEach(openTasks.prefix(12)) { task in
+                        ForEach(FillSlotSheet.listed(openTasks, all: showingAllTasks)) { task in
                             ChoiceRow(title: task.title, value: TimelineLayout.durationText(minutes: min(minutes, room)),
                                       symbol: "circle", id: "fill.task.\(task.id)") {
-                                model.place(taskId: task.id, start: start, minutes: min(minutes, room))
-                                finished()
+                                let title = task.title
+                                let block = model.place(taskId: task.id, start: start, minutes: min(minutes, room))
+                                finished(title, about: block) { [model] in model.takeOff(block) }
                             }
+                        }
+                        if !showingAllTasks, openTasks.count > FillSlotSheet.firstTasks {
+                            Button("Show all \(openTasks.count)") { showingAllTasks = true }
+                                .buttonStyle(PillButtonStyle(primary: false))
+                                .accessibilityIdentifier("fill.tasks.all")
                         }
                     }
                 }
@@ -276,12 +324,18 @@ struct FillSlotSheet: View {
 
     private func addNew() {
         guard !trimmed.isEmpty else { return }
-        model.addToDay(title: trimmed, start: start, minutes: min(minutes, room))
-        finished()
+        let title = trimmed
+        guard let added = model.addToDay(title: title, start: start, minutes: min(minutes, room)) else {
+            Haptics.play(.error)
+            return
+        }
+        finished(title, about: added.blockId) { [model] in model.engine?.takeBack(added) }
     }
 
-    private func finished() {
+    /// The same line as after the + sheet, with Undo.
+    private func finished(_ title: String, about block: String, undo: @escaping () -> Void) {
         Haptics.play(.drop)
+        model.undo.show(QuickWhen.added(title, start: start, today: model.openDay), about: block, undo: undo)
         onClose()
     }
 }

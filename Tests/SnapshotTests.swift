@@ -40,9 +40,10 @@ final class SnapshotTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// A store filled from the fixture server (in-process, no network), and a model on it.
-    private func filledModel(plannerTasks: Bool = false, tomorrow: Bool = false) async throws -> AppModel {
+    private func filledModel(plannerTasks: Bool = false, tomorrow: Bool = false, away: Bool = false,
+                             now: @escaping () -> Date = { AppClock.now() }) async throws -> AppModel {
         let container = try makeContainer(inMemory: true)
-        let server = FixtureServer(supportsPlannerTasks: plannerTasks, tomorrow: tomorrow)
+        let server = FixtureServer(supportsPlannerTasks: plannerTasks, tomorrow: tomorrow, away: away, now: now)
         let token = server.issueToken()
         let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { token })
         let engine = SyncEngine(container: container, api: api)
@@ -75,6 +76,18 @@ final class SnapshotTests: XCTestCase {
         let morning = try XCTUnwrap(DayKey.date(day: day, hour: 8, minute: 20))
         let view = TodayView(now: morning).environment(model).modelContainer(model.container)
         assertRendered(Snapshot.write(view, name: "today-morning"))
+    }
+
+    /// Back after some quiet days, in the gap before the gym: the welcome back stands where the Now card does.
+    func testTodayWelcomeBack() async throws {
+        let moment = try XCTUnwrap(DayKey.date(day: DayKey.key(for: Date()), hour: 16, minute: 10))
+        let model = try await filledModel(away: true, now: { moment })
+        let payload = RestartPayload.fromCache(try SyncState.current(in: model.container.mainContext).restartJSON)
+        let back = try XCTUnwrap(WelcomeBack.make(payload, blocks: try model.container.mainContext.fetch(FetchDescriptor<Block>()),
+                                                  day: DayKey.key(for: moment), now: moment, until: moment.addingTimeInterval(6 * 3600)))
+        let view = WelcomeBackCard(back: back, today: DayKey.key(for: moment), onStart: { _ in }, onElse: {}, onNotNow: {})
+            .padding(Tokens.Space.s4)
+        assertRendered(Snapshot.write(view, name: "today-back"))
     }
 
     /// The day times: the morning question, the two tiles before he set any, the single row after,
@@ -127,6 +140,25 @@ final class SnapshotTests: XCTestCase {
         let model = try await filledModel()
         let view = TabShell(selection: .gym).environment(model).modelContainer(model.container)
         assertRendered(Snapshot.write(view, name: "gym"))
+    }
+
+    /// Resting after a set: the bar on the exercise and on the set screen, with last time beside each set.
+    func testGymResting() async throws {
+        let model = try await filledModel()
+        let pull = try XCTUnwrap(model.gym.payload.split(named: "Pull"))
+        let row = pull.slots[0]
+        model.gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 52.5, split: "Pull")
+        model.rest.start(exercise: "Cable row", setNo: 1, next: model.gym.whatIsNext(after: row, in: pull))
+        let screens: [(String, AnyView)] = [
+            ("gym-exercise", AnyView(GymExerciseScreen(split: pull, slot: row, route: .constant(.exercise(slot: row.key))))),
+            ("gym-log", AnyView(GymLogSetScreen(split: pull, slot: row, setNo: 2, route: .constant(.log(slot: row.key, setNo: 2))))),
+        ]
+        for (name, screen) in screens {
+            let view = screen.background(Tokens.Palette.dark.paper).environment(\.colorScheme, .dark)
+                .environment(model).modelContainer(model.container)
+            assertRendered(Snapshot.write(view, name: name))
+        }
+        model.rest.stop()
     }
 
     func testMoney() async throws {
