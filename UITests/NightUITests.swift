@@ -18,18 +18,18 @@ final class NightUITests: XCTestCase {
 
     /// Today, then "Plan tomorrow", then waits for the night screen and its first sync.
     private func openNight(_ app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
         let entry = app.buttons["today.night"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        XCTAssertTrue(entry.shows(within: 20))
         TodayUITests.scrollTo(entry, in: app)
         entry.tap()
-        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["night.step.review"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.night"].shows(within: 20))
+        XCTAssertTrue(app.buttons["night.step.review"].shows(within: 20))
     }
 
     private func openStep(_ key: String, in app: XCUIApplication) {
         let step = app.buttons["night.step.\(key)"]
-        XCTAssertTrue(step.waitForExistence(timeout: 20))
+        XCTAssertTrue(step.shows(within: 20))
         TodayUITests.scrollTo(step, in: app, above: 300)
         step.tap()
         expectation(for: NSPredicate(format: "value == 'open'"), evaluatedWith: step)
@@ -72,7 +72,7 @@ final class NightUITests: XCTestCase {
     /// Taps what is waiting and checks the time it got.
     private func place(_ id: String, says line: String, in app: XCUIApplication) {
         let row = app.buttons[id]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.shows(within: 20))
         bring(row, in: app)
         row.tap()
         let toast = app.staticTexts["night.toast"]
@@ -100,7 +100,7 @@ final class NightUITests: XCTestCase {
         place("night.task.planner-book", says: "Return the library book at 09:30", in: app)
 
         NightUITests.slideDone(in: app)
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
         waitGone(app.staticTexts["screen.night"])
     }
 
@@ -110,7 +110,7 @@ final class NightUITests: XCTestCase {
         waitGone(app.buttons["night.chunk.cmoda-03"])
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
         app.buttons["night.toast.action"].tap()
-        if !app.buttons["night.task.planner-book"].waitForExistence(timeout: 15) {
+        if !app.buttons["night.task.planner-book"].shows(within: 15) {
             TodayUITests.report("the to-do did not come back", in: app)
             XCTFail("the to-do does not wait again")
         }
@@ -126,7 +126,7 @@ final class NightUITests: XCTestCase {
         place("night.task.planner-book", says: "Return the library book at 08:15", in: app)
         let card = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Return the library book'")).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertTrue(card.shows(within: 20))
         var tries = 0
         while !card.isHittable && tries < 6 {
             app.swipeDown(velocity: .slow)
@@ -136,7 +136,7 @@ final class NightUITests: XCTestCase {
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
         waitGone(card)
-        XCTAssertTrue(app.buttons["night.task.planner-book"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["night.task.planner-book"].shows(within: 20))
     }
 
     /// A free slot on tomorrow opens the same sheet as on Today, with no Now line in the day.
@@ -144,19 +144,19 @@ final class NightUITests: XCTestCase {
         let app = launch(NightUITests.planned)
         openNight(app)
         let slot = app.buttons["today.free.11:30"]
-        XCTAssertTrue(slot.waitForExistence(timeout: 20), "the earlier pick ends at 11:30")
+        XCTAssertTrue(slot.shows(within: 20), "the earlier pick ends at 11:30")
         // Today, behind this screen, has a Now line of its own.
         let day = app.descendants(matching: .any)["night.day"]
         XCTAssertTrue(day.exists)
         XCTAssertFalse(day.descendants(matching: .any)["today.now"].exists)
         TodayUITests.scrollTo(slot, in: app, above: 300)
         slot.tap()
-        XCTAssertTrue(app.staticTexts["screen.fill"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.fill"].shows(within: 20))
         let chunk = app.buttons["fill.chunk.cmodb-01"]
-        XCTAssertTrue(chunk.waitForExistence(timeout: 20))
+        XCTAssertTrue(chunk.shows(within: 20))
         TodayUITests.scrollTo(chunk, in: app, above: 300)
         chunk.tap()
-        XCTAssertTrue(app.buttons["today.free.12:00"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["today.free.12:00"].shows(within: 20))
         waitGone(app.buttons["night.chunk.cmodb-01"])
     }
 
@@ -165,11 +165,11 @@ final class NightUITests: XCTestCase {
         openNight(app)
         waitGone(app.buttons["night.chunk.cmoda-03"])
         let clock = app.buttons["night.chunk.cmodb-01.time"]
-        XCTAssertTrue(clock.waitForExistence(timeout: 20))
+        XCTAssertTrue(clock.shows(within: 20))
         bring(clock, in: app)
         clock.tap()
-        XCTAssertTrue(app.staticTexts["screen.place"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["place.at.08:15"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.place"].shows(within: 20))
+        XCTAssertTrue(app.buttons["place.at.08:15"].shows(within: 20))
         XCTAssertTrue(app.buttons["place.confirm"].isEnabled)
         app.buttons["place.at.11:30"].tap()
         waitGone(app.staticTexts["screen.place"])
@@ -184,7 +184,7 @@ final class NightUITests: XCTestCase {
         openNight(app)
         XCTAssertEqual(app.buttons["night.step.review"].value as? String, "closed", "planning comes first")
         openStep("review", in: app)
-        XCTAssertTrue(element(app, prefix: "night.review.done.", label: "Porridge").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, prefix: "night.review.done.", label: "Porridge").shows(within: 20))
         let left = element(app, prefix: "night.review.left.", label: "Module A: read chapter 2")
         XCTAssertTrue(left.exists)
         let carry = app.buttons["Carry over: Module A: read chapter 2"]
@@ -199,7 +199,7 @@ final class NightUITests: XCTestCase {
         openStep("extras", in: app)
         let upper = app.buttons["night.gym.upper-a"]
         let lower = app.buttons["night.gym.lower-a"]
-        XCTAssertTrue(upper.waitForExistence(timeout: 20))
+        XCTAssertTrue(upper.shows(within: 20))
         TodayUITests.scrollTo(upper, in: app, above: 300)
         upper.tap()
         waitValue(upper, "picked")
@@ -217,7 +217,7 @@ final class NightUITests: XCTestCase {
         openStep("inbox", in: app)
 
         let draft = app.descendants(matching: .any)["night.review.item.draft-cmoda-04"]
-        XCTAssertTrue(draft.waitForExistence(timeout: 20))
+        XCTAssertTrue(draft.shows(within: 20))
         XCTAssertTrue(app.descendants(matching: .any)["night.review.item.rvc-cap-seed-1"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["night.review.sorted.cap-seed-2"].exists)
         // N7: a summarised link shows its summary, folded until opened.
@@ -228,7 +228,7 @@ final class NightUITests: XCTestCase {
         let toggle = app.buttons["night.review.rvc-cap-seed-3.summary.toggle"]
         TodayUITests.scrollTo(toggle, in: app, above: 300)
         toggle.tap()
-        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["5. Practise five minutes a day."].shows(within: 20))
 
         let approve = app.buttons["night.review.draft-cmoda-04.approve"]
         TodayUITests.scrollTo(approve, in: app, above: 300)
@@ -238,7 +238,7 @@ final class NightUITests: XCTestCase {
 
         let loft = app.descendants(matching: .any)["night.review.item.rv-seed-ns"]
         let bin = app.buttons["night.review.rv-seed-ns.bin"]
-        XCTAssertTrue(bin.waitForExistence(timeout: 20))
+        XCTAssertTrue(bin.shows(within: 20))
         TodayUITests.scrollTo(bin, in: app, above: 300)
         bin.tap()
         if !loft.waitForNonExistence(timeout: 15) {

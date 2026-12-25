@@ -11,24 +11,24 @@ final class MealsUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock]
         app.launch()
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
         return app
     }
 
     func testNightScreenMealsComeFromThePlanAndSwap() {
         let app = launch()
         let entry = app.buttons["today.night"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        XCTAssertTrue(entry.shows(within: 20))
         TodayUITests.scrollTo(entry, in: app)
         entry.tap()
-        XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.night"].shows(within: 20))
         let step = app.buttons["night.step.extras"]
-        XCTAssertTrue(step.waitForExistence(timeout: 20))
+        XCTAssertTrue(step.shows(within: 20))
         TodayUITests.scrollTo(step, in: app, above: 300)
         step.tap()
 
         let lunch = app.staticTexts["night.mealplan.lunch"]
-        XCTAssertTrue(lunch.waitForExistence(timeout: 20))
+        XCTAssertTrue(lunch.shows(within: 20))
         XCTAssertEqual(lunch.label, "Lentil soup")
         XCTAssertTrue(app.staticTexts["night.meals.note"].label.hasPrefix("About 50 g protein of 120 g."))
 
@@ -36,7 +36,7 @@ final class MealsUITests: XCTestCase {
         TodayUITests.scrollTo(swap, in: app, above: 300)
         swap.tap()
         let choice = app.buttons["Lentil soup"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 20))
+        XCTAssertTrue(choice.shows(within: 20))
         choice.tap()
         let dinner = app.staticTexts["night.mealplan.dinner"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: dinner)
@@ -47,9 +47,9 @@ final class MealsUITests: XCTestCase {
     func testWhatShouldIEatFromThePlusSheet() {
         let app = launch(clock: "12:00")
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.waitForExistence(timeout: 20))
+        XCTAssertTrue(plus.shows(within: 20))
         TodayUITests.openAdd("eat", in: app)
-        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.whattoeat"].shows(within: 20))
         // Breakfast is eaten; lunch at 15:15 is next.
         XCTAssertEqual(app.staticTexts["whattoeat.next"].label, "Rice and beans")
         XCTAssertTrue(app.descendants(matching: .any)["whattoeat.pantry.Porridge"].exists)
@@ -66,10 +66,10 @@ final class MealsUITests: XCTestCase {
         let app = launch(clock: "15:05")
         let meal = TodayUITests.blockRows(in: app)
             .matching(NSPredicate(format: "label == 'Rice and beans'")).firstMatch
-        XCTAssertTrue(meal.waitForExistence(timeout: 20))
+        XCTAssertTrue(meal.shows(within: 20))
         let id = meal.identifier
         let ate = app.buttons[id + ".done"]
-        XCTAssertTrue(ate.waitForExistence(timeout: 20))
+        XCTAssertTrue(ate.shows(within: 20))
         XCTAssertEqual(ate.label, "Ate it: Rice and beans")
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()

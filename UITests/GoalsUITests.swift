@@ -13,7 +13,7 @@ final class GoalsUITests: XCTestCase {
         app.launch()
 
         let you = app.buttons["you"]
-        XCTAssertTrue(you.waitForExistence(timeout: 20))
+        XCTAssertTrue(you.shows(within: 20))
         // The screen is still settling when the button first exists: wait for each to be hittable.
         for target in [app.buttons["tab.gym"], app.buttons["tab.money"], app.buttons["plus"], you] {
             let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
@@ -28,7 +28,7 @@ final class GoalsUITests: XCTestCase {
         // Nothing asked for the minutes before the page opened: these rows are its own fetch.
         let any = app.descendants(matching: .any)
         let study = any["goals.row.today.0"]
-        XCTAssertTrue(study.waitForExistence(timeout: 20))
+        XCTAssertTrue(study.shows(within: 20))
         XCTAssertTrue(study.label.contains("Study, 2 hours 37 minutes of 4 hours, 65 percent"), study.label)
         XCTAssertTrue(study.label.contains("timing now"), study.label)
 

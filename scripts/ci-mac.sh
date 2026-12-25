@@ -30,6 +30,21 @@ for runtime in sorted((k for k in devices if 'iOS' in k), reverse=True):
 sys.exit('no iPhone simulator found')"
 }
 
+# Turns off the simulator's background services that no test uses (Siri, Health, Photos analysis...),
+# before it boots, so they leave the processor to the app. The list and the method are from
+# appium/appium-workflows, slim-simulator (Apache-2.0); chronod stays on, for the widgets.
+slim() {
+  local dir="$HOME/Library/Developer/CoreSimulator/Devices/$1/data/var/db/com.apple.xpc.launchd"
+  mkdir -p "$dir"
+  python3 - scripts/simulator-off.txt "$dir/disabled.plist" <<'PY'
+import plistlib, sys
+labels = [line.strip() for line in open(sys.argv[1]) if line.strip()]
+with open(sys.argv[2], "wb") as out:
+    plistlib.dump({label: True for label in labels}, out)
+print("simulator services off:", len(labels))
+PY
+}
+
 tools() {
   set -e
   XC=$(ls -d /Applications/Xcode_${XCODE:-26}*.app 2>/dev/null | sort -V | tail -n 1)
@@ -71,6 +86,7 @@ run_tests() {
   mkdir -p build/snapshots
   tar -C build -xzf build/products.tgz
   RUN=$(ls build/Products/*.xctestrun | head -n 1)
+  slim "$UDID"
   # Boot first and wait: a cold simulator made the UI test runner time out
   # ("Timed out waiting for AX loaded notification").
   xcrun simctl boot "$UDID" || true
@@ -78,7 +94,8 @@ run_tests() {
   # Tests see SNAPSHOT_DIR and PERF (xcodebuild passes TEST_RUNNER_* through without the prefix).
   export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
   [ -z "${PERF:-}" ] || export TEST_RUNNER_PERF=1
-  # Once more only when the runner itself failed to start, not on a failing test.
+  # Once more only when the runner failed to start or the simulator's system stopped answering, never
+  # when a check of the app failed.
   for try in 1 2; do
     xcodebuild test-without-building -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$UDID" \
       "${only[@]}" -resultBundlePath "build/Tests-$try.xcresult" > build/test.log 2>&1
@@ -90,6 +107,16 @@ run_tests() {
     echo "::endgroup::"
     if [ "$try" = 1 ] && [ "$st" != 0 ] && grep -q "failed to initialize for UI testing" build/test.log; then
       echo "UI test runner failed to start; trying once more"; continue
+    fi
+    if [ "$try" = 1 ] && [ "$st" != 0 ]; then
+      again=$(python3 scripts/system-faults.py build/test.log)
+      if [ -n "$again" ]; then
+        echo "::warning::The simulator stopped answering, so these run once more: $(echo $again)"
+        cp build/test.log build/test-1.log
+        only=(); for name in $again; do only+=("-only-testing:$name"); done
+        xcrun simctl shutdown "$UDID"; xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b | tail -n 2
+        continue
+      fi
     fi
     break
   done

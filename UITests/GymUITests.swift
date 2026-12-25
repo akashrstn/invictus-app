@@ -13,9 +13,9 @@ final class GymUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
         app.launch()
         let tab = app.buttons["tab.gym"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        XCTAssertTrue(tab.shows(within: 20))
         tab.tap()
-        XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.gym"].shows(within: 20))
         return app
     }
 
@@ -37,7 +37,7 @@ final class GymUITests: XCTestCase {
     /// 5 s sometimes ran out after one or two looks (23 Dec). If it never comes, the screen is
     /// printed, which tells a lost tap from a slow one.
     private func appears(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        if element.waitForExistence(timeout: 20) { return true }
+        if element.shows(within: 20) { return true }
         print("screen missing: \(element)\n\(app.debugDescription)")
         return false
     }
@@ -45,13 +45,13 @@ final class GymUITests: XCTestCase {
     func testStartLogASetAndSeeItTicked() {
         let app = launch()
         let next = app.staticTexts["gym.next.name"]
-        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        XCTAssertTrue(next.shows(within: 20))
         XCTAssertEqual(next.label, "Barbell floor press")
 
         press(app.buttons["gym.next.start"], in: app)
         XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
         let first = app.buttons["gym.set.1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        XCTAssertTrue(first.shows(within: 20))
         XCTAssertEqual(first.value as? String, "to do")
         press(first, in: app)
 
@@ -79,7 +79,7 @@ final class GymUITests: XCTestCase {
     func testSetsStayAfterLoggingOnAnotherSplit() {
         let app = launch()
         press(app.buttons["gym.next.start"], in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gym.set.1"].shows(within: 20))
         press(app.buttons["gym.set.1"], in: app)
         let title = app.staticTexts["screen.gym.log"]
         XCTAssertTrue(appears(title, in: app))
@@ -93,15 +93,15 @@ final class GymUITests: XCTestCase {
         XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
         press(app.buttons["gym.back"], in: app)
         let progress = app.staticTexts["gym.progress"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 20))
+        XCTAssertTrue(progress.shows(within: 20))
         XCTAssertEqual(progress.label, "1 of 3 done")
 
         // One set of Cable row on Pull.
         press(app.buttons["gym.split.Pull"], in: app)
         let row = app.buttons["gym.row.Cable row"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.shows(within: 20))
         press(row, in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gym.set.1"].shows(within: 20))
         press(app.buttons["gym.set.1"], in: app)
         XCTAssertTrue(appears(title, in: app))
         press(app.buttons["gym.saveSet"], in: app)
@@ -114,10 +114,10 @@ final class GymUITests: XCTestCase {
         press(app.buttons["gym.split.Push"], in: app)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", "1 of 3 done"), evaluatedWith: progress)], timeout: 20)
         let press1 = app.buttons["gym.row.Barbell floor press"]
-        XCTAssertTrue(press1.waitForExistence(timeout: 20))
+        XCTAssertTrue(press1.shows(within: 20))
         XCTAssertEqual(press1.value as? String, "done")
         press(press1, in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gym.set.1"].shows(within: 20))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
     }
@@ -126,7 +126,7 @@ final class GymUITests: XCTestCase {
     func testSwipeFromTheEdgeGoesBack() {
         let app = launch()
         press(app.buttons["gym.next.start"], in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gym.set.1"].shows(within: 20))
         press(app.buttons["gym.set.1"], in: app)
         let log = app.staticTexts["screen.gym.log"]
         XCTAssertTrue(appears(log, in: app))
@@ -139,7 +139,7 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(log.waitForNonExistence(timeout: 20))
 
         swipeFromEdge(app, to: 0.9)
-        XCTAssertTrue(app.staticTexts["gym.next.name"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["gym.next.name"].shows(within: 20))
         XCTAssertTrue(app.staticTexts["screen.gym.exercise"].waitForNonExistence(timeout: 20))
     }
 
@@ -154,11 +154,11 @@ final class GymUITests: XCTestCase {
         let app = launch()
         press(app.buttons["gym.split.Pull"], in: app)
         let row = app.buttons["gym.row.Cable row"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.shows(within: 20))
         press(row, in: app)
 
         XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        XCTAssertTrue(app.staticTexts["gym.suggestion"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["gym.suggestion"].shows(within: 20))
         let use = app.buttons["gym.useTarget"]
         XCTAssertTrue(use.exists)
         press(use, in: app)

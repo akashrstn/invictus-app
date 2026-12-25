@@ -33,36 +33,36 @@ final class WeekUITests: XCTestCase {
     /// a decision behind the one button; then "Plan tomorrow" leads to the night screen (row 2).
     func testWeekFirstThenDecideThenNightScreen() {
         let app = launch()
-        XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(element("week.board.cd1", in: app).waitForExistence(timeout: 20), "boards show once synced")
-        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20), "capture still works")
+        XCTAssertTrue(element("screen.week", in: app).shows(within: 20))
+        XCTAssertTrue(element("week.board.cd1", in: app).shows(within: 20), "boards show once synced")
+        XCTAssertTrue(app.buttons["plus"].shows(within: 20), "capture still works")
         let tab = app.buttons["tab.today"]
         XCTAssertTrue(!tab.exists || !tab.isHittable, "the tab bar is hidden on the week screen")
         XCTAssertFalse(app.buttons["week.done"].exists, "no way on until the carried tasks are decided")
 
         let carried = app.buttons["week.carried"]
-        XCTAssertTrue(carried.waitForExistence(timeout: 20))
+        XCTAssertTrue(carried.shows(within: 20))
         XCTAssertEqual(carried.label, "Decide 2 carried tasks")
         carried.tap()
-        XCTAssertTrue(element("screen.weekCarried", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.weekCarried", in: app).shows(within: 20))
         app.buttons["weekCarried.do.wt-1"].tap()
         app.buttons["weekCarried.drop.wt-2"].tap()
 
         // The sheet closes by itself once all are decided; the primary button takes its place.
         let done = app.buttons["week.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 20))
+        XCTAssertTrue(done.shows(within: 20))
         done.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("lock.nightScreen", in: app).shows(within: 20))
     }
 
     /// A chunk picked for next week shows its tick and a day menu.
     func testPickANextWeekChunk() {
         let app = launch()
-        XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.week", in: app).shows(within: 20))
         let chunk = app.buttons["week.chunk.cd1-06"]
-        XCTAssertTrue(chunk.waitForExistence(timeout: 20))
+        XCTAssertTrue(chunk.shows(within: 20))
         chunk.tap()
-        XCTAssertTrue(element("week.chunk.day.cd1-06", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("week.chunk.day.cd1-06", in: app).shows(within: 20))
         XCTAssertEqual(chunk.value as? String, "Picked for next week")
         chunk.tap()
         XCTAssertTrue(waitGone(element("week.chunk.day.cd1-06", in: app)))
@@ -71,9 +71,9 @@ final class WeekUITests: XCTestCase {
     /// "Later" needs a reason of 3 characters, then passes the week over to the night screen.
     func testLaterNeedsAReason() {
         let app = launch()
-        XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.week", in: app).shows(within: 20))
         app.buttons["week.later"].tap()
-        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.weekLater", in: app).shows(within: 20))
         let skip = app.buttons["weekLater.skip"]
         XCTAssertFalse(skip.isEnabled)
         let reason = element("weekLater.reason", in: app)
@@ -83,25 +83,25 @@ final class WeekUITests: XCTestCase {
         reason.typeText("c")
         XCTAssertTrue(waitUntilEnabled(skip, true))
         skip.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("lock.nightScreen", in: app).shows(within: 20))
     }
 
     /// Testers, 6 Dec: at the largest text size the sheet stayed at half height with no
     /// "Skip the week" button to reach, so the app could not be got past on a Sunday.
     func testLargestTextLaterCanBeSkipped() {
         let app = launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssertTrue(element("screen.week", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.week", in: app).shows(within: 20))
         app.buttons["week.later"].tap()
-        XCTAssertTrue(element("screen.weekLater", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("screen.weekLater", in: app).shows(within: 20))
         let reason = element("weekLater.reason", in: app)
-        XCTAssertTrue(reason.waitForExistence(timeout: 20))
+        XCTAssertTrue(reason.shows(within: 20))
         reason.tap()
         reason.typeText("tired")
         let skip = app.buttons["weekLater.skip"]
         for _ in 0..<4 where !skip.isHittable { app.swipeUp() }
         XCTAssertTrue(skip.isHittable, "Skip the week cannot be reached at the largest text size")
         skip.tap()
-        XCTAssertTrue(element("lock.nightScreen", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("lock.nightScreen", in: app).shows(within: 20))
     }
 
     private func waitGone(_ element: XCUIElement, timeout: TimeInterval = 20) -> Bool {
