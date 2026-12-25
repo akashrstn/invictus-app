@@ -67,7 +67,7 @@ struct NoteScreen: View {
                             sendReadIfDue(leaving: true)
                             open(.path(next))
                         } label: {
-                            Label("Next chapter", systemImage: "arrow.right")
+                            Label("Next Chapter", systemImage: "arrow.right")
                                 .scaledFont(Tokens.Text.md, weight: .semibold)
                                 .frame(maxWidth: .infinity)
                                 .padding(Tokens.Space.s3)
@@ -178,7 +178,7 @@ struct NoteScreen: View {
                 Button {
                     open(.path(first))
                 } label: {
-                    Label(book.chapters > 0 && (book.pct ?? 0) > 0 ? "Read from chapter 1" : "Start reading", systemImage: "book")
+                    Label(book.chapters > 0 && (book.pct ?? 0) > 0 ? "Read from Chapter 1" : "Start Reading", systemImage: "book")
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                 }
                 .accessibilityIdentifier("reader.book.start")

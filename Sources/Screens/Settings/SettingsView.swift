@@ -128,7 +128,7 @@ struct SettingsView: View {
     private var lastSyncedText: String {
         guard let lastSynced else { return "Not Yet" }
         if now.timeIntervalSince(lastSynced) < 60 { return "Just Now" }
-        return SettingsView.relative.localizedString(for: lastSynced, relativeTo: now)
+        return SettingsView.relative.localizedString(for: lastSynced, relativeTo: now).titled
     }
 
     private static let relative: RelativeDateTimeFormatter = {

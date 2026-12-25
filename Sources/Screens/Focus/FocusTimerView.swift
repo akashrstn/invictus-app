@@ -156,7 +156,7 @@ struct FocusTimerView: View {
                 Haptics.play(.drop)
                 actions.extend(FocusTimerState.extendStep)
             } label: {
-                Label("25 min", systemImage: "plus")
+                Label("25 Min", systemImage: "plus")
             }
             .buttonStyle(GlowButtonStyle(primary: false))
             .accessibilityLabel("Add 25 minutes")

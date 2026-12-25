@@ -92,7 +92,7 @@ struct WeekView: View {
 
     private func summaryLine(_ payload: WeekPayload) -> String {
         let blocks = payload.blocks.done == 1 ? "1 Block Done" : "\(payload.blocks.done) Blocks Done"
-        return "\(WeekWords.nights(payload.nights)), \(blocks)."
+        return "\(WeekWords.nights(payload.nights)), \(blocks)"
     }
 
     // MARK: - Boards
