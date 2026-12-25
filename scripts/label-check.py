@@ -31,7 +31,7 @@ UNITS = {"kg", "g", "ml", "lb"}
 UNSEEN = re.compile(
     r"accessibility(Label|Hint|Value|Identifier|Announcement|AddTraits|InputLabels|Action)|spoken: |debugDescription|announce\(|Announcement"
     r"|fatalError|precondition|assert|[Ll]og(ger)?\.|print\(|NSLog|dateFormat|setLocalizedDateFormat"
-    r"|systemImage: \"[a-z.0-9]+\"\)$|hasPrefix|hasSuffix|addingAttachment"
+    r"|hasPrefix|hasSuffix|addingAttachment"
 )
 DATE_PATTERN = re.compile(r"[EdMyHhms:/, -]+")
 REASON = re.compile(r"// (not a label|spoken|in a sentence)")
@@ -145,6 +145,7 @@ def self_test():
     for text, right in bad.items():
         assert as_label(text) == right, (text, as_label(text))
     assert [t for _, t in literals(r'Text(a ? "One \(b == 1 ? "day" : "x)") left" : "Two")')] == ["One \x00 left", "day", "x)", "Two"]
+    assert list(check('Label("25 min", systemImage: "plus")')) and list(check('Label("Not needed", systemImage: "xmark")'))
     assert list(check('Text("done")')) and not list(check('Text("done") // spoken')) and not list(check('case x = "done"'))
     print("label check works")
 

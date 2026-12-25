@@ -298,7 +298,7 @@ struct NowCard: View {
         guard let (start, end) = span else { return nil }
         if !isCurrent {
             let wait = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
-            return NowCard.length(wait, unit: "To Go")
+            return NowCard.length(wait, unit: "to Go") // in a sentence
         }
         if isFixed { return Count(number: TimelineLayout.clock(end), unit: "Ends") }
         if now >= end {
