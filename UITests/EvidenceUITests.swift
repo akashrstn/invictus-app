@@ -84,6 +84,25 @@ final class EvidenceUITests: XCTestCase {
         }
     }
 
+    /// Free the rest of today: the button, the sheet and the calm card.
+    func testFreeRest() {
+        for scheme in ["light", "dark"] {
+            let app = launch(clock: "16:10", scheme: scheme)
+            shot("r-button-\(scheme)")
+            let button = app.buttons["today.freeRest"]
+            TodayUITests.scrollTo(button, in: app)
+            button.tap()
+            _ = app.staticTexts["screen.freeRest"].waitForExistence(timeout: 10)
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("r-sheet-\(scheme)")
+            FreeRestUITests.slide(in: app)
+            _ = app.staticTexts["rest.title"].waitForExistence(timeout: 10)
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("r-free-\(scheme)")
+            app.terminate()
+        }
+    }
+
     /// Large text (accessibility XXXL), early morning, and the evening.
     func testStates() {
         let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

@@ -58,6 +58,9 @@ struct TodayView: View {
     /// The day he answered the welcome back, with a start or with Not now.
     @AppStorage(TodayView.backAwayKey) private var backAwayDay = ""
     static let backAwayKey = "today.backAwayDay"
+    /// "Free the rest of today": what he is asked about, and the day he freed (FreedDay).
+    @State private var freeing: RestOfDay?
+    @AppStorage(FreedDay.key) private var freedDay = ""
 
     struct RanOver: Identifiable {
         let id: String
@@ -95,7 +98,7 @@ struct TodayView: View {
 
     /// One of the sheets is up, with the undo messages under it. Not Plan tomorrow, which shows them itself.
     private var isCovered: Bool {
-        let choosing = showingReplan || rescheduleId != nil || ranOver != nil || slot != nil
+        let choosing = showingReplan || rescheduleId != nil || ranOver != nil || slot != nil || freeing != nil
         return choosing || showingYou || showingSmallTasks || showingReview || routineBlockId != nil
     }
 
@@ -160,6 +163,11 @@ struct TodayView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: $freeing) { rest in
+            FreeRestSheet(rest: rest) { free($0, on: rest.day) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .onChange(of: model.focus.replanRequested, initial: true) { _, requested in
             guard requested else { return }
             model.focus.replanRequested = false
@@ -197,7 +205,9 @@ struct TodayView: View {
         // By the clock: opening tomorrow early makes nothing overdue.
         let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
-        let back = offersNewDay || model.focus.timer != nil || backAwayDay == dayKey ? nil
+        // The day he freed is calm until something that stayed is on.
+        let freed = FreedDay(text: freedDay).flatMap { $0.day == dayKey && !summary.isCurrentLead ? $0 : nil }
+        let back = freed != nil || offersNewDay || model.focus.timer != nil || backAwayDay == dayKey ? nil
             : WelcomeBack.make(model.engine?.restart, blocks: today, day: dayKey, now: now,
                                until: dayEnd(dayKey) ?? now)
         let onNowBlock = summary.isCurrentLead ? today.first { $0.id == summary.featuredId } : nil
@@ -223,12 +233,19 @@ struct TodayView: View {
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
                 }
-                if offersNewDay {
-                    NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
-                }
+                let newDay = NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
+                if offersNewDay && freed == nil { newDay }
                 TodayTimes(day: rulerDay, now: now, spans: rulerSpans(rulerBlocks),
                            left: TodayView.blocksAhead(rulerBlocks, now: now, summary: rulerSummary).count)
-                if let back {
+                if let freed {
+                    let next = today.first { $0.id == summary.featuredId }
+                    let returning = freed.canReturn(blocks, now: now)
+                    RestCard(next: next.flatMap { block in block.start.map { (title: block.title, start: $0) } },
+                             returning: returning.count) { bringBack(freed) }
+                        .transition(.opacity)
+                    // Tomorrow can wait: under the rest, not above it.
+                    if offersNewDay { newDay }
+                } else if let back {
                     WelcomeBackCard(back: back, today: clockDay,
                                     onStart: { item in
                                         guard let engine = model.engine else { return }
@@ -243,12 +260,17 @@ struct TodayView: View {
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
                 }
                 // Not under the welcome back: he has just come back, and it asks for one thing.
-                if back == nil && !summary.missed.isEmpty && !isOver {
+                if back == nil && freed == nil && !summary.missed.isEmpty && !isOver {
                     MissedRow(titles: summary.missed.compactMap { id in today.first { $0.id == id }?.title },
                               urgent: !summary.isCurrentLead,
                               onReplan: { openReplan() })
                 }
-                if !isOver { OverflowRow(day: dayKey, now: now) }
+                // Only of the day by the clock: tomorrow opened early has no "rest of today".
+                if back == nil, freed == nil, dayKey == clockDay,
+                   let rest = RestOfDay.make(today, day: dayKey, now: now, summary: summary, routines: model.routines.payload) {
+                    FreeRestRow { freeing = rest }
+                }
+                if !isOver && freed == nil { OverflowRow(day: dayKey, now: now) }
                 if nightFirst && offersNight {
                     NightEntryRow { showingNight = true }
                 }
@@ -748,6 +770,27 @@ struct TodayView: View {
         }
     }
 
+    // MARK: - The rest of the day free
+
+    private func free(_ ids: [String], on day: String) {
+        freeing = nil
+        withAnimation(Motion.screen(reduceMotion)) {
+            // First, so a block he was on does not ask what to do with the ones after it.
+            let before = FreedDay(text: freedDay).flatMap { $0.day == day ? $0.ids : nil } ?? []
+            freedDay = FreedDay(day: day, ids: before.filter { !ids.contains($0) } + ids).text
+            model.freeBlocks(ids)
+        }
+    }
+
+    private func bringBack(_ freed: FreedDay) {
+        let ids = freed.canReturn(blocks, now: currentNow).map(\.id)
+        Haptics.play(.undo)
+        withAnimation(Motion.screen(reduceMotion)) {
+            freedDay = ""
+            model.returnBlocks(ids)
+        }
+    }
+
     // MARK: - A block that ran over
 
     private func statesChanged(from old: [String: String], to new: [String: String]) {
@@ -762,6 +805,8 @@ struct TodayView: View {
 
     /// He ended a started block: if it ran into what comes next, ask what to do with the rest.
     private func askIfRanOver(_ id: String) {
+        // He freed the day: nothing more to ask.
+        if FreedDay(text: freedDay)?.day == openDay(currentNow) { return }
         // One sheet at a time.
         if routineBlockId != nil || showingNight {
             ranOverAfterSteps = id
