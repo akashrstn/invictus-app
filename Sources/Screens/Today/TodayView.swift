@@ -770,9 +770,10 @@ struct TodayView: View {
         let now = currentNow
         guard let ended = blocks.first(where: { $0.id == id }), ended.isFinished,
               let start = ended.start, let end = ended.end,
-              let ran = NowSummary.span(ended, timer: model.endedTimer), ended.day == openDay(now),
-              DayPush.shouldAsk(pushItems(day: ended.day), planned: (start: start, end: end), ran: ran, now: now) else { return }
-        ranOver = RanOver(id: id, title: ended.title, start: ran.start)
+              let ran = NowSummary.span(ended, timer: model.endedTimer), ended.day == openDay(now) else { return }
+        let items = pushItems(day: ended.day)
+        guard DayPush.shouldAsk(items, planned: (start: start, end: end), ran: ran, now: now) else { return }
+        ranOver = RanOver(id: id, title: ended.title, start: DayPush.began(items, planned: (start: start, end: end), ran: ran))
     }
 
     private func stepsClosed() {

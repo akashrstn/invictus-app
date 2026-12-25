@@ -128,13 +128,13 @@ final class TodayUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
         waitForExpectations(timeout: 20)
 
-        // Not done after all: planned again, and missed, as its time has gone.
+        // Not done after all: on the day again, and missed, as its time has gone.
         TodayUITests.scrollTo(porridge, in: app)
         porridge.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(undo, in: app)
         undo.tap()
-        expectation(for: NSPredicate(format: "value == 'planned'"), evaluatedWith: porridge)
+        expectation(for: NSPredicate(format: "value == 'missed'"), evaluatedWith: porridge)
         waitForExpectations(timeout: 20)
         XCTAssertTrue(app.buttons["today.replan"].waitForExistence(timeout: 20), "Porridge does not count as missed")
 

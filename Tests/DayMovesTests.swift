@@ -83,6 +83,10 @@ final class DayMovesTests: XCTestCase {
         let early = [day[0], day[2]]
         XCTAssertTrue(DayPush.shouldAsk(early, planned: span((11, 0), (12, 30)), ran: span((8, 45), (10, 15)), now: at(10, 15)))
         XCTAssertFalse(DayPush.shouldAsk(early, planned: span((11, 0), (12, 30)), ran: span((11, 0), (12, 30)), now: at(12, 20)))
+        // The essay started at 11:20, in place of Lab that was due at 11:00; not over one missed before it.
+        XCTAssertTrue(DayPush.shouldAsk(Array(day.dropFirst()), planned: slot, ran: span((11, 20), (11, 30)), now: at(11, 30)))
+        XCTAssertEqual(DayPush.began(Array(day.dropFirst()), planned: slot, ran: span((11, 20), (11, 30))), at(11))
+        XCTAssertFalse(DayPush.shouldAsk([day[1]], planned: slot, ran: span((14, 0), (14, 10)), now: at(14, 10)))
         // Forgotten, and ended in the evening.
         XCTAssertFalse(DayPush.shouldAsk(day, planned: slot, ran: slot, now: at(13, 1)))
     }

@@ -142,7 +142,14 @@ struct DayPush: Equatable {
     static func shouldAsk(_ items: [Item], planned: DayMoves.Span, ran: DayMoves.Span, now: Date) -> Bool {
         guard now > planned.end || ran.start < planned.start else { return false }
         guard now < max(planned.end, ran.end).addingTimeInterval(NowSummary.longestOverrun) else { return false }
-        return ranInto(items, endedStart: ran.start, now: now)
+        return ranInto(items, endedStart: began(items, planned: planned, ran: ran), now: now)
+    }
+
+    /// From when the rest is pushed: when it began, or the start of a block that came after it in the
+    /// plan and was on by then (lunch of 15:15 begun at 17:10, in place of the gym of 17:00).
+    static func began(_ items: [Item], planned: DayMoves.Span, ran: DayMoves.Span) -> Date {
+        items.filter { $0.movable && $0.start >= planned.start && $0.start < ran.start && $0.end > ran.start }
+            .map(\.start).min() ?? ran.start
     }
 
     /// `items` are the day's unfinished blocks. Whatever began before the ended one stays put, and
