@@ -141,7 +141,7 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(OverflowChoice.suggested("routine:2027-01-12:Teeth"), .off)
         XCTAssertEqual(OverflowChoice.suggested("5d1f7c3e"), .tomorrow)
         XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .tomorrow, .off]), "Move 2, Take 1 Off")
-        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .keep]), "Move 1 block to tomorrow")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .keep]), "Move 1 Block to Tomorrow")
         XCTAssertEqual(OverflowChoice.confirmTitle([.off, .off]), "Take 2 Blocks Off")
         XCTAssertEqual(OverflowChoice.confirmTitle([.keep]), "Keep It")
         XCTAssertEqual(OverflowChoice.confirmTitle([.keep, .keep]), "Keep Them All")

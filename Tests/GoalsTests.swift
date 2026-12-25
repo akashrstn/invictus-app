@@ -36,7 +36,7 @@ final class GoalsTests: XCTestCase {
         XCTAssertEqual(GoalsFormat.target(360), "6 hours")
         XCTAssertEqual(GoalsFormat.target(225), "3 h 45 min")
         let work = GoalsPayload.Goal(name: "Work", targetMinutes: 360, doneMinutes: 377)
-        XCTAssertEqual(GoalsFormat.progress(work), "105% of 6 h")
+        XCTAssertEqual(GoalsFormat.progress(work), "105% of 6 Hr")
         XCTAssertTrue(work.isHit)
         XCTAssertFalse(GoalsPayload.Goal(name: "Habits", targetMinutes: 20, doneMinutes: 13).isHit)
         XCTAssertEqual(GoalsFormat.spoken(work), "Work, 6 hours 17 minutes of 6 hours, 105 percent, target hit")

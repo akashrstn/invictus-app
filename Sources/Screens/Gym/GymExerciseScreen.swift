@@ -335,8 +335,8 @@ enum GymChartRange: String, CaseIterable, Identifiable {
     /// "in the last 4 weeks"
     var words: String {
         switch self {
-        case .weeks4: return "4 Weeks"
-        case .weeks12: return "12 Weeks"
+        case .weeks4: return "4 weeks" // in a sentence
+        case .weeks12: return "12 weeks" // in a sentence
         case .year, .all: return "year"
         }
     }

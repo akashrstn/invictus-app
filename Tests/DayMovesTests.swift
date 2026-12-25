@@ -94,7 +94,7 @@ final class DayMovesTests: XCTestCase {
     @MainActor
     func testTheQuestionWritesLongTimesInHours() {
         let push = DayPush(minutes: 75, moves: [DayPush.Move(id: "lunch", title: "Lunch", start: at(13), end: at(14))], unplaced: [])
-        XCTAssertEqual(RanOverSheet.detail(title: "Essay", push: push), "Essay went into Lunch, which is now 1 h 15 min late.")
+        XCTAssertEqual(RanOverSheet.detail(title: "Essay", push: push), "Essay went into Lunch, which is now 1 hr 15 min late.")
     }
 
     func testPushingEverythingMovesEachByTheSameTimeAroundFixedBlocks() {
