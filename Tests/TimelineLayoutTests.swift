@@ -55,9 +55,9 @@ final class TimelineLayoutTests: XCTestCase {
     }
 
     func testDurationText() {
-        XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 min")
-        XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 h")
-        XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 h 30 min")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 25), "25 Min")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 60), "1 Hr")
+        XCTAssertEqual(TimelineLayout.durationText(minutes: 90), "1 Hr 30 Min")
     }
 
     @MainActor
@@ -274,17 +274,17 @@ final class TimelineLayoutTests: XCTestCase {
     }
 
     func testDueLabels() {
-        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-11", today: day), "Overdue by 1 day")
-        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-05", today: day), "Overdue by 7 days")
-        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-12", today: day), "Due today")
-        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-13", today: day), "Due tomorrow")
-        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-15", today: day), "Due in 3 days")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-11", today: day), "Overdue by 1 Day")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-05", today: day), "Overdue by 7 Days")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-12", today: day), "Due Today")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-13", today: day), "Due Tomorrow")
+        XCTAssertEqual(TimelineLayout.dueLabel("2027-01-15", today: day), "Due in 3 Days")
     }
 
     func testFootLine() {
-        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 2, stuck: 2), "2 small tasks, 2 things stuck")
-        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 1, stuck: 0), "1 small task")
-        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 0, stuck: 1), "1 thing stuck")
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 2, stuck: 2), "2 Small Tasks, 2 Things Stuck")
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 1, stuck: 0), "1 Small Task")
+        XCTAssertEqual(TimelineLayout.footerLine(smallTasks: 0, stuck: 1), "1 Thing Stuck")
         XCTAssertNil(TimelineLayout.footerLine(smallTasks: 0, stuck: 0))
     }
 

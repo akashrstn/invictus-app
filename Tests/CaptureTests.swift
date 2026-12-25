@@ -120,7 +120,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(center.toast)
         center.actionApplied(type: "add_capture", result: result)
         XCTAssertEqual(center.toast?.captureId, "c1")
-        XCTAssertEqual(center.toast?.line, "Saved as a thought")
+        XCTAssertEqual(center.toast?.line, "Saved As a Thought")
     }
 
     // MARK: - Draining into the fixture server
@@ -479,8 +479,8 @@ final class CaptureTests: XCTestCase {
 
     func testWhatTheUndoLineSaysAfterAChoice() {
         XCTAssertEqual(ReviewChoiceRule.doneLine("bin", title: "Ring the dentist"), "Binned: Ring the dentist")
-        XCTAssertEqual(ReviewChoiceRule.doneLine("task", title: "Ring the dentist"), "Added to your to-dos: Ring the dentist")
+        XCTAssertEqual(ReviewChoiceRule.doneLine("task", title: "Ring the dentist"), "Added to Your To-Dos: Ring the dentist")
         XCTAssertEqual(ReviewChoiceRule.doneLine("event", title: ""), "Added to Events")
-        XCTAssertEqual(ReviewChoiceRule.label("task", summarised: false), "To-do")
+        XCTAssertEqual(ReviewChoiceRule.label("task", summarised: false), "To-Do")
     }
 }

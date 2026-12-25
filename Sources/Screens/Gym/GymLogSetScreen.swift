@@ -76,14 +76,14 @@ struct GymLogSetScreen: View {
             HStack(alignment: .top, spacing: Tokens.Space.s3) {
                 GymStepperColumn(
                     title: "Reps", value: "\(reps)", unit: nil,
-                    last: last.map { "Last time \($0.reps)" } ?? ex.best.map { "Last best \($0.reps)" },
+                    last: last.map { "Last Time \($0.reps)" } ?? ex.best.map { "Last Best \($0.reps)" },
                     id: "reps",
                     plus: { reps = min(reps + 1, 200) },
                     minus: { reps = max(reps - 1, 0) })
                 GymStepperColumn(
                     title: "Weight", value: weight.map { GymFormat.number($0) } ?? "None", unit: weight == nil ? nil : ex.unit,
-                    last: last.map { $0.weight.map { "Last time \(GymFormat.number($0)) \(ex.unit)" } ?? "Last time none" }
-                        ?? ex.best.flatMap { $0.weight }.map { "Last best \(GymFormat.number($0)) \(ex.unit)" },
+                    last: last.map { $0.weight.map { "Last Time \(GymFormat.number($0)) \(ex.unit)" } ?? "Last Time None" }
+                        ?? ex.best.flatMap { $0.weight }.map { "Last Best \(GymFormat.number($0)) \(ex.unit)" },
                     id: "weight",
                     plus: { weight = ((weight ?? 0) + ex.step).rounded(toPlaces: 2) },
                     minus: {
@@ -104,7 +104,7 @@ struct GymLogSetScreen: View {
                     .frame(width: 110)
                     .accessibilityIdentifier("gym.clearSet")
                 }
-                Button("Save set") {
+                Button("Save Set") {
                     // The next set comes up under the same finger: a double tap saves one.
                     guard Date().timeIntervalSince(savedAt) > 0.6 else { return }
                     savedAt = Date()

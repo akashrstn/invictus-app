@@ -103,9 +103,9 @@ struct FocusTimerView: View {
                 .accessibilityIdentifier("timer.close")
             Spacer()
             Menu {
-                Button("Replan the rest of today", systemImage: "arrow.triangle.2.circlepath", action: actions.replan)
+                Button("Replan the Rest of Today", systemImage: "arrow.triangle.2.circlepath", action: actions.replan)
                     .accessibilityIdentifier("timer.replan")
-                Button("Not needed", systemImage: "xmark", action: actions.notNeeded)
+                Button("Not Needed", systemImage: "xmark", action: actions.notNeeded)
                     .accessibilityIdentifier("timer.notNeeded")
             } label: {
                 round("ellipsis")
@@ -257,7 +257,7 @@ struct FocusClock: View {
                         .minimumScaleFactor(0.5)
                         .foregroundStyle(palette.ink)
                         .accessibilityIdentifier("timer.remaining")
-                    Text(over ? "Time is up" : (turned == nil ? "left" : "min left"))
+                    Text(over ? "Time Is Up" : (turned == nil ? "Left" : "Min Left"))
                         .scaledFont(16, relativeTo: .callout)
                         .foregroundStyle(over ? Tokens.warningText(scheme) : palette.muted)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

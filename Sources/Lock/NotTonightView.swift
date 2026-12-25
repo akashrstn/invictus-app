@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Not tonight" (design pick 9B): finish the sentence "Not tonight because …", with what
+/// "Not tonight" (design pick 9B): finish the sentence "Not Tonight Because …", with what
 /// skipping costs listed underneath. Unlock stays at 40% and does nothing until the reason has
 /// at least 3 characters. Unlocking queues skip_plan {day, reason} (sent when there is signal).
 struct NotTonightView: View {
@@ -22,12 +22,12 @@ struct NotTonightView: View {
         // with no way to reach them (testers, 5 Dec).
         ScreenScroll {
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            Text("Not tonight because …")
+            Text("Not Tonight Because …")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("screen.notTonight")
-            TextField("finish the sentence", text: $reason)
+            TextField("Finish the Sentence", text: $reason)
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.ink)
                 .padding(Tokens.Space.s3)
@@ -37,7 +37,7 @@ struct NotTonightView: View {
                 .accessibilityLabel("Reason")
                 .accessibilityIdentifier("notTonight.reason")
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                Text("What it costs")
+                Text("What It Costs")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.muted)
                 ForEach(NotTonightRule.costs(picksWaiting: picksWaiting), id: \.self) { line in
@@ -58,7 +58,7 @@ struct NotTonightView: View {
             .buttonStyle(PillButtonStyle())
             .disabled(!ready)
             .accessibilityIdentifier("notTonight.unlock")
-            Button("Back to the plan") { onCancel() }
+            Button("Back to the Plan") { onCancel() }
                 .buttonStyle(PillButtonStyle(primary: false))
                 .accessibilityIdentifier("notTonight.cancel")
         }

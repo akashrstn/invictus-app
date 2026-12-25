@@ -489,7 +489,7 @@ final class ActionQueue {
         case "replan_blocks":
             action.targetKind = QueuedAction.targetReplan
             action.targetId = data["day"] as? String
-            action.targetTitle = "your day"
+            action.targetTitle = "your day" // in a sentence
             action.optimisticValue = "moved"
         default:
             action.targetKind = QueuedAction.targetNone
@@ -1073,7 +1073,7 @@ final class ActionQueue {
 
     private func publish(_ lines: [String]) {
         guard let first = lines.first else { return }
-        notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)"
+        notice = lines.count == 1 ? first : first + " (and \(lines.count - 1) more)" // in a sentence
     }
 
     /// A stop for a timer or gym session that has already ended, which the app also sends by itself
@@ -1084,7 +1084,7 @@ final class ActionQueue {
         // Its undo has nothing to take back when the change itself was refused, which he has been told.
         if type == "undo" { return reason == "no such change" }
         guard type == "stop_timer" || type == "end_gym_session" else { return false }
-        return ["older than current state", "no such timer", "no such session"].contains(reason ?? "")
+        return ["older than current state", "no such timer", "no such session"].contains(reason ?? "") // not a label
     }
 
     /// "A tick on 'Module A: read chapter 2' didn't count: block replaced"
@@ -1112,7 +1112,7 @@ final class ActionQueue {
             }
         }
         if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
-            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block"
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block" // in a sentence
             switch reason {
             case "overlap", "no room", "not on that day": return "\(name) didn't fit there any more, so it stays as it was."
             case "slot in the past": return "That time has passed, so \(name) stays as it was."
@@ -1124,13 +1124,13 @@ final class ActionQueue {
             }
         }
         if type == "untick_block", reason == "overlap" {
-            return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was."
+            return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was." // in a sentence
         }
         if type == "start_block", reason == "two cards already in progress" {
             return "Two other blocks are still started. End one of them, then start this one."
         }
         if type == "set_setting", title == "open_day" { return "The new day couldn't be opened, so this one stays." }
-        var line = subject(type: type, title: title) + " didn't count"
+        var line = subject(type: type, title: title) + " didn't count" // in a sentence
         if let reason, !reason.isEmpty { line += ": " + reason }
         return line.replacingOccurrences(of: "\n", with: " ")
     }
@@ -1142,6 +1142,7 @@ final class ActionQueue {
         return line.replacingOccurrences(of: "\n", with: " ")
     }
 
+    // labels off: the first words of a sentence
     /// "A tick on 'Module A: read chapter 2'"
     nonisolated private static func subject(type: String, title: String?) -> String {
         let what: String
@@ -1174,6 +1175,7 @@ final class ActionQueue {
         guard let title, !title.isEmpty else { return what }
         return what + (["add_small_task", "add_task", "add_pick"].contains(type) ? " '\(title)'" : " on '\(title)'")
     }
+    // labels on
 
     private static func noticeLine(for action: QueuedAction, reason: String?) -> String {
         noticeLine(type: action.type, title: action.targetTitle, reason: reason)

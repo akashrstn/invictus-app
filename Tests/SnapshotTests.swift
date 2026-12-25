@@ -90,6 +90,20 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "today-back"))
     }
 
+    /// Free the rest of today: the sheet at 16:10 with the gym ahead, and the card that stands there after.
+    func testFreeRest() async throws {
+        let moment = try XCTUnwrap(DayKey.date(day: DayKey.key(for: Date()), hour: 16, minute: 10))
+        let model = try await filledModel(now: { moment })
+        let day = DayKey.key(for: moment)
+        let blocks = try model.container.mainContext.fetch(FetchDescriptor<Block>()).filter { $0.day == day }
+        let rest = try XCTUnwrap(RestOfDay.make(blocks, day: day, now: moment, summary: NowSummary.make(blocks, now: moment),
+                                                routines: model.routines.payload))
+        assertRendered(Snapshot.write(FreeRestSheet(rest: rest) { _ in }, name: "free-rest"))
+        let card = RestCard(next: (title: "Free evening", start: moment.addingTimeInterval(3 * 3600)), returning: 1) {}
+            .padding(Tokens.Space.s4)
+        assertRendered(Snapshot.write(card, name: "rest-card"))
+    }
+
     /// The day times: the morning question, the two tiles before he set any, the single row after,
     /// and the row for a block past an early bedtime.
     func testDayTimes() async throws {

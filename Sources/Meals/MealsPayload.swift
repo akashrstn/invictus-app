@@ -132,8 +132,8 @@ struct PlannedMeal: Codable, Equatable, Identifiable {
     /// "Dinner 18:30 · 47 g protein", with "leftover" when it is one.
     var line: String {
         var parts = [slotTitle + (at.map { " \($0)" } ?? "")]
-        if let p = proteinG { parts.append("\(Int(p.rounded())) g protein") }
-        if isLeftover { parts.append("leftover") }
+        if let p = proteinG { parts.append("\(Int(p.rounded())) g Protein") }
+        if isLeftover { parts.append("Leftover") }
         return parts.joined(separator: " · ")
     }
 }

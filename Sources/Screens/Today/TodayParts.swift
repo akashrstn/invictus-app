@@ -379,7 +379,7 @@ struct FreeSlot: View {
             HStack(spacing: Tokens.Space.s2) {
                 Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))")
                     .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
-                Text("\(TimelineLayout.durationText(minutes: minutes)) free")
+                Text("\(TimelineLayout.durationText(minutes: minutes)) Free")
                     .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 Spacer(minLength: 0)
                 Image(systemName: "plus")
@@ -424,7 +424,7 @@ struct NewDayCard: View {
                     .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
             }
-            Button("Start new day", action: action)
+            Button("Start New Day", action: action)
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("today.newDay")
         }
@@ -498,7 +498,7 @@ struct NightEntryRow: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 AreaTile(symbol: "moon.stars", area: .faith)
-                Text("Plan tomorrow")
+                Text("Plan Tomorrow")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
@@ -525,14 +525,14 @@ struct PlanningStub: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            Text("No plan for today yet")
+            Text("No Plan for Today Yet")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
             Text("Put the first thing on it, from your boards or your to-dos.")
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Plan today", action: onPlan)
+            Button("Plan Today", action: onPlan)
                 .buttonStyle(PillButtonStyle())
                 .padding(.top, Tokens.Space.s2)
                 .accessibilityIdentifier("today.plan")
@@ -551,7 +551,7 @@ struct ReviewRow: View {
     let action: () -> Void
 
     var body: some View {
-        ChoiceRow(title: count == 1 ? "1 idea to sort" : "\(count) ideas to sort", value: "", symbol: "tray",
+        ChoiceRow(title: count == 1 ? "1 Idea to Sort" : "\(count) Ideas to Sort", value: "", symbol: "tray",
                   id: "today.review", action: action)
     }
 }

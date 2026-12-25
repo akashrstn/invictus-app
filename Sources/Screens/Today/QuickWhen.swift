@@ -9,11 +9,11 @@ enum QuickWhen: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .none: return "No time"
-        case .next: return "Next free time"
-        case .later: return "This evening"
+        case .none: return "No Time"
+        case .next: return "Next Free Time"
+        case .later: return "This Evening"
         case .tomorrow: return "Tomorrow"
-        case .pick: return "Pick a time"
+        case .pick: return "Pick a Time"
         }
     }
 
@@ -99,7 +99,7 @@ enum QuickWhen: String, CaseIterable, Identifiable {
     static func added(_ title: String, start: Date, today: String) -> String {
         let day = dayName(DayKey.key(for: start), today: today)
         let relative = day == "Today" || day == "Tomorrow"
-        return "\(title) is on \(relative ? day.lowercased() : day) at \(format(start, "HH:mm"))"
+        return "\(title) is on \(relative ? day.lowercased() : day) at \(format(start, "HH:mm"))."
     }
 
     /// "No room left today"
@@ -111,7 +111,7 @@ enum QuickWhen: String, CaseIterable, Identifiable {
         case .pick: day = DayKey.key(for: picked)
         }
         let name = QuickWhen.dayName(day, today: today)
-        return name == "Today" || name == "Tomorrow" ? "No room left \(name.lowercased())" : "No room left on \(name)"
+        return name == "Today" || name == "Tomorrow" ? "No Room Left \(name)" : "No Room Left on \(name)"
     }
 
     /// Why a picked time landed somewhere else; nil when it did not.

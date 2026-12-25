@@ -10,9 +10,9 @@ enum AutonomyLevel: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .ask: return "Ask first"
-        case .tell: return "Do and tell me"
-        case .quiet: return "Do quietly"
+        case .ask: return "Ask First"
+        case .tell: return "Do and Tell Me"
+        case .quiet: return "Do Quietly"
         }
     }
 
@@ -39,7 +39,7 @@ struct AutonomyType: Identifiable, Equatable {
     static let prefix = "autonomy:"
 
     static let all: [AutonomyType] = [
-        AutonomyType(type: "text", title: "Typed or shared text", covers: "A shift or event with a clear date goes into Events.", defaultLevel: "mixed"),
+        AutonomyType(type: "text", title: "Typed or Shared Text", covers: "A shift or event with a clear date goes into Events.", defaultLevel: "mixed"),
         AutonomyType(type: "screenshot", title: "Screenshots", covers: "Events from the text on it; otherwise where its summary goes.", defaultLevel: "mixed"),
         AutonomyType(type: "photo", title: "Photos", covers: "A shift or event read off the photo goes into Events.", defaultLevel: "mixed"),
         AutonomyType(type: "link", title: "Links", covers: "Where its summary goes (a task, Fleeting, the bin).", defaultLevel: "ask"),
@@ -57,9 +57,9 @@ struct AutonomyType: Identifiable, Equatable {
     /// The line under the choices when nothing is stored.
     var defaultLine: String {
         switch defaultLevel {
-        case "tell": return "Default: do and tell me"
-        case "mixed": return "Default: a dated event is done and told; anything else asks first"
-        default: return "Default: ask first"
+        case "tell": return "Default: Do and Tell Me"
+        case "mixed": return "By default a dated event is done and told, and anything else asks first."
+        default: return "Default: Ask First"
         }
     }
 }

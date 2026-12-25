@@ -50,7 +50,7 @@ struct SearchPanel: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.muted)
                 .accessibilityHidden(true)
-            TextField("Search captures and notes", text: $query)
+            TextField("Search Captures and Notes", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -95,7 +95,7 @@ struct SearchPanel: View {
                 .accessibilityIdentifier("search.failed")
         case .results(let found):
             if found.captures.isEmpty && found.notes.isEmpty {
-                Text("Nothing found for \u{201C}\(found.q)\u{201D}")
+                Text("Nothing found for \u{201C}\(found.q)\u{201D}.")
                     .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
                     .accessibilityIdentifier("search.empty")
@@ -236,7 +236,7 @@ struct SearchPanel: View {
             if !now { try? await Task.sleep(nanoseconds: 350_000_000) }
             guard !Task.isCancelled else { return }
             guard let api = model.engine?.api else {
-                state = .failed("Pair the app to search")
+                state = .failed("Pair the app to search.")
                 return
             }
             state = .searching
@@ -245,11 +245,11 @@ struct SearchPanel: View {
                 guard !Task.isCancelled else { return }
                 state = .results(found)
             } catch APIError.offline {
-                if !Task.isCancelled { state = .failed("Search needs a connection") }
+                if !Task.isCancelled { state = .failed("Search needs a connection.") }
             } catch APIError.server(let status, _) where status == 400 {
                 if !Task.isCancelled { state = .idle }
             } catch {
-                if !Task.isCancelled { state = .failed("Search did not work just now") }
+                if !Task.isCancelled { state = .failed("Search did not work just now.") }
             }
         }
     }

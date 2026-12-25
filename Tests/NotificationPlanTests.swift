@@ -75,7 +75,7 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(plan.count, 15)
         XCTAssertNil(morning("2027-01-12", in: plan), "06:00 today has passed")
         let first = try XCTUnwrap(morning("2027-01-13", in: plan))
-        XCTAssertEqual(first.title, "Good morning")
+        XCTAssertEqual(first.title, "Good Morning")
         XCTAssertEqual(first.body, "Open Invictus to see your day.")
         XCTAssertEqual(first.when, .at(try XCTUnwrap(DayKey.date(day: "2027-01-13", hour: 6, minute: 0))))
         XCTAssertNil(first.blockId)
@@ -179,7 +179,7 @@ final class NotificationPlanTests: XCTestCase {
             let moment = try XCTUnwrap(DayKey.date(day: "2027-01-12", hour: hour, minute: 0))
             let plan = NotificationPlan.make(blocks: [], now: moment, calendar: calendar)
             let last = try XCTUnwrap(plan.first { $0.id == NotificationPlan.lastId })
-            XCTAssertEqual(last.title, "Daily alerts have stopped")
+            XCTAssertEqual(last.title, "Daily Alerts Have Stopped")
             XCTAssertEqual(last.body, "Open Invictus to start them again.")
             let day = hour == 8 ? "2027-01-19" : "2027-01-20"
             XCTAssertEqual(last.when, .at(try XCTUnwrap(DayKey.date(day: day, hour: 12, minute: 0))))
@@ -365,7 +365,7 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(center.requests.count, 18)
         let actions = center.categories.first { $0.identifier == "BLOCK" }?.actions.map { $0.identifier }
         XCTAssertEqual(actions, ["START_TIMER"])
-        XCTAssertEqual(center.categories.first?.actions.first?.title, "Start timer")
+        XCTAssertEqual(center.categories.first?.actions.first?.title, "Start Timer")
 
         scheduler.schedule(blocks: [], now: now)
         XCTAssertEqual(center.calls.filter { $0 == "authorize" }.count, 1, "asks only once")
@@ -413,8 +413,8 @@ final class NotificationPlanTests: XCTestCase {
         let plan = NotificationPlan.make(blocks: [], now: now, calendar: calendar, dayTimes: set)
         let bed = try XCTUnwrap(plan.first { $0.id == "bed-2027-01-12" })
         XCTAssertEqual(bed.when, .at(now.addingTimeInterval(14.5 * 3600)))
-        XCTAssertEqual(bed.title, "Bed in an hour")
-        XCTAssertEqual(bed.body, "Plan tomorrow?")
+        XCTAssertEqual(bed.title, "Bed in an Hour")
+        XCTAssertEqual(bed.body, "Plan Tomorrow?")
         XCTAssertEqual(bedtimes(plan).count, 1)
 
         // Bed at 23:00 is the evening one's moment, so there is only that one; it opens the same screen.
@@ -429,7 +429,7 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertNil(evening("2027-01-12", in: planned))
         XCTAssertEqual(bedtimes(planned), ["bed-2027-01-12"])
         let quiet = try XCTUnwrap(planned.first { $0.id == "bed-2027-01-12" })
-        XCTAssertEqual(quiet.title, "Bed in an hour")
+        XCTAssertEqual(quiet.title, "Bed in an Hour")
         XCTAssertEqual(quiet.body, "Tomorrow is planned.")
         XCTAssertNil(quiet.opens, "nothing to do there")
         // Not tonight: it asks nothing again.
@@ -445,7 +445,7 @@ final class NotificationPlanTests: XCTestCase {
     }
 
     func testATapOnTheBedtimeReminderOpensPlanTomorrow() {
-        let item = PlannedNotification(id: "bed-2027-01-12", title: "Bed in an hour", body: "Plan tomorrow?",
+        let item = PlannedNotification(id: "bed-2027-01-12", title: "Bed in an Hour", body: "Plan Tomorrow?",
                                        when: .at(now.addingTimeInterval(3600)), category: nil, blockId: nil,
                                        opens: NotificationPlan.opensNight)
         let info = NotificationScheduler.request(for: item, now: now).content.userInfo

@@ -119,7 +119,7 @@ struct RescheduleSheet: View {
                 // Side by side, or one under the other when the words are too long for that.
                 (typeSize > .large ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))) { choices }
                 VStack(spacing: Tokens.Space.s2) {
-                    Text("Move to")
+                    Text("Move To")
                         .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
                         .foregroundStyle(palette.muted)
                     Text(TimelineLayout.clock(wanted))
@@ -158,7 +158,7 @@ struct RescheduleSheet: View {
     /// The times one tap away.
     @ViewBuilder
     private var choices: some View {
-        Button(nextFree.map { "Next free, \(TimelineLayout.clock($0))" } ?? "No free time left") {
+        Button(nextFree.map { "Next Free, \(TimelineLayout.clock($0))" } ?? "No Free Time Left") {
             if let nextFree { onMove(nextFree) }
         }
         .buttonStyle(PillButtonStyle(primary: false))
@@ -178,7 +178,7 @@ struct RescheduleSheet: View {
         if lands == start { return "That's when it is now." }
         if let moved = QuickWhen.pick.moved(from: wanted, to: lands, now: AppClock.now()) { return moved }
         let end = lands.addingTimeInterval(TimeInterval(minutes * 60))
-        return "\(TimelineLayout.clock(lands)) to \(TimelineLayout.clock(end)) is free"
+        return "\(TimelineLayout.clock(lands)) to \(TimelineLayout.clock(end)) is free."
     }
 }
 
@@ -200,26 +200,26 @@ struct RanOverSheet: View {
         let palette = Tokens.Palette.for(scheme)
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-                SheetHead(title: "That ran over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
+                SheetHead(title: "That Ran Over", detail: RanOverSheet.detail(title: title, push: everything), id: "screen.ranOver")
                     .padding(.bottom, Tokens.Space.s1)
-                ChoiceRow(title: "Push everything back", value: TimelineLayout.durationText(minutes: everything.minutes), symbol: "arrow.down.to.line",
+                ChoiceRow(title: "Push Everything Back", value: TimelineLayout.durationText(minutes: everything.minutes), symbol: "arrow.down.to.line",
                           id: "ranOver.everything", enabled: !everything.moves.isEmpty && everything.unplaced.isEmpty) {
                     onPush(.everything)
                 }
                 if overlaps.moves != everything.moves {
-                    ChoiceRow(title: "Only move what's in the way",
-                              value: overlaps.moves.count == 1 ? "1 block" : "\(overlaps.moves.count) blocks",
+                    ChoiceRow(title: "Only Move What's in the Way",
+                              value: overlaps.moves.count == 1 ? "1 Block" : "\(overlaps.moves.count) Blocks",
                               symbol: "arrow.turn.down.right", id: "ranOver.overlaps",
                               enabled: !overlaps.moves.isEmpty && overlaps.unplaced.isEmpty) { onPush(.overlapsOnly) }
                 }
-                ChoiceRow(title: "Let me choose", value: "", symbol: "slider.horizontal.3", id: "ranOver.choose", action: onChoose)
+                ChoiceRow(title: "Let Me Choose", value: "", symbol: "slider.horizontal.3", id: "ranOver.choose", action: onChoose)
                 if let last = everything.unplaced.first {
                     Text("\(last) would no longer fit today, so choose what goes.")
                         .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Leave it", action: onLeave)
+                Button("Leave It", action: onLeave)
                     .buttonStyle(PillButtonStyle(primary: false))
                     .accessibilityIdentifier("ranOver.leave")
             }
@@ -239,6 +239,6 @@ struct RanOverSheet: View {
     /// "Dam case study went into Lunch, which is now 20 min late."
     static func detail(title: String, push: DayPush) -> String {
         guard let next = push.moves.first?.title ?? push.unplaced.first else { return title }
-        return "\(title) went into \(next), which is now \(TimelineLayout.durationText(minutes: push.minutes)) late."
+        return "\(title) went into \(next), which is now \(TimelineLayout.durationText(minutes: push.minutes).lowercased()) late."
     }
 }

@@ -64,7 +64,7 @@ struct MoneyTimelinePage: View {
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("money.empty")
                     if store.lastFailed {
-                        Button("Try again") { Task { await store.refresh(force: true) } }
+                        Button("Try Again") { Task { await store.refresh(force: true) } }
                             .buttonStyle(PillButtonStyle(primary: false))
                             .accessibilityIdentifier("money.retry")
                     }
@@ -118,7 +118,7 @@ struct MoneyTimelinePage: View {
     /// What the screen leads with: the bank balance when the server can read it (his ask, 6 Dec),
     /// else the month's spending.
     static func lead(_ payload: MoneyPayload) -> (label: String, figure: String) {
-        if let balance = payload.balance { return ("Starling balance", MoneyFormat.pounds(balance.pence)) }
+        if let balance = payload.balance { return ("Starling Balance", MoneyFormat.pounds(balance.pence)) }
         return ("Spent in \(MoneyFormat.month(payload.month))", MoneyFormat.pounds(payload.spentPence))
     }
 
@@ -126,9 +126,9 @@ struct MoneyTimelinePage: View {
     static func detail(_ payload: MoneyPayload) -> [String] {
         var parts: [String] = []
         if payload.balance != nil {
-            parts.append("\(MoneyFormat.pounds(payload.spentPence)) spent in \(MoneyFormat.month(payload.month))")
+            parts.append("\(MoneyFormat.pounds(payload.spentPence)) Spent in \(MoneyFormat.month(payload.month))")
         }
-        parts.append("\(MoneyFormat.pounds(payload.inPence)) in")
+        parts.append("\(MoneyFormat.pounds(payload.inPence)) In")
         return parts
     }
 
@@ -141,8 +141,8 @@ struct MoneyTimelinePage: View {
         if let first = payload.saved.first(where: { $0.day >= from }), first.day < last.day {
             let change = last.pence - first.pence
             let days = MoneyFormat.daysBetween(first.day, last.day) ?? 0
-            line += change >= 0 ? " · up \(MoneyFormat.pounds(change)) in \(days) days"
-                                : " · down \(MoneyFormat.pounds(-change)) in \(days) days"
+            line += change >= 0 ? " · Up \(MoneyFormat.pounds(change)) in \(days) Days"
+                                : " · Down \(MoneyFormat.pounds(-change)) in \(days) Days"
         }
         return line
     }
@@ -325,14 +325,14 @@ struct MoneyAccountsPage: View {
                         .scaledDisplay(Tokens.Text.xl)
                         .foregroundStyle(palette.ink)
                 }
-                Text("Spent this month, by account")
+                Text("Spent This Month, by Account")
                     .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
                     .padding(.top, -Tokens.Space.s3)
 
                 card(palette) {
                     if payload.byAccount.isEmpty {
-                        row(palette, title: "Nothing spent yet", detail: nil, amount: nil)
+                        row(palette, title: "Nothing Spent Yet", detail: nil, amount: nil)
                     }
                     ForEach(Array(payload.byAccount.enumerated()), id: \.offset) { index, account in
                         if index > 0 { divider(palette) }
@@ -342,7 +342,7 @@ struct MoneyAccountsPage: View {
                 // Savings, not spending: a card of its own, outside the total above.
                 if let lisa = payload.lisa {
                     card(palette) {
-                        row(palette, title: "LISA", detail: "Typed in by hand, as of \(MoneyFormat.firstOfMonth(lisa.month))",
+                        row(palette, title: "LISA", detail: "Typed in by Hand, As of \(MoneyFormat.firstOfMonth(lisa.month))",
                             amount: MoneyFormat.pounds(lisa.amountPence))
                             .accessibilityIdentifier("money.lisa")
                     }
@@ -362,7 +362,7 @@ struct MoneyAccountsPage: View {
 
                 card(palette) {
                     if payload.byCategory.isEmpty {
-                        row(palette, title: "Nothing spent yet", detail: nil, amount: nil)
+                        row(palette, title: "Nothing Spent Yet", detail: nil, amount: nil)
                     }
                     let most = max(1, payload.byCategory.map(\.spentPence).max() ?? 1)
                     ForEach(payload.byCategory, id: \.category) { item in

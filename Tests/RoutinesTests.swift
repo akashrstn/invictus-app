@@ -136,8 +136,8 @@ final class RoutinesTests: XCTestCase {
 
     func testCountsArePlain() {
         XCTAssertEqual(RoutineRate(historyDays: 20, due: 14, done: 12, held: true).countLine,
-                       "Done 12 of the last 14 days it was due")
+                       "Done 12 of the Last 14 Days It Was Due")
         XCTAssertEqual(RoutineRate(historyDays: 5, due: 5, done: 4, held: false).countLine,
-                       "Day 6 of 14 · done 4 of 5 so far")
+                       "Day 6 of 14 · Done 4 of 5 So Far")
     }
 }

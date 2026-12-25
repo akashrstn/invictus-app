@@ -71,7 +71,7 @@ struct OverflowRow: View {
 
     private func row(_ entries: [OverflowSheet.Entry], book: DayTimes) -> some View {
         let palette = Tokens.Palette.for(scheme)
-        let title = entries.count == 1 ? "1 block runs past bedtime" : "\(entries.count) blocks run past bedtime"
+        let title = entries.count == 1 ? "1 Block Runs Past Bedtime" : "\(entries.count) Blocks Run Past Bedtime"
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s3))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
@@ -157,7 +157,7 @@ struct OverflowSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                     VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                        Text("Past bedtime")
+                        Text("Past Bedtime")
                             .scaledDisplay(Tokens.Text.xl, digits: false)
                             .foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)

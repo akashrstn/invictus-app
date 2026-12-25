@@ -137,7 +137,7 @@ final class FocusTimerTests: XCTestCase {
 
     func testEndNotificationText() {
         XCTAssertEqual(FocusTimerController.endBody(title: "Module A: read chapter 2"),
-                       "Time is up for Module A: read chapter 2")
+                       "Time Is Up for Module A: read chapter 2")
     }
 
     // MARK: - Snapshot
@@ -327,7 +327,7 @@ final class FocusTimerTests: XCTestCase {
         model.finishBlock("b1")
         XCTAssertEqual(block.state, Block.stateDone)
         XCTAssertNil(model.focus.timer)
-        XCTAssertEqual(model.undo.toast?.line, "Module A done")
+        XCTAssertEqual(model.undo.toast?.line, "Module A is done.")
 
         model.undo.undo()
         XCTAssertEqual(block.state, Block.stateStarted)
@@ -356,7 +356,7 @@ final class FocusTimerTests: XCTestCase {
         model.startTimer(blockId: "b1")
         model.removeBlock("b1")
         XCTAssertEqual(block.state, Block.stateNotNeeded)
-        XCTAssertEqual(model.undo.toast?.line, "Module A taken off the day")
+        XCTAssertEqual(model.undo.toast?.line, "Module A is off the day.")
         model.undo.undo()
         XCTAssertEqual(block.state, Block.stateStarted)
         XCTAssertNotNil(model.focus.timer)

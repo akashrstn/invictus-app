@@ -4,7 +4,7 @@ import Foundation
 /// the order of the list, and when Add is allowed.
 enum SmallTaskRules {
     /// The four areas a small task can belong to, in the order the picker shows them.
-    static let areas = ["Faith", "Education", "Interests", "Free time"]
+    static let areas = ["Faith", "Education", "Interests", "Free time"] // not a label
 
     /// The colour family of an area name; anything unknown is neutral.
     static func colour(of area: String) -> BlockArea {

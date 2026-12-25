@@ -25,7 +25,7 @@ struct GymRestBar: View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         return HStack(spacing: Tokens.Space.s1) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(over ? "Rest is over" : GymRestTimer.clock(left))
+                Text(over ? "Rest Is Over" : GymRestTimer.clock(left))
                     .scaledDisplay(over ? Tokens.Text.md : Tokens.Text.xl)
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)

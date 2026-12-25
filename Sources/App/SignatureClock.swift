@@ -25,11 +25,11 @@ struct SignatureClock: Equatable {
 
     /// The card's large word and the words after it: "3" "days until the app needs refreshing".
     func headline(now: Date, timeZone: TimeZone = .current) -> (lead: String, rest: String) {
-        if now >= expiry { return ("Now", "the app needs refreshing") }
+        if now >= expiry { return ("Now", "The App Needs Refreshing") }
         switch daysLeft(now: now, timeZone: timeZone) {
-        case 0: return ("Today", "the app needs refreshing")
-        case 1: return ("Tomorrow", "the app needs refreshing")
-        case let days: return ("\(days)", "days until the app needs refreshing")
+        case 0: return ("Today", "The App Needs Refreshing")
+        case 1: return ("Tomorrow", "The App Needs Refreshing")
+        case let days: return ("\(days)", "Days Until the App Needs Refreshing")
         }
     }
 

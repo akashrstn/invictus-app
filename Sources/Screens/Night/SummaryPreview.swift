@@ -38,7 +38,7 @@ struct SummaryPreview: View {
             if all.count > SummaryPreview.foldedLines {
                 // The frame is in the label, so the whole 44 point row takes the tap.
                 Button { open.toggle() } label: {
-                    Text(open ? "Show less" : "Read the summary")
+                    Text(open ? "Show Less" : "Read the Summary")
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.ink)
                         .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target, alignment: .leading)

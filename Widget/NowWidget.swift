@@ -13,9 +13,9 @@ struct NowProvider: TimelineProvider {
     static var sample: WidgetSnapshot {
         let now = Date()
         return WidgetSnapshot(
-            current: WidgetSnapshot.Item(title: "Module A: read chapter 2", start: now.addingTimeInterval(-1200),
+            current: WidgetSnapshot.Item(title: "Module A: Read Chapter 2", start: now.addingTimeInterval(-1200),
                                          end: now.addingTimeInterval(2400), areaHex: "#3FAFF3",
-                                         firstStep: "Open the book at page 31"),
+                                         firstStep: "Open the book at page 31."),
             next: WidgetSnapshot.Item(title: "Shift at Example Cafe", start: now.addingTimeInterval(3600),
                                       end: now.addingTimeInterval(7200), areaHex: "#9698A2", firstStep: nil),
             writtenAt: now)
@@ -91,7 +91,7 @@ struct NowWidgetView: View {
                 }
             }
         } else {
-            Text("Open Invictus to load your day")
+            Text("Open Invictus to load your day.")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -122,7 +122,7 @@ struct NowWidgetView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                Text(isOver ? "over since \(NowWidgetView.clock(item.end))" : "left, until \(NowWidgetView.clock(item.end))")
+                Text(isOver ? "Over Since \(NowWidgetView.clock(item.end))" : "Left, Until \(NowWidgetView.clock(item.end))")
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
             }
@@ -133,7 +133,7 @@ struct NowWidgetView: View {
                 .fill(SharedColor.color(hex: item.areaHex)))
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text(family == .systemMedium || knowsToday ? "Nothing on now" : "Open Invictus to see your day")
+                Text(family == .systemMedium || knowsToday ? "Nothing on Now" : "Open Invictus to see your day.")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer(minLength: 0)
@@ -170,7 +170,7 @@ struct NowWidgetView: View {
                         .lineLimit(2)
                 }
             } else {
-                Text(knowsToday ? "Nothing more today" : "Open Invictus to see your day")
+                Text(knowsToday ? "Nothing More Today" : "Open Invictus to see your day.")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(ink)
             }

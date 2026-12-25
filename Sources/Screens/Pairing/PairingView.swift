@@ -27,7 +27,7 @@ struct PairingView: View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                    Text("Pair this phone")
+                    Text("Pair This Phone")
                         .scaledDisplay(Tokens.Text.xxxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -37,7 +37,7 @@ struct PairingView: View {
                         .foregroundStyle(palette.muted)
                 }
 
-                step(1, "Server address") { addressField }
+                step(1, "Server Address") { addressField }
                 step(2, "Code") { codeSection }
                 pairSection
             }
@@ -79,11 +79,11 @@ struct PairingView: View {
     private var addressField: some View {
         Group {
             if isSnapshot {
-                Text(form.address.isEmpty ? "Server address" : form.address)
+                Text(form.address.isEmpty ? "Server Address" : form.address)
                     .foregroundStyle(form.address.isEmpty ? palette.muted : palette.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                TextField("Server address", text: $form.address)
+                TextField("Server Address", text: $form.address)
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
@@ -135,7 +135,7 @@ struct PairingView: View {
             Button {
                 Task { await askForCode() }
             } label: {
-                Text(isAsking ? "Asking for a code…" : "Send a new code")
+                Text(isAsking ? "Asking for a code…" : "Send a New Code")
             }
             .buttonStyle(PillButtonStyle(primary: false))
             .disabled(isAsking || form.address.trimmingCharacters(in: .whitespaces).isEmpty)

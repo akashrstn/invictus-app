@@ -103,11 +103,11 @@ final class GymUITests: XCTestCase {
         press(app.buttons["gym.split.Pull"], in: app)
         let row = app.buttons["gym.row.Cable row"]
         XCTAssertTrue(row.waitForExistence(timeout: 20))
-        XCTAssertTrue(row.label.contains("Last time 10, 10, 10 at 50 kg"), row.label)
+        XCTAssertTrue(row.label.contains("Last Time 10, 10, 10 at 50 kg"), row.label)
         press(row, in: app)
         let first = app.buttons["gym.set.1"]
         XCTAssertTrue(appears(first, in: app))
-        XCTAssertTrue(first.label.contains("Last time 10 at 50 kg"), first.label)
+        XCTAssertTrue(first.label.contains("Last Time 10 at 50 kg"), first.label)
         press(first, in: app)
 
         XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
@@ -141,7 +141,7 @@ final class GymUITests: XCTestCase {
         press(app.buttons["gym.back"], in: app)
         let progress = app.staticTexts["gym.progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 20))
-        XCTAssertEqual(progress.label, "1 of 3 done")
+        XCTAssertEqual(progress.label, "1 of 3 Done")
 
         // One set of Cable row on Pull.
         press(app.buttons["gym.split.Pull"], in: app)
@@ -159,7 +159,7 @@ final class GymUITests: XCTestCase {
 
         // Back on Push: the exercise is still done, its sets still saved.
         press(app.buttons["gym.split.Push"], in: app)
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "1 of 3 done"), evaluatedWith: progress)], timeout: 20)
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "1 of 3 Done"), evaluatedWith: progress)], timeout: 20)
         let press1 = app.buttons["gym.row.Barbell floor press"]
         XCTAssertTrue(press1.waitForExistence(timeout: 20))
         XCTAssertEqual(press1.value as? String, "done")

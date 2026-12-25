@@ -27,7 +27,7 @@ struct MealPlanSection: View {
     private func row(_ meal: PlannedMeal) -> some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(meal.recipe ?? "Open: no \(meal.slot) recipe yet")
+                Text(meal.recipe ?? "Open: No \(meal.slot.titled) Recipe Yet")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(meal.isOpen ? palette.muted : palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -71,7 +71,7 @@ struct MealPlanSection: View {
         if let target = payload.proteinTarget {
             // A meal swapped to a recipe whose protein is not known yet is left out and said so.
             let unknown = todays.contains { !$0.isOpen && $0.proteinG == nil }
-            parts.append("About \(Int(protein.rounded())) g protein of \(Int(target.rounded())) g\(unknown ? ", not counting the swap yet" : "").")
+            parts.append("About \(Int(protein.rounded())) g protein of \(Int(target.rounded())) g\(unknown ? ", not counting the swap yet" : "").") // in a sentence
         }
         if let first = payload.relaxed.first { parts.append(first) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")

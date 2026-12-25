@@ -126,7 +126,7 @@ struct NightTimes: View {
 
     static func awake(_ book: DayTimes, day: String) -> String? {
         guard let up = book.wakeDate(day), let bed = book.sleepDate(day), bed > up else { return nil }
-        return "\(DayTimes.lengthText(Int(bed.timeIntervalSince(up) / 60))) awake"
+        return "\(DayTimes.lengthText(Int(bed.timeIntervalSince(up) / 60))) Awake"
     }
 
     private func set(_ field: ActionDraft.DayTimeField, to time: String, book: DayTimes) -> Bool {
@@ -139,7 +139,7 @@ struct NightTimes: View {
         problem = nil
         // Back on the time it already has: nothing to save.
         if time == (field == .wake ? book.wake(day) : book.sleep(day)) { return true }
-        model.setDayTimes([field: time], day: day, line: "\(field.title) set to \(time)")
+        model.setDayTimes([field: time], day: day, line: "\(field.title) Set to \(time)")
         return true
     }
 }
@@ -174,9 +174,9 @@ struct LeftOverDeck: View {
             let palette = Tokens.Palette.for(scheme)
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                 HStack(alignment: .firstTextBaseline) {
-                    NightHeading(text: "Left from today", id: "night.left")
+                    NightHeading(text: "Left from Today", id: "night.left")
                     Spacer(minLength: Tokens.Space.s2)
-                    Text("\(items.count) to go through")
+                    Text("\(items.count) to Go Through")
                         .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                         .foregroundStyle(palette.muted)
                         .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
@@ -185,7 +185,7 @@ struct LeftOverDeck: View {
                 let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
                     : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
                 row {
-                    Button { fling(top, right: false) } label: { Label("Not needed", systemImage: "xmark") }
+                    Button { fling(top, right: false) } label: { Label("Not Needed", systemImage: "xmark") }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityLabel("Not needed: \(top.title)")
                         .accessibilityIdentifier("night.left.drop")
@@ -215,7 +215,7 @@ struct LeftOverDeck: View {
                 let depth = isTop ? 0 : CGFloat(item.offset) - share
                 face(item.element, palette: palette)
                     .overlay(alignment: moved.width > 0 ? .leading : .trailing) {
-                        if isTop { stamp(moved.width > 0 ? nextWord : "Not needed", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
+                        if isTop { stamp(moved.width > 0 ? nextWord : "Not Needed", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
                     }
                     .scaleEffect(1 - 0.045 * depth)
                     .offset(x: isTop ? moved.width : 0, y: 9 * depth)
@@ -335,7 +335,7 @@ struct NightTray: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            NightHeading(text: "From your boards", id: "night.chunks")
+            NightHeading(text: "From Your Boards", id: "night.chunks")
                 .padding(.horizontal, Tokens.Space.s4)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: Tokens.Space.s2) {

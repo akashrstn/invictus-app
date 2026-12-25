@@ -25,6 +25,7 @@ struct InvictusApp: App {
             UserDefaults.standard.removeObject(forKey: DayTimesKeys.morningAnswered)
             UserDefaults.standard.removeObject(forKey: DayTimesKeys.kept)
             UserDefaults.standard.removeObject(forKey: TodayView.backAwayKey)
+            UserDefaults.standard.removeObject(forKey: FreedDay.key)
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)

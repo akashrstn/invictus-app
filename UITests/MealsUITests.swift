@@ -74,7 +74,7 @@ final class MealsUITests: XCTestCase {
         let id = meal.identifier
         let ate = app.buttons[id + ".done"]
         XCTAssertTrue(ate.waitForExistence(timeout: 20))
-        XCTAssertEqual(ate.label, "Ate it: Rice and beans")
+        XCTAssertEqual(ate.label, "Ate It: Rice and beans")
         TodayUITests.scrollTo(ate, in: app)
         ate.tap()
         // The block shows done, as any Done does (BlockActionsUITests).

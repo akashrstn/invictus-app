@@ -35,7 +35,7 @@ struct GoalsView: View {
         }
         GoalsSection(id: "today", title: GoalsFormat.dayTitle(payload.today.day, today: DayKey.key(for: AppClock.now())), trailing: GoalsFormat.day(payload.today.day),
                      goals: payload.today.goals, empty: "No daily goals yet. Add them on the laptop planner.")
-        GoalsSection(id: "week", title: "Goals this week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
+        GoalsSection(id: "week", title: "Goals This Week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
                      goals: payload.week.goals, empty: "No weekly goals yet. Add them on the laptop planner.")
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if !payload.unread.isEmpty {
@@ -158,7 +158,7 @@ struct GoalRow: View {
                     .multilineTextAlignment(.trailing)
             }
             if goal.plannedMinutes > 0 {
-                Text("\(GoalsFormat.done(goal.plannedMinutes)) of it from blocks marked done without a timer")
+                Text("\(GoalsFormat.done(goal.plannedMinutes)) of it from blocks marked done without a timer.")
                     .scaledFont(Tokens.Text.xs)
                     .foregroundStyle(palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

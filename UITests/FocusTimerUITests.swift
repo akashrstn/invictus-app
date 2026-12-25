@@ -90,7 +90,7 @@ final class FocusTimerUITests: XCTestCase {
         // Not needed, from the timer's menu: lunch leaves the day.
         let lunch = startTimer(on: "Rice and beans", in: app)
         app.buttons["timer.more"].tap()
-        let notNeeded = app.buttons["Not needed"].firstMatch
+        let notNeeded = app.buttons["Not Needed"].firstMatch
         XCTAssertTrue(notNeeded.waitForExistence(timeout: 20))
         notNeeded.tap()
         XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
@@ -117,7 +117,7 @@ final class FocusTimerUITests: XCTestCase {
         }
         app.buttons["ranOver.everything"].tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 20))
-        let moved = NSPredicate(format: "exists == true AND label == '3 blocks moved'")
+        let moved = NSPredicate(format: "exists == true AND label == '3 Blocks Moved'")
         expectation(for: moved, evaluatedWith: app.staticTexts["undo.toast"])
         waitForExpectations(timeout: 20)
         XCTAssertTrue(afterTheEvening.waitForNonExistence(timeout: 20), "the free evening still ends at 21:30")

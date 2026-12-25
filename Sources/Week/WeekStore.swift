@@ -151,10 +151,10 @@ enum WeekWords {
     }
 
     static func carriedButton(_ undecided: Int) -> String {
-        undecided == 1 ? "Decide 1 carried task" : "Decide \(undecided) carried tasks"
+        undecided == 1 ? "Decide 1 Carried Task" : "Decide \(undecided) Carried Tasks"
     }
 
-    static func days(_ n: Int) -> String { n == 1 ? "1 day" : "\(n) days" }
+    static func days(_ n: Int) -> String { n == 1 ? "1 Day" : "\(n) Days" }
 
     /// The decision as shown beside a carried task.
     static func decision(_ task: WeekTask) -> String? {
@@ -168,6 +168,6 @@ enum WeekWords {
 
     /// "4 of 6 nights planned"
     static func nights(_ n: WeekNights) -> String {
-        "\(n.planned) of \(n.of) nights planned"
+        "\(n.planned) of \(n.of) Nights Planned"
     }
 }

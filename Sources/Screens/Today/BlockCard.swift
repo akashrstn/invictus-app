@@ -92,7 +92,7 @@ struct BlockCard: View {
 
     private var titleWords: String { TimelineLayout.splitModuleCode(block.title).rest }
     private var isDone: Bool { block.state == Block.stateDone }
-    private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
+    private var undoTitle: String { isDone ? "Not Done" : "Needed After All" }
     /// Its time has gone and he never started it.
     var isMissed: Bool {
         if let summary { return summary.missed.contains(block.id) }
@@ -161,7 +161,7 @@ struct BlockCard: View {
     /// "08:00 to 09:30", read by VoiceOver with the block.
     private var timeText: String? {
         guard let start = block.start, let end = block.end else { return nil }
-        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
+        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))" // spoken
     }
 
     /// Read out with hints off too: when it is.
@@ -179,7 +179,7 @@ struct BlockCard: View {
     static func stateText(_ state: String) -> String {
         switch state {
         case Block.stateDone: return "done"
-        case Block.stateNotNeeded: return "not needed"
+        case Block.stateNotNeeded: return "not needed" // spoken
         case Block.stateStarted: return "started"
         default: return "planned"
         }
@@ -208,7 +208,7 @@ struct BlockCard: View {
     }
 
     private var underTitle: String {
-        if role == .current, let item { return "\(kindText) · \(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left" }
+        if role == .current, let item { return "\(kindText) · \(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) Left" }
         return block.start == nil ? kindText : "\(kindText) · \(TimelineLayout.durationText(minutes: block.minutes))"
     }
 
@@ -247,7 +247,7 @@ struct BlockCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             if role == .current, let item = item {
-                Text("\(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left, until \(TimelineLayout.clock(item.end))")
+                Text("\(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) Left, Until \(TimelineLayout.clock(item.end))")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(ink)
@@ -289,7 +289,7 @@ struct BlockCard: View {
                     if block.kind == "fixed" {
                         EmptyView()
                     } else if role == .current {
-                        Button(block.state == Block.stateStarted ? "Open timer" : "Start") { actions.openTimer(block.id) }
+                        Button(block.state == Block.stateStarted ? "Open Timer" : "Start") { actions.openTimer(block.id) }
                             .buttonStyle(OnFillButtonStyle(area: area, primary: true))
                             .accessibilityIdentifier("block.\(block.id).timer")
                     } else {
@@ -298,7 +298,7 @@ struct BlockCard: View {
                             .accessibilityIdentifier("block.\(block.id).start")
                     }
                     // N12: a meal block's Done reads "Ate it" (it also marks the meal plan).
-                    let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
+                    let doneTitle = block.linkType == "recipe" ? "Ate It" : "Done"
                     Button(doneTitle) {
                         Haptics.play(.done)
                         actions.done(block.id)

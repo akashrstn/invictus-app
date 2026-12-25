@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "What should I eat" from the + sheet (N12): the next planned meal with Ate it and Skip, else
+/// "What Should I Eat?" from the + sheet (N12): the next planned meal with Ate it and Skip, else
 /// the best fits from what the Pantry holds (most protein first). Works offline from the cache.
 struct WhatToEatSheet: View {
     let meals: MealsStore
@@ -16,7 +16,7 @@ struct WhatToEatSheet: View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("What should I eat")
+                    Text("What Should I Eat?")
                         .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -44,7 +44,7 @@ struct WhatToEatSheet: View {
                             .monospacedDigit()
                             .foregroundStyle(palette.muted)
                         HStack(spacing: Tokens.Space.s2) {
-                            Button("Ate it") { answer(next, recipe: recipe, eaten: true) }
+                            Button("Ate It") { answer(next, recipe: recipe, eaten: true) }
                                 .buttonStyle(PillButtonStyle(primary: true))
                                 .accessibilityIdentifier("whattoeat.ate")
                             Button("Skip") { answer(next, recipe: recipe, eaten: false) }
@@ -87,7 +87,7 @@ struct WhatToEatSheet: View {
     @ViewBuilder
     private var pantry: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            Text("From what is in the Pantry")
+            Text("From What Is in the Pantry")
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
@@ -112,17 +112,17 @@ struct WhatToEatSheet: View {
         }
     }
 
-    /// "Next from the meal plan, today": the day is named because the night screen's meals are
+    /// "Next from the Meal Plan, Today": the day is named because the night screen's meals are
     /// tomorrow's, and a swap there does not change today's next meal (testers, 5 Dec).
     static func heading(day: String, today: String) -> String {
-        if day == today { return "Next from the meal plan, today" }
-        if day == DayKey.key(today, addingDays: 1) { return "Next from the meal plan, tomorrow" }
-        return "Next from the meal plan, \(day)"
+        if day == today { return "Next from the Meal Plan, Today" }
+        if day == DayKey.key(today, addingDays: 1) { return "Next from the Meal Plan, Tomorrow" }
+        return "Next from the Meal Plan, \(day)"
     }
 
     static func pantryLine(_ option: PantryMeal) -> String {
-        var parts = ["\(option.servings) serving\(option.servings == 1 ? "" : "s") in stock"]
-        if let p = option.proteinG { parts.append("\(Int(p.rounded())) g protein") }
+        var parts = ["\(option.servings) Serving\(option.servings == 1 ? "" : "s") in Stock"]
+        if let p = option.proteinG { parts.append("\(Int(p.rounded())) g Protein") }
         return parts.joined(separator: " · ")
     }
 }

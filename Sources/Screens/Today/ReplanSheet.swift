@@ -22,7 +22,7 @@ struct ReplanSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                        Text(entries.count == 1 ? "Replan 1 block" : "Replan \(entries.count) blocks")
+                        Text(entries.count == 1 ? "Replan 1 Block" : "Replan \(entries.count) Blocks")
                             .scaledDisplay(Tokens.Text.xl)
                             .foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)
@@ -73,7 +73,7 @@ struct ReplanSheet: View {
 
     private func confirmTitle(_ entries: [ReplanPlanner.Entry]) -> String {
         let title = ReplanPlanner.confirmTitle(entries)
-        return offline && ReplanPlanner.canConfirm(entries) ? "\(title) when online" : title
+        return offline && ReplanPlanner.canConfirm(entries) ? "\(title) When Online" : title
     }
 
     private func binding(for id: String) -> Binding<ReplanChoice> {

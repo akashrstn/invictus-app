@@ -31,7 +31,7 @@ struct PairingForm: Equatable {
     }
 
     var hint: String {
-        "The code lasts 10 minutes. \(triesLeft) \(triesLeft == 1 ? "try" : "tries") left."
+        "The code lasts 10 minutes. \(triesLeft) \(triesLeft == 1 ? "try" : "tries") left." // in a sentence
     }
 
     /// The server answered 403: one try fewer, and the boxes empty for the next go.
@@ -60,7 +60,7 @@ struct PairingForm: Equatable {
             case 403: return "That code did not work."
             case 429: return "Wait a minute before asking for another code."
             case 503: return "This server cannot send codes yet."
-            default: return message.map { "The server said: \($0)" } ?? "The server answered \(status)."
+            default: return message.map { "The server said: \($0)" } ?? "The server answered \(status)." // in a sentence
             }
         case .some(.unauthorised):
             return "The server did not accept this phone."

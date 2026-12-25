@@ -158,10 +158,10 @@ final class NowSummaryTests: XCTestCase {
     func testTheCardCountsByTheTimer() {
         let gym = block("gym", (17, 0), (18, 0), kind: "health", state: Block.stateStarted)
         let card = NowCard(block: gym, isCurrent: true, now: at(16, 50), timer: timer("gym", from: at(16, 10), minutes: 60))
-        XCTAssertEqual(card.kicker.when, "Now, until 17:10")
-        XCTAssertEqual(card.kicker.left, "20 min left")
-        XCTAssertEqual(card.countNow, NowCard.Count(number: "20", unit: "min left"))
-        XCTAssertEqual(NowCard(block: gym, isCurrent: true, now: at(17, 50)).kicker.when, "Now, until 18:00")
+        XCTAssertEqual(card.kicker.when, "Now, Until 17:10")
+        XCTAssertEqual(card.kicker.left, "20 Min Left")
+        XCTAssertEqual(card.countNow, NowCard.Count(number: "20", unit: "Min Left"))
+        XCTAssertEqual(NowCard(block: gym, isCurrent: true, now: at(17, 50)).kicker.when, "Now, Until 18:00")
     }
 
     func testAFixedBlockHasNoDoneBeforeItBegins() {
@@ -174,14 +174,14 @@ final class NowSummaryTests: XCTestCase {
     @MainActor
     func testALengthIsWrittenOneWay() {
         let card = NowCard(block: blocks[1], isCurrent: true, now: at(8, 20))
-        XCTAssertEqual(card.kicker.left, "1 h 10 min left")
-        XCTAssertEqual(NowCard(block: blocks[1], isCurrent: false, now: at(6, 30)).kicker.left, "in 1 h 30 min")
+        XCTAssertEqual(card.kicker.left, "1 Hr 10 Min Left")
+        XCTAssertEqual(NowCard(block: blocks[1], isCurrent: false, now: at(6, 30)).kicker.left, "In 1 Hr 30 Min")
     }
 
     func testEarlierLineCountsDoneAndNotNeeded() {
-        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 done")
-        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 done, 1 not needed")
-        XCTAssertEqual(EarlierRow.count(done: 0, skipped: 2), "2 not needed")
+        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 Done")
+        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 Done, 1 Not Needed")
+        XCTAssertEqual(EarlierRow.count(done: 0, skipped: 2), "2 Not Needed")
     }
 
     func testQuickAddTimes() {

@@ -222,6 +222,30 @@ final class AppModel {
     /// Not needed, from the same places.
     func removeBlock(_ id: String) { end(id, as: .notNeeded(id)) }
 
+    /// The rest of the day free: each comes off as Not needed does, and the timer on one of them stops.
+    func freeBlocks(_ ids: [String]) {
+        guard let engine else { return }
+        for id in ids {
+            guard let block = cachedBlock(id), !block.isFinished else { continue }
+            if focus.timer?.blockId == id {
+                endedTimer = focus.timer
+                focus.notNeeded()
+            } else {
+                _ = engine.enqueueOnly(.notNeededBlock(id))
+            }
+        }
+        // An Undo still on offer could be about a block that has just gone.
+        undo.clear()
+        Task { await engine.syncNow() }
+    }
+
+    /// And back again, planned as they were.
+    func returnBlocks(_ ids: [String]) {
+        guard let engine else { return }
+        for id in ids { _ = engine.enqueueOnly(.untickBlock(id)) }
+        Task { await engine.syncNow() }
+    }
+
     /// The timer that ran on the block he ended last, if one did: when it really ran, which can be away
     /// from its planned time. Today asks by it what to do with the blocks it ran into.
     @ObservationIgnored private(set) var endedTimer: FocusTimerState?
@@ -244,7 +268,7 @@ final class AppModel {
         guard let block else { return }
         if isDone { markMeal(block, eaten: true) }
         let title = block.title
-        undo.show(isDone ? "\(title) done" : "\(title) taken off the day", about: id) { [weak self] in
+        undo.show(isDone ? "\(title) is done." : "\(title) is off the day.", about: id) { [weak self] in
             self?.putBack(id, wasStarted: wasStarted, timer: running)
         }
     }

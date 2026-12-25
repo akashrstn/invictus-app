@@ -19,7 +19,7 @@ final class SmallTasksUITests: XCTestCase {
 
         let footer = app.buttons["today.footer"]
         XCTAssertTrue(footer.waitForExistence(timeout: 20))
-        XCTAssertEqual(footer.label, "1 to-do")
+        XCTAssertEqual(footer.label, "1 To-Do")
         TodayUITests.scrollTo(footer, in: app)
         footer.tap()
         XCTAssertTrue(app.staticTexts["screen.tasks"].waitForExistence(timeout: 20))

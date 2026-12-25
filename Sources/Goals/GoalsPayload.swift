@@ -118,7 +118,7 @@ enum GoalsPalette {
     static func kind(for name: String) -> Kind {
         let key = name.lowercased()
         if key == "study" || isModule(name) { return .education }
-        if ["gym", "health", "free time", "free"].contains(key) { return .free }
+        if ["gym", "health", "free time", "free"].contains(key) { return .free } // not a label
         if ["routines", "life"].contains(key) { return .interests }
         if key == "faith" { return .faith }
         return .neutral
@@ -165,15 +165,15 @@ enum GoalsFormat {
 
     /// The day's heading. The figures can be another day's: offline into a new one, or before he is up.
     static func dayTitle(_ day: String, today: String) -> String {
-        guard day != today, let date = key.date(from: day) else { return "Goals today" }
+        guard day != today, let date = key.date(from: day) else { return "Goals Today" }
         return "Goals on " + String(longDay.string(from: date).prefix { $0 != " " })
     }
 
     /// A target for VoiceOver: "20 min", "1 hour", "6 hours", "3 h 45 min".
     static func target(_ minutes: Int) -> String {
-        if minutes < 60 { return "\(minutes) min" }
-        if minutes % 60 == 0 { return minutes == 60 ? "1 hour" : "\(minutes / 60) hours" }
-        return "\(minutes / 60) h \(minutes % 60) min"
+        if minutes < 60 { return "\(minutes) min" } // spoken
+        if minutes % 60 == 0 { return minutes == 60 ? "1 hour" : "\(minutes / 60) hours" } // spoken
+        return "\(minutes / 60) h \(minutes % 60) min" // spoken
     }
 
     /// "65% of 20 min".
@@ -194,6 +194,7 @@ enum GoalsFormat {
     }
 
     /// VoiceOver: "Study, 1 hour 20 minutes of 4 hours, 33 percent".
+    // labels off: read aloud
     static func spoken(_ goal: GoalsPayload.Goal) -> String {
         let h = goal.doneMinutes / 60
         let m = goal.doneMinutes % 60
@@ -205,4 +206,5 @@ enum GoalsFormat {
         if goal.running { line += ", timing now" }
         return line
     }
+    // labels on
 }

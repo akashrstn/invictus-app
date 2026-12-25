@@ -53,13 +53,13 @@ final class QuickAddUITests: XCTestCase {
         // The sheet stays, empty, with Undo.
         let toast = app.staticTexts["capture.added"]
         XCTAssertTrue(toast.waitForExistence(timeout: 20))
-        XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30")
+        XCTAssertEqual(toast.label, "Call mum is on tomorrow at 14:30.")
         app.buttons["capture.added.action"].tap()
         // The time is free again: another one can have it. (Taken, it would land after it.)
         type("Post a letter tomorrow 14:30 20 min", in: app)
         waitForLabel("Tomorrow, 14:30 to 14:50", of: line)
         add.tap()
-        waitForLabel("Post a letter is on tomorrow at 14:30", of: toast)
+        waitForLabel("Post a letter is on tomorrow at 14:30.", of: toast)
 
         // The next one, without closing the sheet.
         type("Post a parcel 19:15", in: app)

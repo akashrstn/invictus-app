@@ -177,11 +177,11 @@ final class CaptureCenter {
         guard type == "add_capture", result.quiet != true, let captureId = result.captureId else { return }
         if result.route == "review" {
             // It could not be sorted on its own: say so, or it looks lost.
-            show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: "Saved. Sort it on Today", canUndo: false))
+            show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: "Saved. Sort it on Today.", canUndo: false))
             return
         }
         guard result.undoable == true else { return }
-        show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: result.line ?? "Sorted"))
+        show(CaptureToast(id: CaptureCenter.newId(), captureId: captureId, line: result.line?.titled ?? "Sorted"))
     }
 
     func show(_ next: CaptureToast) {

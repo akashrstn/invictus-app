@@ -28,7 +28,7 @@ enum CaptureIntentBridge {
 enum CaptureIntentKind: String, AppEnum {
     case thought, task
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Capture type"
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Capture Type"
     static let caseDisplayRepresentations: [CaptureIntentKind: DisplayRepresentation] = [
         .thought: "Thought",
         .task: "Task",
@@ -41,7 +41,7 @@ struct AddCaptureIntent: AppIntent {
         "Sends a thought, a task or a link to Invictus. It is sorted on its own, or waits in Ideas to sort.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Text", requestValueDialog: "What do you want to capture?")
+    @Parameter(title: "Text", requestValueDialog: "What Do You Want to Capture?")
     var text: String
 
     @Parameter(title: "Type", default: .thought)
@@ -54,7 +54,7 @@ struct AddCaptureIntent: AppIntent {
 }
 
 struct OpenCaptureIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Invictus capture"
+    static let title: LocalizedStringResource = "Open Invictus Capture"
     static let description = IntentDescription("Opens the + sheet, to type, or to add a screenshot or photo.")
     static let openAppWhenRun = true
 
@@ -73,8 +73,8 @@ struct InvictusShortcuts: AppShortcutsProvider {
                     shortTitle: "Capture",
                     systemImageName: "plus.circle")
         AppShortcut(intent: OpenCaptureIntent(),
-                    phrases: ["Open \(.applicationName) capture"],
-                    shortTitle: "Open capture",
+                    phrases: ["Open \(.applicationName) Capture"],
+                    shortTitle: "Open Capture",
                     systemImageName: "camera")
     }
 }

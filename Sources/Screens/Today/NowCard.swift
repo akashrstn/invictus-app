@@ -211,7 +211,7 @@ struct NowCard: View {
             if let onSteps {
                 corner("checklist", label: "Steps: \(block.title)", id: "now.steps", action: onSteps)
             } else if isRunning, !isFixed {
-                corner("arrow.up.left.and.arrow.down.right", label: "Open timer full screen", id: "now.expand", action: onPrimary)
+                corner("arrow.up.left.and.arrow.down.right", label: "Open Timer Full Screen", id: "now.expand", action: onPrimary)
             }
         }
         .frame(minHeight: Tokens.Size.target)
@@ -271,7 +271,7 @@ struct NowCard: View {
     private var count: some View {
         if let timer, isRunning, !timer.isOver(at: now), !isSnapshot {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                countRow(Count(number: timer.clockLeft(at: AppClock.shifted(context.date)), unit: "left"))
+                countRow(Count(number: timer.clockLeft(at: AppClock.shifted(context.date)), unit: "Left"))
             }
         } else if let count = countNow {
             countRow(count)
@@ -298,20 +298,20 @@ struct NowCard: View {
         guard let (start, end) = span else { return nil }
         if !isCurrent {
             let wait = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
-            return NowCard.length(wait, unit: "to go")
+            return NowCard.length(wait, unit: "To Go")
         }
-        if isFixed { return Count(number: TimelineLayout.clock(end), unit: "ends") }
+        if isFixed { return Count(number: TimelineLayout.clock(end), unit: "Ends") }
         if now >= end {
             let over = Int(now.timeIntervalSince(end) / 60)
-            return over < 1 ? Count(number: "0", unit: "min left") : NowCard.length(over, unit: "over")
+            return over < 1 ? Count(number: "0", unit: "Min Left") : NowCard.length(over, unit: "Over")
         }
-        return NowCard.length(TimelineLayout.minutesLeft(.init(id: block.id, start: start, end: end), now: now), unit: "left")
+        return NowCard.length(TimelineLayout.minutesLeft(.init(id: block.id, start: start, end: end), now: now), unit: "Left")
     }
 
     /// 35 is "35" and "min left"; 95 is "1:35" and "h left".
     static func length(_ minutes: Int, unit: String) -> Count {
-        minutes < 60 ? Count(number: "\(minutes)", unit: "min \(unit)")
-            : Count(number: String(format: "%d:%02d", minutes / 60, minutes % 60), unit: "h \(unit)")
+        minutes < 60 ? Count(number: "\(minutes)", unit: "Min \(unit)")
+            : Count(number: String(format: "%d:%02d", minutes / 60, minutes % 60), unit: "Hr \(unit)")
     }
 
     /// ("Now, until 09:30", "24 min left") / ("Next, at 10:00", "in 40 min") / ("Now, until 15:00", "").
@@ -319,15 +319,15 @@ struct NowCard: View {
         guard let (start, end) = span else { return (isCurrent ? "Now" : "Next", "") }
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
-            if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
+            if isFixed { return ("Now, Until \(TimelineLayout.clock(end))", "") }
             if now >= end {
                 let over = Int(now.timeIntervalSince(end) / 60)
-                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(ReplanPlanner.lengthText(minutes: over)) over")
+                return ("Now, Planned Until \(TimelineLayout.clock(end))", over < 1 ? "Time's Up" : "\(ReplanPlanner.lengthText(minutes: over)) Over")
             }
-            return ("Now, until \(TimelineLayout.clock(end))", "\(ReplanPlanner.lengthText(minutes: TimelineLayout.minutesLeft(item, now: now))) left")
+            return ("Now, Until \(TimelineLayout.clock(end))", "\(ReplanPlanner.lengthText(minutes: TimelineLayout.minutesLeft(item, now: now))) Left")
         }
         let minutes = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
-        return ("Next, at \(TimelineLayout.clock(start))", "in \(ReplanPlanner.lengthText(minutes: minutes))")
+        return ("Next, at \(TimelineLayout.clock(start))", "In \(ReplanPlanner.lengthText(minutes: minutes))")
     }
 
     /// How far through its time the block on now is.
@@ -339,8 +339,8 @@ struct NowCard: View {
     // MARK: - Buttons
 
     private var primaryTitle: String {
-        if isRunning { return "Open timer" }
-        return isCurrent ? "Start" : "Start now"
+        if isRunning { return "Open Timer" }
+        return isCurrent ? "Start" : "Start Now"
     }
 
     private var buttons: some View {
@@ -359,7 +359,7 @@ struct NowCard: View {
                 .accessibilityHint("Opens the focus timer for \(block.title)")
             }
             // N12: a meal block's Done reads "Ate it".
-            let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
+            let doneTitle = block.linkType == "recipe" ? "Ate It" : "Done"
             Button(action: end) {
                 Label(doneTitle, systemImage: "checkmark")
             }
@@ -465,7 +465,7 @@ struct MissedRow: View {
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        let count = titles.count == 1 ? "1 block missed" : "\(titles.count) blocks missed"
+        let count = titles.count == 1 ? "1 Block Missed" : "\(titles.count) Blocks Missed"
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s3))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
         layout {
@@ -552,7 +552,7 @@ struct EarlierRow: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         let count = EarlierRow.count(done: titles.count, skipped: skipped)
-        let text = titles.count == 1 && skipped == 0 ? "Earlier: \(titles[0]), done" : "Earlier: \(count)"
+        let text = titles.count == 1 && skipped == 0 ? "Earlier: \(titles[0]), done" : "Earlier: \(count)" // spoken
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: "checkmark")
@@ -588,8 +588,8 @@ struct EarlierRow: View {
     /// "3 done", "3 done, 1 not needed", "1 not needed".
     static func count(done: Int, skipped: Int) -> String {
         var parts: [String] = []
-        if done > 0 { parts.append("\(done) done") }
-        if skipped > 0 { parts.append("\(skipped) not needed") }
+        if done > 0 { parts.append("\(done) Done") }
+        if skipped > 0 { parts.append("\(skipped) Not Needed") }
         return parts.joined(separator: ", ")
     }
 }

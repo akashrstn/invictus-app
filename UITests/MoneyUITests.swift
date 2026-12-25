@@ -19,12 +19,12 @@ final class MoneyUITests: XCTestCase {
         let total = app.staticTexts["money.total"]
         XCTAssertTrue(total.waitForExistence(timeout: 20))
         XCTAssertEqual(total.label, "£310.50")
-        XCTAssertTrue(app.staticTexts["money.updated"].label.contains("Updated today at"))
+        XCTAssertTrue(app.staticTexts["money.updated"].label.contains("Updated Today at"))
 
         let any = app.descendants(matching: .any)
         let late = any.matching(NSPredicate(format: "identifier BEGINSWITH 'money.row.late-'")).firstMatch
         XCTAssertTrue(late.waitForExistence(timeout: 20))
-        XCTAssertTrue(late.label.contains("Late 5 days"), late.label)
+        XCTAssertTrue(late.label.contains("Late 5 Days"), late.label)
         let phone = any["money.row.bill-fixture-phone"]
         XCTAssertTrue(phone.exists)
         XCTAssertTrue(phone.label.contains("Phone bill"), phone.label)
@@ -37,7 +37,7 @@ final class MoneyUITests: XCTestCase {
                       || any.matching(NSPredicate(format: "label CONTAINS 'Invented current'")).firstMatch.exists)
         let lisa = any["money.lisa"]
         XCTAssertTrue(lisa.exists)
-        XCTAssertTrue(lisa.label.contains("Typed in by hand"), lisa.label)
+        XCTAssertTrue(lisa.label.contains("Typed in by Hand"), lisa.label)
         XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS 'Groceries'")).firstMatch.exists)
 
         app.buttons["money.back"].tap()
