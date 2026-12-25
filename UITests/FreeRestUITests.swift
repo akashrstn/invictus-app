@@ -35,7 +35,7 @@ final class FreeRestUITests: XCTestCase {
         button.tap()
         XCTAssertTrue(app.staticTexts["screen.freeRest"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Keep Gym: upper body"].exists, "work comes off by itself")
-        XCTAssertTrue(app.buttons["Take off Free evening"].exists, "free time stays")
+        XCTAssertTrue(app.buttons["Take Off Free evening"].exists, "free time stays")
         Thread.sleep(forTimeInterval: 1.0)
         FreeRestUITests.slide(in: app)
 

@@ -93,7 +93,7 @@ struct FreeRestRow: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 AreaTile(symbol: "cup.and.saucer", area: .free)
-                Text("Free the rest of today")
+                Text("Free The Rest Of Today")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -131,7 +131,7 @@ struct FreeRestSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                     VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                        Text("Free the rest of today")
+                        Text("Free The Rest Of Today")
                             .scaledDisplay(Tokens.Text.xl, digits: false)
                             .foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)
@@ -141,14 +141,14 @@ struct FreeRestSheet: View {
                             .foregroundStyle(palette.muted)
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    group("Comes off", off, isOff: true, palette: palette)
+                    group("Comes Off", off, isOff: true, palette: palette)
                     group("Stays", staying, isOff: false, palette: palette)
                 }
                 .padding(Tokens.Space.s4)
                 .padding(.top, Tokens.Space.s4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            SlideToConfirm(title: "Slide to free your day", id: "freeRest.confirm") { onConfirm(off.map(\.id)) }
+            SlideToConfirm(title: "Slide To Free Your Day", id: "freeRest.confirm") { onConfirm(off.map(\.id)) }
                 .disabled(off.isEmpty)
                 .allowsHitTesting(!off.isEmpty)
                 .opacity(off.isEmpty ? Tokens.Alpha.disabled : 1)
@@ -190,13 +190,13 @@ struct FreeRestSheet: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             if !item.isFixed {
-                Button(isOff ? "Keep" : "Take off") {
+                Button(isOff ? "Keep" : "Take Off") {
                     Haptics.play(.drop)
                     withAnimation(Motion.state(reduceMotion)) { switched.formSymmetricDifference([item.id]) }
                 }
                 .buttonStyle(PillButtonStyle(primary: false))
                 .fixedSize(horizontal: true, vertical: false)
-                .accessibilityLabel((isOff ? "Keep " : "Take off ") + item.title)
+                .accessibilityLabel((isOff ? "Keep " : "Take Off ") + item.title)
                 .accessibilityIdentifier("freeRest.switch.\(item.id)")
             }
         }
@@ -220,11 +220,11 @@ struct RestCard: View {
         let shape = RoundedRectangle(cornerRadius: NowCard.radius, style: .continuous)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if let next {
-                Text("Free until \(TimelineLayout.clock(next.start))")
+                Text("Free Until \(TimelineLayout.clock(next.start))")
                     .scaledFont(15, relativeTo: .subheadline, digits: true)
                     .foregroundStyle(palette.muted)
             }
-            Text("The rest of today is yours")
+            Text("The Rest Of Today Is Yours")
                 .scaledDisplay(Tokens.Text.xxl, digits: false)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("rest.title")
@@ -234,7 +234,7 @@ struct RestCard: View {
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("rest.next")
             if returning > 0 {
-                Button(returning == 1 ? "Bring it back" : "Bring them back", action: onBringBack)
+                Button(returning == 1 ? "Bring It Back" : "Bring Them Back", action: onBringBack)
                     .buttonStyle(GlowButtonStyle(primary: false))
                     .accessibilityHint(returning == 1 ? "Puts the block back on today" : "Puts \(returning) blocks back on today")
                     .accessibilityIdentifier("rest.back")
