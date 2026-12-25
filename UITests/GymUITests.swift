@@ -150,6 +150,43 @@ final class GymUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
+    // TEMPORARY (25 Dec): a page was sometimes still there after going back.
+    func testManyWaysBack() {
+        continueAfterFailure = true
+        var stayed: [String] = []
+        let rounds = 12
+        for round in 1...rounds {
+            let app = launch()
+            let log = app.staticTexts["screen.gym.log"], exercise = app.staticTexts["screen.gym.exercise"]
+            func gone(_ page: XCUIElement, _ what: String) {
+                if page.waitForNonExistence(timeout: 10) { return }
+                stayed.append("round \(round): \(what), frame \(page.exists ? "\(page.frame)" : "gone by now")")
+                print("screen missing: \(what) round \(round)\n\(app.debugDescription)")
+            }
+            for way in ["button", "swipe"] {
+                press(app.buttons["gym.next.start"], in: app)
+                XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
+                press(app.buttons["gym.set.1"], in: app)
+                XCTAssertTrue(appears(log, in: app))
+                if way == "button" { app.buttons["gym.log.back"].tap() } else { swipeFromEdge(app, to: 0.9) }
+                gone(log, "Gym set page, \(way)")
+                if way == "button" { app.buttons["gym.back"].tap() } else { swipeFromEdge(app, to: 0.9) }
+                gone(exercise, "Gym exercise page, \(way)")
+            }
+            app.buttons["tab.money"].tap()
+            let accounts = app.staticTexts["screen.money.accounts"]
+            for way in ["button", "swipe"] {
+                XCTAssertTrue(app.buttons["money.accounts"].waitForExistence(timeout: 20))
+                app.buttons["money.accounts"].tap()
+                XCTAssertTrue(accounts.waitForExistence(timeout: 20))
+                if way == "button" { app.buttons["money.back"].tap() } else { swipeFromEdge(app, to: 0.9) }
+                gone(accounts, "Money accounts page, \(way)")
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(stayed, [], "pages still there after going back, out of \(rounds) starts")
+    }
+
     func testUseTheSuggestedTarget() {
         let app = launch()
         press(app.buttons["gym.split.Pull"], in: app)
