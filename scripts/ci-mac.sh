@@ -86,7 +86,7 @@ run_tests() {
   mkdir -p build/snapshots
   tar -C build -xzf build/products.tgz
   RUN=$(ls build/Products/*.xctestrun | head -n 1)
-  slim "$UDID"
+  [[ "$1" == *Normal* ]] || slim "$UDID"
   # Boot first and wait: a cold simulator made the UI test runner time out
   # ("Timed out waiting for AX loaded notification").
   xcrun simctl boot "$UDID" || true
