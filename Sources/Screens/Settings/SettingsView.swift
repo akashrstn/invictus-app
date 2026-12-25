@@ -39,7 +39,7 @@ struct SettingsView: View {
                         Button("Done", action: onDone)
                             .scaledFont(Tokens.Text.md, weight: .semibold)
                             .foregroundStyle(palette.ink)
-                            .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                            .buttonStyle(TextButtonStyle())
                             .accessibilityIdentifier("settings.done")
                     }
                 }
@@ -55,7 +55,7 @@ struct SettingsView: View {
                     divider
                     row("App version", version, id: "settings.version")
                 }
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                .card(fill: palette.paper3)
 
                 hapticsRow
 
@@ -72,7 +72,7 @@ struct SettingsView: View {
                         .scaledFont(Tokens.Text.md)
                         .padding(.horizontal, Tokens.Space.s4)
                         .frame(minHeight: Tokens.Size.control)
-                        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                        .card(fill: palette.paper3)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -89,7 +89,7 @@ struct SettingsView: View {
                             linkRow("Activity", detail: "Everything done, newest first", id: "settings.activity", action: onActivity)
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+                    .card(fill: palette.paper3)
                 }
 
                 if let onPreviews {
@@ -166,7 +166,7 @@ struct SettingsView: View {
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.vertical, Tokens.Space.s2)
         .frame(minHeight: Tokens.Size.control)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+        .card(fill: palette.paper3)
     }
 
     private var divider: some View {
@@ -265,7 +265,7 @@ struct SignatureCard: View {
             }
         }
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper2))
+        .card(fill: palette.paper3)
         .overlay {
             if warning {
                 RoundedRectangle(cornerRadius: Tokens.Radius.card).stroke(Tokens.warning, lineWidth: 1.5)

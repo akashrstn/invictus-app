@@ -48,7 +48,8 @@ struct InvictusApp: App {
                 RootView()
                     .environment(model)
                     .modelContainer(model.container)
-                    .preferredColorScheme(forcedScheme)
+                    // Gym is always dark, so the clock and the tab bar go dark with it.
+                    .preferredColorScheme(model.showsDarkTab ? .dark : forcedScheme)
             }
         }
     }

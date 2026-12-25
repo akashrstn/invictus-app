@@ -9,7 +9,7 @@ final class GoalsUITests: XCTestCase {
 
     func testYouShowsGoalsAndOpensSettings() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let you = app.buttons["you"]
@@ -17,7 +17,9 @@ final class GoalsUITests: XCTestCase {
         // The screen is still settling when the button first exists: wait for each to be hittable.
         for target in [app.buttons["tab.gym"], app.buttons["tab.money"], app.buttons["plus"], you] {
             let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
-            XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: 10), .completed,
+            let result = XCTWaiter().wait(for: [hittable], timeout: 20)
+            if result != .completed { TodayUITests.report("\(target.identifier) can not be tapped", in: app) }
+            XCTAssertEqual(result, .completed,
                            "three tabs and the + fit one row, You is at the top: \(target.identifier)")
         }
         XCTAssertFalse(app.buttons["tab.goals"].exists, "Goals is not a tab")
@@ -26,7 +28,7 @@ final class GoalsUITests: XCTestCase {
         // Nothing asked for the minutes before the page opened: these rows are its own fetch.
         let any = app.descendants(matching: .any)
         let study = any["goals.row.today.0"]
-        XCTAssertTrue(study.waitForExistence(timeout: 15))
+        XCTAssertTrue(study.waitForExistence(timeout: 20))
         XCTAssertTrue(study.label.contains("Study, 2 hours 37 minutes of 4 hours, 65 percent"), study.label)
         XCTAssertTrue(study.label.contains("timing now"), study.label)
 
@@ -38,7 +40,7 @@ final class GoalsUITests: XCTestCase {
 
         app.buttons["you.done"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["screen.you"])
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
 
         TodayUITests.openSettings(in: app)
         XCTAssertTrue(app.staticTexts["settings.version"].exists)

@@ -89,4 +89,101 @@ final class EvidenceUITests: XCTestCase {
         shot("s-offline-dark")
         app.terminate()
     }
+
+    /// Plan tomorrow in the evening: the pile, the wheels, the tray and the slide, each moved by a finger.
+    func testPlanTomorrow() {
+        for scheme in ["light", "dark"] {
+            let app = launch(clock: "20:30", scheme: scheme, extra: ["-fixtureTomorrow", "-fixturePlannerTasks", "-fixtureDayTimes"])
+            let entry = app.buttons["today.night"]
+            TodayUITests.scrollTo(entry, in: app)
+            entry.tap()
+            XCTAssertTrue(app.staticTexts["screen.night"].waitForExistence(timeout: 20))
+            Thread.sleep(forTimeInterval: 2)
+            shot("n1-open-\(scheme)")
+            let top = app.descendants(matching: .any)["night.left.top"].firstMatch
+            if top.waitForExistence(timeout: 5) {
+                let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
+                Thread.sleep(forTimeInterval: 1)
+                shot("n2-flung-\(scheme)")
+            }
+            shot("n2b-shut-\(scheme)")
+            app.swipeUp(velocity: .slow)
+            Thread.sleep(forTimeInterval: 1)
+            shot("n4-day-\(scheme)")
+            app.swipeDown(velocity: .slow)
+            app.swipeDown(velocity: .slow)
+            // Today, behind this screen, has its own.
+            let tiles = app.buttons.matching(identifier: "times.wake")
+            guard let tile = tiles.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                TodayUITests.report("no wake tile in reach", in: app)
+                return XCTFail("no wake tile in reach")
+            }
+            XCTAssertEqual(tile.value as? String, "08:00", "a scroll changes no time")
+            tile.tap()
+            Thread.sleep(forTimeInterval: 1)
+            let wheel = app.descendants(matching: .any)["times.wake.wheel"].firstMatch
+            if wheel.waitForExistence(timeout: 5) {
+                let before = wheel.value as? String
+                let from = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -72)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                Thread.sleep(forTimeInterval: 1.5)
+                XCTAssertNotEqual(wheel.value as? String, before, "the wheel follows the finger")
+                shot("n3-wheel-\(scheme)")
+            } else {
+                XCTFail("no wheels")
+            }
+            NightUITests.slideDone(in: app)
+            XCTAssertTrue(app.staticTexts["screen.night"].waitForNonExistence(timeout: 20), "the slide confirms")
+            app.terminate()
+        }
+    }
+
+    /// The + menu, a block opened in place, another time for it, two messages, and the other tabs.
+    func testSmallThings() {
+        for scheme in ["light", "dark"] {
+            let app = launch(clock: "11:00", scheme: scheme)
+            app.buttons["plus"].tap()
+            Thread.sleep(forTimeInterval: 1)
+            shot("p1-menu-\(scheme)")
+            app.buttons["plus.task"].tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("p2-task-\(scheme)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            Thread.sleep(forTimeInterval: 1.5)
+            let gym = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Gym: upper body'")).firstMatch
+            if gym.waitForExistence(timeout: 5) {
+                TodayUITests.scrollTo(gym, in: app)
+                shot("p3-rows-\(scheme)")
+                gym.tap()
+                Thread.sleep(forTimeInterval: 1)
+                shot("p4-opened-\(scheme)")
+                gym.tap()
+                Thread.sleep(forTimeInterval: 1)
+                gym.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: gym.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+                let ruler = app.descendants(matching: .any)["reschedule.picker"].firstMatch
+                if ruler.waitForExistence(timeout: 10) {
+                    let before = ruler.value as? String
+                    let from = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
+                    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -66, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                    Thread.sleep(forTimeInterval: 1)
+                    XCTAssertNotEqual(ruler.value as? String, before, "the ruler follows the finger")
+                    shot("p5-ruler-\(scheme)")
+                    app.buttons["reschedule.move"].tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                    shot("p6-moved-\(scheme)")
+                } else {
+                    XCTFail("no ruler")
+                }
+            }
+            for tab in ["gym", "money"] {
+                app.buttons["tab.\(tab)"].tap()
+                Thread.sleep(forTimeInterval: 1.5)
+                shot("p7-\(tab)-\(scheme)")
+            }
+            app.terminate()
+        }
+    }
 }

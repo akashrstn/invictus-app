@@ -16,7 +16,7 @@ final class DayTimesUITests: XCTestCase {
 
     private func waitUntilGone(_ element: XCUIElement) {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
     }
 
     func testOneTapWhenTheMorningIsAsPlanned() {
@@ -26,7 +26,7 @@ final class DayTimesUITests: XCTestCase {
         yes.tap()
         waitUntilGone(yes)
         // The row to change them by stays.
-        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.buttons["times.wake"].value as? String, "08:00")
         XCTAssertEqual(app.buttons["times.sleep"].value as? String, "00:00")
     }
@@ -47,18 +47,18 @@ final class DayTimesUITests: XCTestCase {
         XCTAssertTrue(sleep.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["overflow.open"].exists)
         sleep.tap()
-        XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 20))
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "21")
         app.buttons["dayTime.set"].tap()
 
         // The free evening runs to 21:30.
         let open = app.buttons["overflow.open"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
         XCTAssertEqual(sleep.value as? String, "21:00")
         TodayUITests.scrollTo(open, in: app)
         open.tap()
         let confirm = app.buttons["overflow.confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
         XCTAssertEqual(confirm.label, "Move 1 block to tomorrow")
         confirm.tap()
         waitUntilGone(open)

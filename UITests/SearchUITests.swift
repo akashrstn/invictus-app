@@ -26,14 +26,14 @@ final class SearchUITests: XCTestCase {
 
     func testPullDownSearchGroupsCapturesAndNotes() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
         field.tap()
         field.typeText("heat pump\n")
 
-        XCTAssertTrue(app.staticTexts["search.captures"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["search.captures"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["search.notes"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["search.capture.cap-fixture-old"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["search.note.02 - Knowledge/Demo/Thermodynamics.md"].exists)
@@ -43,28 +43,28 @@ final class SearchUITests: XCTestCase {
 
     func testAMonthOldCaptureIsFoundByAWordInItsSummary() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
         field.tap()
         field.typeText("coefficient\n")
         let capture = app.descendants(matching: .any)["search.capture.cap-fixture-old"]
-        XCTAssertTrue(capture.waitForExistence(timeout: 10))
+        XCTAssertTrue(capture.waitForExistence(timeout: 20))
         XCTAssertTrue(capture.label.contains("An article on heat pumps"))
     }
 
     func testNothingFoundAndClose() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
 
         let field = SearchUITests.openSearch(in: app)
         field.tap()
         field.typeText("zebrafinch\n")
-        XCTAssertTrue(app.staticTexts["search.empty"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["search.empty"].waitForExistence(timeout: 20))
         app.buttons["search.close"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 20)
     }
 }

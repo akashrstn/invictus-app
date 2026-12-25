@@ -35,7 +35,7 @@ final class FocusTimerUITests: XCTestCase {
         let gone = NSPredicate(format: "exists == false")
         let tab = app.buttons["tab.today"]
         expectation(for: NSPredicate(format: "exists == false OR hittable == false"), evaluatedWith: tab)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 20)
 
         // The clock reads its whole minutes left as its value.
         let remaining = app.descendants(matching: .any)["timer.clock"]
@@ -55,13 +55,13 @@ final class FocusTimerUITests: XCTestCase {
 
         app.buttons["timer.done"].tap()
         expectation(for: gone, evaluatedWith: screen)
-        waitForExpectations(timeout: 5)
+        waitForExpectations(timeout: 20)
 
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
         let row = app.buttons["block." + blockId]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
         expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: row)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
     }
 }

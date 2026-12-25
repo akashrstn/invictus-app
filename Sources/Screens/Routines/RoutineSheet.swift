@@ -37,7 +37,7 @@ struct RoutineSheet: View {
                     Button("Close", action: onClose)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(palette.ink)
-                        .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
+                        .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("routine.close")
                 }
                 if let start = block.start, let end = block.end {
@@ -106,7 +106,7 @@ struct RoutineSheet: View {
                 }
             }
             .padding(.horizontal, Tokens.Space.s3)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
+            .card(fill: palette.paper3)
             Text("\(routines.tickedCount(routine, day: block.day)) of \(routine.steps.count) steps")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)

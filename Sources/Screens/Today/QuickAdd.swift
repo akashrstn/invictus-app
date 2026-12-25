@@ -140,7 +140,7 @@ struct WhenPicker: View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text("When")
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
             ChipRow(values: QuickWhen.allCases, title: { $0.title }, id: { "when.\($0.rawValue)" }, chosen: $when)
             if when == .pick {
@@ -225,7 +225,7 @@ struct FillSlotSheet: View {
                     .onSubmit(addNew)
                     .padding(.horizontal, Tokens.Space.s4)
                     .frame(minHeight: Tokens.Size.tabbar)
-                    .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+                    .card(fill: palette.paper3)
                     .accessibilityIdentifier("fill.text")
                 LengthPicker(minutes: $minutes)
                 if !trimmed.isEmpty {
@@ -267,7 +267,7 @@ struct FillSlotSheet: View {
     private func group<Rows: View>(_ title: String, palette: Tokens.Palette, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text(title)
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
             rows()

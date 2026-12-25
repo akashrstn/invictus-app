@@ -1,0 +1,352 @@
+import SwiftUI
+
+// The three controls he moves with a finger: a wheel that spins and settles, a ruler he drags a time
+// along, and a slide that confirms. All three follow the finger, tick once a step and land on a step.
+
+/// A drag along a row of steps: the position under the finger, and where it lands when let go.
+enum StepDrag {
+    /// Past either end it gives a little and comes back.
+    static func position(_ raw: Double, last: Int) -> Double {
+        if raw < 0 { return raw * 0.25 }
+        let end = Double(last)
+        return raw > end ? end + (raw - end) * 0.25 : raw
+    }
+
+    static func landing(_ raw: Double, last: Int) -> Int { min(max(Int(raw.rounded()), 0), max(last, 0)) }
+}
+
+/// A wheel of times. It spins with the finger, keeps its speed and settles on a row.
+struct StepWheel: View {
+    let title: String
+    let values: [String]
+    let index: Int
+    let id: String
+    /// Where it came to rest after a spin. False: that cannot be, and the wheel goes back.
+    let onSettle: (Int) -> Bool
+
+    @State private var position: Double
+    @State private var from: Double?
+    @GestureState private var isHeld = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let row: CGFloat = 36
+
+    init(title: String, values: [String], index: Int, id: String, onSettle: @escaping (Int) -> Bool) {
+        self.title = title
+        self.values = values
+        self.index = index
+        self.id = id
+        self.onSettle = onSettle
+        _position = State(initialValue: Double(index))
+    }
+
+    var body: some View {
+        WheelFace(values: values, position: position)
+            .frame(maxWidth: .infinity)
+            .frame(height: StepWheel.row * 4.6)
+            .clipped()
+            .contentShape(Rectangle())
+            .highPriorityGesture(drag)
+            .onChange(of: index) { _, new in
+                guard from == nil, Int(position.rounded()) != new else { return }
+                withAnimation(Motion.settle(reduceMotion)) { position = Double(new) }
+            }
+            // A row came or went (a time between two quarters): the same time has another place.
+            .onChange(of: values) { if from == nil { position = Double(index) } }
+            .onChange(of: isHeld) { _, held in
+                // The drag was taken away (a scroll, a call): no end was reported, so nothing is set.
+                if !held, from != nil {
+                    from = nil
+                    withAnimation(Motion.settle(reduceMotion)) { position = Double(index) }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(values.indices.contains(index) ? values[index] : "")
+            .accessibilityIdentifier(id)
+            .accessibilityAdjustableAction { direction in
+                let next = StepDrag.landing(Double(index) + (direction == .increment ? 1 : -1), last: values.count - 1)
+                if next != index { _ = onSettle(next) }
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .updating($isHeld) { _, held, _ in held = true }
+            .onChanged { touch in
+                let start = from ?? position
+                from = start
+                move(to: start - Double(touch.translation.height / StepWheel.row))
+            }
+            .onEnded { touch in
+                let start = from ?? position
+                from = nil
+                let target = StepDrag.landing(start - Double(touch.predictedEndTranslation.height / StepWheel.row), last: values.count - 1)
+                let spin: Animation = reduceMotion ? Motion.fade : .spring(duration: 0.5, bounce: 0.1)
+                withAnimation(spin) { position = Double(target) }
+                if target != index { Haptics.play(.drop) }
+                if !onSettle(target) { withAnimation(spin) { position = Double(index) } }
+            }
+    }
+
+    private func move(to raw: Double) {
+        let next = StepDrag.position(raw, last: values.count - 1)
+        if next.rounded() != position.rounded() { Haptics.play(.drop) }
+        position = next
+    }
+}
+
+private struct WheelFace: View, Animatable {
+    let values: [String]
+    var position: Double
+    @Environment(\.colorScheme) private var scheme
+
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        let middle = Int(position.rounded())
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.neutral)
+                .frame(height: StepWheel.row)
+                .padding(.horizontal, Tokens.Space.s2)
+            ForEach(Array(max(0, middle - 3)..<max(max(0, middle - 3), min(values.count, middle + 4))), id: \.self) { index in
+                let away = Double(index) - position
+                Text(values[index])
+                    .font(.system(size: 20, weight: abs(away) < 0.5 ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(palette.ink)
+                    .opacity(abs(away) < 0.5 ? 1 : max(0, 0.62 - (abs(away) - 0.5) * 0.2))
+                    // Rows lie on a drum: they tip away and close up towards its edge.
+                    .rotation3DEffect(.degrees(-away * 21), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
+                    .offset(y: 96 * sin(away * 21 * .pi / 180))
+            }
+        }
+    }
+}
+
+/// A row of minute marks under a fixed needle. Drag it to a time; it lands on a 5 minute mark.
+struct TimeRuler: View {
+    let start: Date
+    /// How many 5 minute steps after `start` it reaches.
+    let steps: Int
+    @Binding var picked: Date
+
+    @State private var position: Double
+    @State private var from: Double?
+    @GestureState private var isHeld = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let gap: CGFloat = 11
+    static let step: TimeInterval = 300
+
+    init(start: Date, end: Date, picked: Binding<Date>) {
+        self.start = start
+        steps = max(Int(end.timeIntervalSince(start) / TimeRuler.step), 1)
+        _picked = picked
+        _position = State(initialValue: picked.wrappedValue.timeIntervalSince(start) / TimeRuler.step)
+    }
+
+    var body: some View {
+        RulerFace(start: start, steps: steps, position: position, gap: TimeRuler.gap)
+            .frame(height: 64)
+            .contentShape(Rectangle())
+            .highPriorityGesture(drag)
+            .onChange(of: picked) { _, new in
+                let at = new.timeIntervalSince(start) / TimeRuler.step
+                guard from == nil, at.rounded() != position.rounded() else { return }
+                withAnimation(Motion.settle(reduceMotion)) { position = at }
+            }
+            // Its first mark moves on with the clock; the needle stays on his time.
+            .onChange(of: start) { if from == nil { position = picked.timeIntervalSince(start) / TimeRuler.step } }
+            .onChange(of: isHeld) { _, held in
+                if !held, from != nil {
+                    from = nil
+                    withAnimation(Motion.settle(reduceMotion)) { position = picked.timeIntervalSince(start) / TimeRuler.step }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Time")
+            .accessibilityValue(TimelineLayout.clock(picked))
+            .accessibilityAdjustableAction { direction in
+                set(StepDrag.landing(position + (direction == .increment ? 1 : -1), last: steps))
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 3)
+            .updating($isHeld) { _, held, _ in held = true }
+            .onChanged { touch in
+                let begun = from ?? position
+                from = begun
+                let next = StepDrag.position(begun - Double(touch.translation.width / TimeRuler.gap), last: steps)
+                if next.rounded() != position.rounded() { Haptics.play(.drop) }
+                position = next
+                set(StepDrag.landing(next, last: steps))
+            }
+            .onEnded { touch in
+                let begun = from ?? position
+                let target = StepDrag.landing(begun - Double(touch.predictedEndTranslation.width / TimeRuler.gap), last: steps)
+                withAnimation(reduceMotion ? Motion.fade : .spring(duration: 0.5, bounce: 0.1)) { position = Double(target) }
+                set(target)
+                from = nil
+            }
+    }
+
+    private func set(_ index: Int) {
+        let time = start.addingTimeInterval(TimeRuler.step * Double(index))
+        if time != picked { picked = time }
+    }
+}
+
+private struct RulerFace: View, Animatable {
+    let start: Date
+    let steps: Int
+    var position: Double
+    let gap: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        Canvas { context, size in
+            let middle = size.width / 2
+            let reach = Int(middle / gap) + 6
+            let near = Int(position.rounded())
+            for index in max(0, near - reach)...max(max(0, near - reach), min(steps, near + reach)) {
+                let x = middle + CGFloat(Double(index) - position) * gap
+                let time = start.addingTimeInterval(TimeRuler.step * Double(index))
+                let minute = DayKey.calendar.component(.minute, from: time)
+                let away = Double(index) - position
+                // Marks stand up as they pass the needle, and fade towards the edges.
+                let lift = 1 + 0.7 * exp(-away * away / 3.2)
+                let height = CGFloat((minute == 0 ? 20 : minute == 30 ? 15 : 10) * lift)
+                let edge = 1 - min(Double(abs(x - middle) / middle), 1)
+                let mark = CGRect(x: x - 1, y: 22 - height / 2, width: 2, height: height)
+                context.fill(Path(roundedRect: mark, cornerRadius: 1),
+                             with: .color(palette.ink.opacity((minute == 0 ? 0.85 : 0.4) * min(1, edge * 2.5))))
+                if minute == 0 {
+                    context.draw(Text(TimelineLayout.clock(time)).font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(palette.muted.opacity(min(1, edge * 2.5))), at: CGPoint(x: x, y: 55))
+                }
+            }
+            let needle = CGRect(x: middle - 1.5, y: 0, width: 3, height: 44)
+            context.fill(Path(needle.insetBy(dx: -2, dy: 0)), with: .color(palette.paper3))
+            context.fill(Path(roundedRect: needle, cornerRadius: 1.5), with: .color(palette.ink))
+        }
+    }
+}
+
+/// Slide the knob across to confirm: nothing happens from a stray tap. The knob's arrow becomes a
+/// tick that draws itself. VoiceOver gets a plain button.
+struct SlideToConfirm: View {
+    let title: String
+    let id: String
+    let action: () -> Void
+
+    @State private var moved: CGFloat = 0
+    @State private var isDone = false
+    @State private var tick: CGFloat = 0
+    @GestureState private var isHeld = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let height: CGFloat = 60
+    private static let inset: CGFloat = 5
+    private static var knob: CGFloat { height - inset * 2 }
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        GeometryReader { space in
+            let most = max(space.size.width - SlideToConfirm.knob - SlideToConfirm.inset * 2, 1)
+            ZStack(alignment: .leading) {
+                Text(title)
+                    .scaledFont(Tokens.Text.md, weight: .medium)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(palette.muted)
+                    .padding(.leading, SlideToConfirm.knob + Tokens.Space.s3)
+                    .padding(.trailing, Tokens.Space.s4)
+                    .frame(maxWidth: .infinity)
+                    .opacity(1 - Double(min(moved / most * 1.8, 1)))
+                Capsule()
+                    .fill(palette.ink.opacity(0.14))
+                    .frame(width: moved + SlideToConfirm.knob)
+                    .opacity(moved > 1 ? 1 : 0)
+                Circle()
+                    .fill(palette.button)
+                    .overlay {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 18, weight: .semibold))
+                            .opacity(isDone ? 0 : 1)
+                        TickShape()
+                            .trim(from: 0, to: tick)
+                            .stroke(style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                            .frame(width: 24, height: 24)
+                            .opacity(isDone ? 1 : 0)
+                    }
+                    .foregroundStyle(palette.buttonInk)
+                    .frame(width: SlideToConfirm.knob, height: SlideToConfirm.knob)
+                    .offset(x: moved)
+                    .highPriorityGesture(slide(most: most))
+            }
+            .padding(SlideToConfirm.inset)
+        }
+        .frame(height: SlideToConfirm.height)
+        .onChange(of: isHeld) { _, held in
+            if !held, !isDone, moved > 0 { withAnimation(Motion.settle(reduceMotion)) { moved = 0 } }
+        }
+        .card(Tokens.Radius.pill, fill: palette.paper3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { finish(most: 0) }
+        .accessibilityIdentifier(id)
+    }
+
+    private func slide(most: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .updating($isHeld) { _, held, _ in held = true }
+            .onChanged { touch in
+                if !isDone { moved = min(max(touch.translation.width, 0), most) }
+            }
+            .onEnded { touch in
+                guard !isDone else { return }
+                // Far enough, or thrown that far.
+                if moved > most * 0.8 || (moved > most * 0.4 && touch.predictedEndTranslation.width > most) {
+                    finish(most: most)
+                } else {
+                    withAnimation(Motion.settle(reduceMotion)) { moved = 0 }
+                }
+            }
+    }
+
+    private func finish(most: CGFloat) {
+        guard !isDone else { return }
+        withAnimation(Motion.settle(reduceMotion)) {
+            moved = most
+            isDone = true
+        }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.24).delay(0.08)) { tick = 1 }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 420))
+            Haptics.play(.done)
+            action()
+            // The screen stayed (under the evening lock): ready to be used again.
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(Motion.settle(reduceMotion)) {
+                moved = 0
+                isDone = false
+                tick = 0
+            }
+        }
+    }
+}

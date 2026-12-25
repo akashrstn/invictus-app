@@ -56,7 +56,7 @@ struct GymLogSetScreen: View {
                                 .foregroundStyle(palette.muted)
                                 .frame(minWidth: 52, alignment: .leading)
                             Text(GymLogSetScreen.line(set, unit: ex.unit))
-                                .scaledDisplay(Tokens.Text.md, weight: .bold)
+                                .scaledDisplay(Tokens.Text.md, weight: .semibold)
                                 .foregroundStyle(palette.ink)
                             Spacer()
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(accent).accessibilityHidden(true)
@@ -65,7 +65,7 @@ struct GymLogSetScreen: View {
                     }
                 }
                 .padding(.horizontal, Tokens.Space.s4)
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+                .card(fill: palette.paper3)
             }
             Spacer(minLength: Tokens.Space.s3)
             HStack(alignment: .top, spacing: Tokens.Space.s3) {
@@ -179,7 +179,7 @@ struct GymStepperColumn: View {
     private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .scaledFont(Tokens.Text.xxl, weight: .bold)
+                .scaledFont(Tokens.Text.xxl, weight: .semibold)
                 .foregroundStyle(Tokens.Palette.dark.ink)
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(Tokens.Palette.dark.ink.opacity(Tokens.Alpha.wash)))

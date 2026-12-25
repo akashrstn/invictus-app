@@ -3,6 +3,31 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+/// What the + menu offers, and how the sheet then opens.
+enum CaptureStart: String, CaseIterable, Identifiable {
+    case task, thought, image, eat
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .task: return "Task"
+        case .thought: return "Thought"
+        case .image: return "Screenshot or photo"
+        case .eat: return "What should I eat?"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .task: return "checkmark.circle"
+        case .thought: return "text.bubble"
+        case .image: return "photo"
+        case .eat: return "fork.knife"
+        }
+    }
+}
+
 /// The + sheet, live (N6 task 4; design pick 6B, write first): the type switch above the text,
 /// the text area taking the sheet, Save at the foot. A task can take an area (without one it
 /// waits in the review inbox); a screenshot or photo comes from the library or the camera.
@@ -10,6 +35,9 @@ import UIKit
 /// and Add puts it there and leaves the sheet ready for the next one.
 /// Works during the 22:00 lock too: the + stays over the night screen.
 struct CaptureSheet: View {
+    /// What he chose in the + menu; nil (the Action button, Control Centre) opens on a thought.
+    var start: CaptureStart?
+
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
@@ -39,7 +67,7 @@ struct CaptureSheet: View {
     // back to the form put the keyboard up over a screen he did not ask for (testers, 5 Dec).
     var body: some View {
         Group {
-            if showingWhatToEat {
+            if showingWhatToEat || start == .eat {
                 WhatToEatSheet(meals: model.meals, onClose: { dismiss() })
             } else {
                 form
@@ -54,9 +82,12 @@ struct CaptureSheet: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 header
                 // N12: the next planned meal, or what the Pantry can make.
-                Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
-                    .buttonStyle(PillButtonStyle(primary: false))
-                    .accessibilityIdentifier("capture.whattoeat")
+                // The + menu has its own row for it.
+                if start == nil {
+                    Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
+                        .buttonStyle(PillButtonStyle(primary: false))
+                        .accessibilityIdentifier("capture.whattoeat")
+                }
                 kindSwitch
                 if kind == .photo {
                     photoChoices
@@ -80,7 +111,14 @@ struct CaptureSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.paper.ignoresSafeArea())
-        .onAppear { textFocused = true }
+        .onAppear {
+            switch start {
+            case .task: kind = .task
+            case .image: kind = .photo
+            default: break
+            }
+            if kind != .photo { textFocused = true }
+        }
         .onChange(of: text) { readWords() }
         .task(id: text) {
             // A pause in the typing, not every letter, takes a half-typed time away again.
@@ -196,11 +234,9 @@ struct CaptureSheet: View {
                 .accessibilityIdentifier("capture.words")
             Spacer(minLength: 0)
             Button("Keep as typed") { draft.keepAsTyped() }
-                .buttonStyle(.plain)
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.ink)
-                .frame(minHeight: Tokens.Size.target)
-                .contentShape(Rectangle())
+                .buttonStyle(TextButtonStyle())
                 .accessibilityIdentifier("capture.words.keep")
         }
     }
@@ -217,10 +253,10 @@ struct CaptureSheet: View {
             if let landing { landingLines(landing) }
             // Add has nothing to do until he types again, so the toast takes its place.
             if hasAdded, trimmed.isEmpty, let toast = model.undo.toast {
-                ToastLine(text: toast.line, id: "capture.added", actionTitle: toast.canUndo ? "Undo" : nil) {
+                ToastLine(text: toast.line, id: "capture.added", actionTitle: toast.canUndo ? "Undo" : nil, action: {
                     Haptics.play(.undo)
                     model.undo.undo()
-                }
+                })
             } else {
                 saveButton(landing == nil ? "Save" : "Add", enabled: !trimmed.isEmpty && landing?.fits != false)
             }
@@ -264,7 +300,7 @@ struct CaptureSheet: View {
         }
         Haptics.play(.drop)
         let app = model
-        app.undo.show(QuickWhen.added(title, start: start, today: openDay)) { app.engine?.takeBack(added) }
+        app.undo.show(QuickWhen.added(title, start: start, today: openDay), about: title) { app.engine?.takeBack(added) }
         hasAdded = true
         draft.added()
         text = ""
@@ -284,11 +320,9 @@ struct CaptureSheet: View {
             Spacer(minLength: 0)
             if hasAdded {
                 Button("Done") { dismiss() }
-                    .buttonStyle(.plain)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
-                    .frame(minWidth: Tokens.Size.target, minHeight: Tokens.Size.target)
-                    .contentShape(Rectangle())
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("capture.done")
             }
         }
@@ -358,7 +392,7 @@ struct CaptureSheet: View {
     private var areaChips: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             Text(areaTitle)
-                .scaledFont(Tokens.Text.sm, weight: .bold)
+                .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
             HStack(spacing: Tokens.Space.s2) {
                 ForEach(SmallTaskRules.areas, id: \.self) { name in
@@ -425,7 +459,7 @@ struct CaptureSheet: View {
         .foregroundStyle(palette.ink)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card).fill(palette.paper3))
+        .card(fill: palette.paper3)
         .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 

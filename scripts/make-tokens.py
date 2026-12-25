@@ -116,6 +116,7 @@ def generate(tokens):
     hexes.append(("onChipDark", hex_value(tokens, "color.on-chip.dark")))
     hexes.append(("glow", hex_value(tokens, "color.glow")))
     hexes.append(("warning", hex_value(tokens, "color.warning")))
+    hexes.append(("warningDark", hex_value(tokens, "color.warning-dark")))
     for name, key in GYM:
         hexes.append(("gym" + cap(name), hex_value(tokens, f"color.gym.{key}")))
     for scheme in ("light", "dark"):
@@ -154,6 +155,7 @@ def generate(tokens):
     w("    static let glow = Color(hex: Hex.glow)")
     w("    /// Outlined chip with an alert icon, never a fill.")
     w("    static let warning = Color(hex: Hex.warning)")
+    w("    static let warningDark = Color(hex: Hex.warningDark)")
     w("")
     w("    /// Gym screens only, always on the dark paper. Text on an accent fill is `on`.")
     w("    enum Gym {")

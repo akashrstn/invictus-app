@@ -31,7 +31,7 @@ struct NotTonightView: View {
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.ink)
                 .padding(Tokens.Space.s3)
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+                .card(fill: palette.paper3)
                 .focused($typing)
                 .submitLabel(.done)
                 .accessibilityLabel("Reason")

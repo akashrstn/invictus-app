@@ -153,9 +153,7 @@ struct SmallTasksView: View {
         .scaledFont(Tokens.Text.md)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.control)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-            .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+        .card(fill: palette.paper3)
     }
 
     /// One of the four areas. Selected it is the solid area colour; otherwise the tag tint.
@@ -215,9 +213,7 @@ struct SmallTasksView: View {
                     row(task)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                .stroke(palette.ink.opacity(Tokens.Alpha.rule), lineWidth: 1))
+            .card(fill: palette.paper3)
         } else {
             Text("Nothing waiting")
                 .scaledFont(Tokens.Text.md)
@@ -348,7 +344,7 @@ struct RoundTick: View {
                 Circle()
                     .fill(palette.ink)
                 Image(systemName: "checkmark")
-                    .scaledFont(11, weight: .bold)
+                    .scaledFont(11, weight: .semibold)
                     .foregroundStyle(palette.paper)
             }
         }

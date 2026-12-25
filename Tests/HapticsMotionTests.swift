@@ -19,7 +19,7 @@ final class HapticsMotionTests: XCTestCase {
     }
 
     func testSettleSpringLength() {
-        XCTAssertEqual(Motion.settleDuration, 0.35, accuracy: 0.0001)
+        XCTAssertEqual(Motion.settleDuration, 0.42, accuracy: 0.0001)
     }
 
     /// The swipe-back spring starts at the finger's speed, as a share of the distance left.

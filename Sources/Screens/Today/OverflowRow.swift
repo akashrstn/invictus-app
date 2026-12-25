@@ -95,7 +95,7 @@ struct OverflowRow: View {
                 .accessibilityHint("Move, not needed or keep, for each block")
         }
         .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.overflow")
     }
@@ -206,7 +206,7 @@ struct OverflowSheet: View {
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper3))
+        .card(fill: palette.paper3)
         // The chips scroll past the card's edge rather than over the screen's.
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
     }
