@@ -61,7 +61,7 @@ struct TodayView: View {
     /// "Free the rest of today": what he is asked about, and the day he freed (FreedDay).
     @State private var freeing: RestOfDay?
     @AppStorage(FreedDay.key) private var freedDay = ""
-    private static let pageTop = "today.page"
+    @State private var pageTurn = 0
 
     struct RanOver: Identifiable {
         let id: String
@@ -216,7 +216,7 @@ struct TodayView: View {
         let rulerDay = TodayView.rulerDay(shown: dayKey, clock: clockDay)
         let rulerBlocks = isOver ? todayBlocks(dayKey: rulerDay) : today
         let rulerSummary = isOver ? NowSummary.make(rulerBlocks, now: now, timer: model.focus.timer) : summary
-        return ScrollViewReader { scroller in ScreenScroll {
+        return ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
                     // N16: the search pull-down (Sources/Screens/Search/SearchPanel.swift).
@@ -331,14 +331,10 @@ struct TodayView: View {
             .padding(.top, Tokens.Space.s2)
             // Room for the floating tab bar and the +.
             .padding(.bottom, 160)
-            .id(TodayView.pageTop)
         }
-        // He frees the day from further down the page: the card that says so is at the top.
-        .onChange(of: freedDay) { _, freed in
-            guard !freed.isEmpty else { return }
-            withAnimation(Motion.screen(reduceMotion)) { scroller.scrollTo(TodayView.pageTop, anchor: .top) }
-        }
-        }
+        // He frees the day from further down the page, and the card that says so is at the top: a new
+        // page fades in there. (With a ScrollViewReader round this page the UI tests got stuck, cause not found.)
+        .id(pageTurn)
         .refreshable {
             // Pulling down syncs and opens search, which stays open until its close button.
             withAnimation(Motion.state(reduceMotion)) { showingSearch = true }
@@ -786,6 +782,7 @@ struct TodayView: View {
             // First, so a block he was on does not ask what to do with the ones after it.
             let before = FreedDay(text: freedDay).flatMap { $0.day == day ? $0.ids : nil } ?? []
             freedDay = FreedDay(day: day, ids: before.filter { !ids.contains($0) } + ids).text
+            pageTurn += 1
             model.freeBlocks(ids)
         }
     }
