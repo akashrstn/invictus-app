@@ -61,6 +61,7 @@ struct TodayView: View {
     /// "Free the rest of today": what he is asked about, and the day he freed (FreedDay).
     @State private var freeing: RestOfDay?
     @AppStorage(FreedDay.key) private var freedDay = ""
+    private static let pageTop = "today.page"
 
     struct RanOver: Identifiable {
         let id: String
@@ -215,7 +216,7 @@ struct TodayView: View {
         let rulerDay = TodayView.rulerDay(shown: dayKey, clock: clockDay)
         let rulerBlocks = isOver ? todayBlocks(dayKey: rulerDay) : today
         let rulerSummary = isOver ? NowSummary.make(rulerBlocks, now: now, timer: model.focus.timer) : summary
-        return ScreenScroll {
+        return ScrollViewReader { scroller in ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 if showingSearch {
                     // N16: the search pull-down (Sources/Screens/Search/SearchPanel.swift).
@@ -330,6 +331,13 @@ struct TodayView: View {
             .padding(.top, Tokens.Space.s2)
             // Room for the floating tab bar and the +.
             .padding(.bottom, 160)
+            .id(TodayView.pageTop)
+        }
+        // He frees the day from further down the page: the card that says so is at the top.
+        .onChange(of: freedDay) { _, freed in
+            guard !freed.isEmpty else { return }
+            withAnimation(Motion.screen(reduceMotion)) { scroller.scrollTo(TodayView.pageTop, anchor: .top) }
+        }
         }
         .refreshable {
             // Pulling down syncs and opens search, which stays open until its close button.

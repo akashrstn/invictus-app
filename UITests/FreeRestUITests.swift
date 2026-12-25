@@ -40,6 +40,8 @@ final class FreeRestUITests: XCTestCase {
         FreeRestUITests.slide(in: app)
 
         XCTAssertTrue(app.staticTexts["rest.title"].waitForExistence(timeout: 20))
+        let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.staticTexts["rest.title"])
+        XCTAssertEqual(XCTWaiter.wait(for: [seen], timeout: 20), .completed, "the page goes up to the card")
         // The laundry is part of a routine he does every day, so it stays.
         XCTAssertEqual(app.staticTexts["rest.next"].label, "Next is Laundry and tidy up at 18:30.")
         waitGone(title)
