@@ -180,7 +180,7 @@ struct LockGate<Content: View>: View {
                 HStack {
                     Spacer(minLength: 0)
                     Button { showingNotTonight = true } label: {
-                        Text("Not tonight")
+                        Text("Not Tonight")
                             .scaledFont(Tokens.Text.sm, weight: .semibold)
                             .frame(minHeight: Tokens.Size.target - 14)
                     }
@@ -227,7 +227,7 @@ struct LockGate<Content: View>: View {
     private func tomorrowLine(target: String) -> String {
         let starts = blocks.filter { $0.day == target }.compactMap(\.start).sorted()
         guard let first = starts.first else { return "Tomorrow is planned." }
-        let count = starts.count == 1 ? "1 block" : "\(starts.count) blocks"
+        let count = starts.count == 1 ? "1 block" : "\(starts.count) blocks" // in a sentence
         return "Tomorrow is planned: \(count) from \(LockDecider.clockText(at: first))."
     }
 }

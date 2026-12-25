@@ -148,8 +148,8 @@ struct RoutineRate: Codable, Equatable {
 
     /// "Done 12 of the last 14 days", or how far it has got while still new.
     var countLine: String {
-        if historyDays < 14 { return "Day \(min(historyDays + 1, 14)) of 14 · done \(done) of \(due) so far" }
-        return "Done \(done) of the last \(due) days it was due"
+        if historyDays < 14 { return "Day \(min(historyDays + 1, 14)) of 14 · Done \(done) of \(due) So Far" }
+        return "Done \(done) of the Last \(due) Days It Was Due"
     }
 }
 

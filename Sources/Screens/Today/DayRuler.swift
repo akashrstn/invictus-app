@@ -87,7 +87,7 @@ struct DayRuler: View {
         return HStack(spacing: Tokens.Space.s2) {
             time(.wake, "Up", book.wake(day) ?? (book.isSupported ? nil : TimelineLayout.clock(from)), tappable: tappable, palette: palette)
             Spacer(minLength: 0)
-            Text("\(Text("\(left)").foregroundStyle(palette.ink).fontWeight(.semibold)) left")
+            Text("\(Text("\(left)").foregroundStyle(palette.ink).fontWeight(.semibold)) Left")
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(palette.muted)
                 .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(left)))
@@ -104,7 +104,7 @@ struct DayRuler: View {
     @ViewBuilder
     private func time(_ field: ActionDraft.DayTimeField, _ word: String, _ time: String?, tappable: Bool,
                       palette: Tokens.Palette) -> some View {
-        let label = Text("\(word) \(Text(time ?? "not set").foregroundStyle(palette.ink).fontWeight(.medium))")
+        let label = Text("\(word) \(Text(time ?? "Not Set").foregroundStyle(palette.ink).fontWeight(.medium))")
             .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
             .foregroundStyle(palette.muted)
         if tappable {

@@ -31,7 +31,7 @@ final class ReviewRulesTests: XCTestCase {
         XCTAssertEqual(OverflowChoice.tomorrow.title(nextDay: "Friday"), "Friday")
         XCTAssertEqual(OverflowChoice.tomorrow.title(), "Tomorrow")
         XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow], nextDay: "Friday"), "Move 1 block to Friday")
-        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow, .tomorrow], nextDay: "Friday"), "2 blocks moved to Friday")
+        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow, .tomorrow], nextDay: "Friday"), "2 Blocks Moved to Friday")
     }
 
     func testANewDayThatWouldNotOpenIsSaidPlainly() {

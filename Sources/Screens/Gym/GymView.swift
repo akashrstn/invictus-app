@@ -164,11 +164,11 @@ private struct GymEmptyScreen: View {
                     .foregroundStyle(palette.muted)
                     .accessibilityHidden(true)
                 Text(offline ? "Could not reach the server. Your splits arrive with the next sync."
-                             : "Your splits arrive with the next sync")
+                             : "Your splits arrive with the next sync.")
                     .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.muted)
                     .multilineTextAlignment(.center)
-                Button(syncing ? "Syncing…" : "Sync now") {
+                Button(syncing ? "Syncing…" : "Sync Now") {
                     syncing = true
                     Task {
                         await sync()
@@ -214,7 +214,7 @@ struct GymSplitScreen: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.gym")
                     Spacer()
-                    Text("\(done) of \(total) done")
+                    Text("\(done) of \(total) Done")
                         .scaledDisplay(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("gym.progress")
@@ -252,7 +252,7 @@ struct GymSplitScreen: View {
                 }
 
                 if running {
-                    Button("Finish session") {
+                    Button("Finish Session") {
                         if done < total { asksToFinish = true } else { finish(gym) }
                     }
                         .buttonStyle(PillButtonStyle(primary: false))
@@ -262,7 +262,7 @@ struct GymSplitScreen: View {
                         .confirmationDialog(GymFormat.finishQuestion(split.name, left: total - done),
                                             isPresented: $asksToFinish, titleVisibility: .visible) {
                             Button("Finish \(split.name)") { finish(gym) }
-                            Button("Keep going", role: .cancel) {}
+                            Button("Keep Going", role: .cancel) {}
                         }
                 }
             }
@@ -331,7 +331,7 @@ struct GymNextCard: View {
         let name = gym.chosen(slot)
         let ex = gym.exercise(name)
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-            Text("Next, \(group.name.lowercased())")
+            Text("Next, \(group.name.titled)")
                 .scaledFont(15, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(palette.muted)
             Text(name)
@@ -354,7 +354,7 @@ struct GymNextCard: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s2))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
             row {
-                Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "No weight")
+                Text(GymFormat.weight(ex.weight, unit: ex.unit) ?? "No Weight")
                     .scaledDisplay(ex.weight == nil ? Tokens.Text.xl : Tokens.Text.xxxl)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -410,7 +410,7 @@ struct GymGroupSection: View {
                           : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(group.name)
+                Text(group.name.titled)
                     .scaledDisplay(Tokens.Text.sm, weight: .semibold, digits: false)
                     .foregroundStyle(accent)
                     .accessibilityAddTraits(.isHeader)
@@ -443,7 +443,7 @@ struct GymGroupSection: View {
                                 .foregroundStyle(isDone ? palette.muted : palette.ink)
                                 .lineLimit(2)
                             if slot.isPickOne, !isDone {
-                                Text("or " + slot.options.filter { $0 != name }.joined(separator: ", "))
+                                Text("Or " + slot.options.filter { $0 != name }.joined(separator: ", "))
                                     .scaledFont(Tokens.Text.sm)
                                     .foregroundStyle(palette.muted)
                                     .lineLimit(2)

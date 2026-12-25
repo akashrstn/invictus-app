@@ -29,7 +29,7 @@ struct ReviewInboxSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             if !inPlan {
-                Text("Ideas to sort")
+                Text("Ideas to Sort")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.muted)
                     .accessibilityAddTraits(.isHeader)
@@ -42,7 +42,7 @@ struct ReviewInboxSection: View {
                     .id(toast.id)
                 }
             }
-            Text(needs.isEmpty ? "Nothing needs you" : "Needs you (\(needs.count))")
+            Text(needs.isEmpty ? "Nothing Needs You" : "Needs You (\(needs.count))")
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("night.review.needs")
@@ -50,7 +50,7 @@ struct ReviewInboxSection: View {
                 card(item)
             }
             if !done.isEmpty {
-                Text("Sorted on its own (\(done.count))")
+                Text("Sorted on Its Own (\(done.count))")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.muted)
                     .padding(.top, Tokens.Space.s2)
@@ -59,11 +59,11 @@ struct ReviewInboxSection: View {
                 }
             }
         }
-        .confirmationDialog("File it as", isPresented: isPresented($choosing), titleVisibility: .visible,
+        .confirmationDialog("File It As", isPresented: isPresented($choosing), titleVisibility: .visible,
                             presenting: choosing) { item in
             captureChoices(item)
         }
-        .confirmationDialog("Which area?", isPresented: isPresented($areaFor), titleVisibility: .visible,
+        .confirmationDialog("Which Area?", isPresented: isPresented($areaFor), titleVisibility: .visible,
                             presenting: areaFor) { item in
             ForEach(SmallTaskRules.areas, id: \.self) { area in
                 Button(area) { chooseTask(item, area: area) }
@@ -71,10 +71,10 @@ struct ReviewInboxSection: View {
         }
         .confirmationDialog("Bin this? It can't be undone.", isPresented: isPresented($binning), titleVisibility: .visible,
                             presenting: binning) { item in
-            Button("Bin it", role: .destructive) { bin(item) }
-            Button("Keep it", role: .cancel) {}
+            Button("Bin It", role: .destructive) { bin(item) }
+            Button("Keep It", role: .cancel) {}
         }
-        .alert("Change the name", isPresented: isPresented($editing), presenting: editing) { item in
+        .alert("Change the Name", isPresented: isPresented($editing), presenting: editing) { item in
             TextField("Title", text: $editTitle)
             Button("Approve") { approveEdited(item) }
             Button("Cancel", role: .cancel) {}
@@ -114,7 +114,7 @@ struct ReviewInboxSection: View {
                         .scaledFont(Tokens.Text.sm)
                         .foregroundStyle(palette.muted)
                     if let first = item.first, !first.isEmpty {
-                        Text("First step: " + first)
+                        Text("First Step: " + first)
                             .scaledFont(Tokens.Text.sm)
                             .foregroundStyle(palette.muted)
                     }
@@ -161,7 +161,7 @@ struct ReviewInboxSection: View {
                     choiceButton("Bin", id: "\(item.id).bin") { choose(item, "bin") }
                 }
             default:
-                choiceButton("Make it a task", id: "\(item.id).task", primary: true) { areaFor = item }
+                choiceButton("Make It a Task", id: "\(item.id).task", primary: true) { areaFor = item }
                 choiceButton("Bin", id: "\(item.id).bin") { binning = item }
             }
         }
@@ -296,7 +296,7 @@ enum ReviewChoiceRule {
     static func label(_ choice: String, summarised: Bool) -> String {
         switch choice {
         case "event": return "Event"
-        case "task": return "To-do"
+        case "task": return "To-Do"
         case "thought": return summarised ? "Fleeting" : "Thought"
         case "quote": return summarised ? "Sources" : "Quote"
         case "summary": return "Summarise"

@@ -22,7 +22,7 @@ extension BlockArea {
         case .education: return "Education"
         case .faith: return "Faith"
         case .interests: return "Interests"
-        case .free: return "Free time"
+        case .free: return "Free time" // not a label
         case .neutral: return "Fixed"
         }
     }
@@ -107,7 +107,7 @@ final class FocusTimerController {
 
     /// "Time is up for Module A: read chapter 2"
     nonisolated static func endBody(title: String) -> String {
-        "Time is up for " + title
+        "Time Is Up for " + title
     }
 
     // MARK: - Buttons

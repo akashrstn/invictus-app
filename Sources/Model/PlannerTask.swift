@@ -6,9 +6,9 @@ enum PlannerTaskList: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .todo: return "To-do"
+        case .todo: return "To-Do"
         case .shopping: return "Shopping"
-        case .contact: return "Calls & emails"
+        case .contact: return "Calls & Emails"
         }
     }
 }

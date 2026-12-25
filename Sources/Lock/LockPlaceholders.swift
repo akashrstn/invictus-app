@@ -12,7 +12,7 @@ struct MorningPlanningPlaceholder: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            Text("Plan today")
+            Text("Plan Today")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -43,7 +43,7 @@ struct RunningOnlyPlaceholder: View {
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            Text(openTimer == nil ? "A session is running" : "Your timer is running")
+            Text(openTimer == nil ? "A Session Is Running" : "Your Timer Is Running")
                 .scaledDisplay(Tokens.Text.xxxl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -53,7 +53,7 @@ struct RunningOnlyPlaceholder: View {
                 .foregroundStyle(palette.muted)
             Spacer(minLength: 0)
             if let openTimer {
-                Button("Open timer", action: openTimer)
+                Button("Open Timer", action: openTimer)
                     .buttonStyle(PillButtonStyle())
                     .accessibilityIdentifier("lock.openTimer")
             }

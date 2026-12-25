@@ -45,7 +45,7 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(payload.stuck, [MealStuck(recipe: "Sausages", reason: "no protein_g yet")])
         XCTAssertEqual(payload.fromPantry.first?.servings, 3)
         XCTAssertTrue(payload.meals(on: "2027-01-12")[1].isOpen)
-        XCTAssertEqual(payload.meals(on: "2027-01-13")[0].line, "Lunch 12:30 · 40 g protein · leftover")
+        XCTAssertEqual(payload.meals(on: "2027-01-13")[0].line, "Lunch 12:30 · 40 g Protein · Leftover")
         XCTAssertEqual(MealsPayload.fromCache(payload.cacheData()), payload)
         XCTAssertEqual(MealsPayload.fromCache(nil), .empty)
     }
@@ -170,7 +170,7 @@ final class MealsTests: XCTestCase {
         // Bean chilli is 40 g wherever the plan has it.
         store.swap(breakfast, to: "Bean chilli")
         XCTAssertEqual(store.meals(on: "2027-01-12")[0].proteinG, 40)
-        XCTAssertEqual(store.meals(on: "2027-01-12")[0].line, "Breakfast 08:30 · 40 g protein")
+        XCTAssertEqual(store.meals(on: "2027-01-12")[0].line, "Breakfast 08:30 · 40 g Protein")
         // Fish pie is nowhere in the plan, so its protein is not known yet: no figure, never the old one.
         store.swap(breakfast, to: "Fish pie")
         XCTAssertNil(store.meals(on: "2027-01-12")[0].proteinG)
@@ -202,8 +202,8 @@ final class MealsTests: XCTestCase {
     }
 
     func testWhatToEatSaysWhichDayTheNextMealIsOn() {
-        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-12", today: "2027-01-12"), "Next from the meal plan, today")
-        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-13", today: "2027-01-12"), "Next from the meal plan, tomorrow")
+        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-12", today: "2027-01-12"), "Next from the Meal Plan, Today")
+        XCTAssertEqual(WhatToEatSheet.heading(day: "2027-01-13", today: "2027-01-12"), "Next from the Meal Plan, Tomorrow")
     }
 
     func testTheFootnoteFollowsASwapMadeOnThisPhone() throws {

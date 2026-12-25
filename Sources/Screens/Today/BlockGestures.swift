@@ -42,7 +42,7 @@ struct SwipesAsActions: ViewModifier {
     func body(content: Content) -> some View {
         content.accessibilityActions {
             if let reschedule = swipes.reschedule { Button("Reschedule", action: reschedule) }
-            if let remove = swipes.remove { Button("Not needed", action: remove) }
+            if let remove = swipes.remove { Button("Not Needed", action: remove) }
         }
     }
 }
@@ -288,7 +288,7 @@ struct SwipeCard<Content: View>: View {
             Image(systemName: right ? "calendar.badge.clock" : "xmark")
                 .font(.system(size: 17, weight: .semibold))
                 .scaleEffect(armed ? 1.12 : 0.9)
-            Text(right ? "Reschedule" : "Not needed")
+            Text(right ? "Reschedule" : "Not Needed")
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .lineLimit(1)
                 .opacity(armed ? 1 : 0)

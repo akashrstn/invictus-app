@@ -154,7 +154,7 @@ struct GymSlot: Codable, Equatable, Identifiable {
 
     /// "3 × 8", "3 × 6-8", or "Sets not set yet" for a gap.
     var setsReps: String {
-        guard let sets, let high = repsHigh else { return "Sets not set yet" }
+        guard let sets, let high = repsHigh else { return "Sets Not Set Yet" }
         return "\(sets) × \(high)"
     }
 }
@@ -414,6 +414,6 @@ enum GymFormat {
     /// "Warm-up: 1 × 6 at 45 kg", "Warm-up: 1 × 4 at bodyweight", or nil when there is none.
     static func warmup(_ warmup: GymWarmup?, unit: String = "kg") -> String? {
         guard let warmup, let reps = warmup.reps else { return nil }
-        return "Warm-up: 1 × \(reps) at \(weight(warmup.weight, unit: unit) ?? "bodyweight")"
+        return "Warm-Up: 1 × \(reps) at \(weight(warmup.weight, unit: unit) ?? "Bodyweight")"
     }
 }

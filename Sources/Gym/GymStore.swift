@@ -339,7 +339,7 @@ final class GymStore {
         if var ex = payload.exercises[name] {
             ex.weight = weight
             ex.suggestion = GymSuggestion(weight: weight, reps: reps, change: "hold",
-                                          reason: "Target set to \(GymFormat.weight(weight, unit: ex.unit) ?? "bodyweight").")
+                                          reason: "Target set to \(GymFormat.weight(weight, unit: ex.unit) ?? "bodyweight").") // in a sentence
             payload.exercises[name] = ex
             saveCache()
         }
@@ -474,7 +474,7 @@ extension ActionDraft {
 
 extension GymFormat {
     /// "1 rep", "8 reps"
-    static func reps(_ count: Int) -> String { count == 1 ? "1 rep" : "\(count) reps" }
+    static func reps(_ count: Int) -> String { count == 1 ? "1 Rep" : "\(count) Reps" }
 
     /// The Monday of a day's week.
     static func monday(of day: String) -> String {
@@ -484,15 +484,15 @@ extension GymFormat {
 
     /// "Finish Push with 2 exercises still to do?"
     static func finishQuestion(_ split: String, left: Int) -> String {
-        "Finish \(split) with \(left == 1 ? "1 exercise" : "\(left) exercises") still to do?"
+        "Finish \(split) with \(left == 1 ? "1 Exercise" : "\(left) Exercises") Still to Do?"
     }
 
     /// "2 sessions this week"
     static func week(_ sessions: Int) -> String {
         switch sessions {
-        case 0: return "No sessions yet this week"
-        case 1: return "1 session this week"
-        default: return "\(sessions) sessions this week"
+        case 0: return "No Sessions Yet This Week"
+        case 1: return "1 Session This Week"
+        default: return "\(sessions) Sessions This Week"
         }
     }
 
@@ -501,7 +501,7 @@ extension GymFormat {
         let weights = Set(sets.map { $0.weight })
         if weights.count == 1, let only = weights.first {
             let list = sets.map { String($0.reps) }.joined(separator: ", ")
-            guard let w = only else { return sets.count == 1 ? reps(sets[0].reps) : "\(list) reps" }
+            guard let w = only else { return sets.count == 1 ? reps(sets[0].reps) : "\(list) Reps" }
             return "\(list) at \(number(w)) \(unit)"
         }
         return sets.map { set in
@@ -511,13 +511,13 @@ extension GymFormat {
 
     /// "Last time 8, 8, 7 at 28 kg", or nil when he has not done it before.
     static func lastTime(_ past: GymHistorySession?, unit: String) -> String? {
-        past.map { "Last time " + setsLine($0.sets, unit: unit) }
+        past.map { "Last Time " + setsLine($0.sets, unit: unit) }
     }
 
     /// The same set last time: "Last time 8 at 28 kg", or nil when there was no such set.
     static func lastTime(_ past: GymHistorySession?, setNo: Int, unit: String) -> String? {
         guard let set = past?.sets.first(where: { $0.setNo == setNo }) else { return nil }
-        return "Last time " + setsLine([set], unit: unit)
+        return "Last Time " + setsLine([set], unit: unit)
     }
 
     /// "Sat 19 Dec"
@@ -530,6 +530,6 @@ extension GymFormat {
     static func lifted(_ sets: [LocalGymSet]) -> (setsReps: String, weight: Double?)? {
         guard let first = sets.first else { return nil }
         let same = sets.allSatisfy { $0.reps == first.reps }
-        return (same ? "\(sets.count) × \(first.reps)" : "\(sets.count) sets", sets.compactMap(\.weight).max())
+        return (same ? "\(sets.count) × \(first.reps)" : "\(sets.count) Sets", sets.compactMap(\.weight).max())
     }
 }

@@ -63,8 +63,8 @@ final class GymTests: XCTestCase {
     }
 
     func testWarmupLine() throws {
-        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: 45, reps: 6)), "Warm-up: 1 × 6 at 45 kg")
-        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: nil, reps: 4)), "Warm-up: 1 × 4 at bodyweight")
+        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: 45, reps: 6)), "Warm-Up: 1 × 6 at 45 kg")
+        XCTAssertEqual(GymFormat.warmup(GymWarmup(weight: nil, reps: 4)), "Warm-Up: 1 × 4 at Bodyweight")
         XCTAssertNil(GymFormat.warmup(GymWarmup(weight: nil, reps: nil)))
         XCTAssertNil(GymFormat.warmup(nil))
         // The server's own shape, and an older server that sends no warm-up.
@@ -256,12 +256,12 @@ final class GymTests: XCTestCase {
         let past = GymHistorySession(sessionId: "a", day: "2027-01-10", sets: [
             GymHistorySet(setNo: 1, reps: 8, weight: 28), GymHistorySet(setNo: 2, reps: 7, weight: 28),
         ])
-        XCTAssertEqual(GymFormat.lastTime(past, unit: "kg"), "Last time 8, 7 at 28 kg")
-        XCTAssertEqual(GymFormat.lastTime(past, setNo: 2, unit: "kg"), "Last time 7 at 28 kg")
+        XCTAssertEqual(GymFormat.lastTime(past, unit: "kg"), "Last Time 8, 7 at 28 kg")
+        XCTAssertEqual(GymFormat.lastTime(past, setNo: 2, unit: "kg"), "Last Time 7 at 28 kg")
         XCTAssertNil(GymFormat.lastTime(past, setNo: 3, unit: "kg"))
         XCTAssertNil(GymFormat.lastTime(nil, unit: "kg"))
         let body = GymHistorySession(sessionId: "b", day: "2027-01-10", sets: [GymHistorySet(setNo: 1, reps: 4, weight: nil)])
-        XCTAssertEqual(GymFormat.lastTime(body, unit: "kg"), "Last time 4 reps")
+        XCTAssertEqual(GymFormat.lastTime(body, unit: "kg"), "Last Time 4 Reps")
         XCTAssertEqual(GymFormat.day("2027-01-10"), "Sun 10 Jan")
     }
 
@@ -289,7 +289,7 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(GymFormat.monday(of: "2027-01-11"), "2027-01-11")
         XCTAssertEqual(GymFormat.monday(of: "2027-01-17"), "2027-01-11")
         XCTAssertEqual([0, 1, 2].map(GymFormat.week),
-                       ["No sessions yet this week", "1 session this week", "2 sessions this week"])
+                       ["No Sessions Yet This Week", "1 Session This Week", "2 Sessions This Week"])
     }
 
     func testWhatIsNextAfterASet() throws {
@@ -556,13 +556,13 @@ final class GymTests: XCTestCase {
         let press = try split(payload, "Push").slots[0]
         let none = GymSuggestion(weight: 60, reps: nil, change: "none", reason: "")
         // The suggestion has no reps: the split's 3 x 5 stands in.
-        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg today")
+        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg Today")
         let gap = try split(payload, "Legs").slots[0]
-        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg today")
+        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg Today")
         XCTAssertNil(GymSuggestionCard.headline(slot: gap, suggestion: GymSuggestion(weight: nil, reps: nil, change: "none", reason: ""), unit: "kg"))
         let up = GymSuggestion(weight: 52.5, reps: 8, change: "up", reason: "")
         XCTAssertEqual(GymSuggestionCard.headline(slot: try split(payload, "Pull").slots[0], suggestion: up, unit: "kg"),
-                       "3 × 8 at 52.5 kg today?")
+                       "3 × 8 at 52.5 kg Today?")
     }
 
     func testTheChartSaysWhyThereIsNoLine() {
@@ -580,10 +580,10 @@ final class GymTests: XCTestCase {
     }
 
     func testOneRepAndTheFinishQuestion() {
-        XCTAssertEqual([1, 2].map(GymFormat.reps), ["1 rep", "2 reps"])
-        XCTAssertEqual(GymFormat.setsLine([GymHistorySet(setNo: 1, reps: 1, weight: nil)], unit: "kg"), "1 rep")
-        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 1), "Finish Push with 1 exercise still to do?")
-        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 3), "Finish Push with 3 exercises still to do?")
+        XCTAssertEqual([1, 2].map(GymFormat.reps), ["1 Rep", "2 Reps"])
+        XCTAssertEqual(GymFormat.setsLine([GymHistorySet(setNo: 1, reps: 1, weight: nil)], unit: "kg"), "1 Rep")
+        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 1), "Finish Push with 1 Exercise Still to Do?")
+        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 3), "Finish Push with 3 Exercises Still to Do?")
     }
 
     func testTheNextSetStartsOnTheWeightJustSaved() {
@@ -603,7 +603,7 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(even?.setsReps, "3 × 8")
         XCTAssertEqual(even?.weight, 55)
         let mixed = GymFormat.lifted([set(1, 8, nil), set(2, 7, nil)])
-        XCTAssertEqual(mixed?.setsReps, "2 sets")
+        XCTAssertEqual(mixed?.setsReps, "2 Sets")
         XCTAssertNil(mixed?.weight)
     }
 

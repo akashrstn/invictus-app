@@ -175,11 +175,11 @@ enum NoteText {
     /// The label for a Dataview / Bases block the app cannot draw yet.
     static func queryLabel(_ lang: String?) -> String {
         switch lang {
-        case "dataview": return "Dataview table"
-        case "dataviewjs": return "Dataview script"
-        case "base", "bases": return "Bases table"
-        case "tasks": return "Tasks list"
-        default: return "Live block"
+        case "dataview": return "Dataview Table"
+        case "dataviewjs": return "Dataview Script"
+        case "base", "bases": return "Bases Table"
+        case "tasks": return "Tasks List"
+        default: return "Live Block"
         }
     }
 }

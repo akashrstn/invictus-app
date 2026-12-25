@@ -138,7 +138,7 @@ final class NightUITests: XCTestCase {
         // Tomorrow goes by its weekday.
         let title = app.staticTexts["screen.today"]
         waitFor("exists == true AND label != 'Today'", title)
-        waitFor("exists == true AND label ENDSWITH 'is open'", app.staticTexts["undo.toast"])
+        waitFor("exists == true AND label ENDSWITH 'Is Open'", app.staticTexts["undo.toast"])
         app.buttons["undo.toast.action"].tap()
         waitFor("exists == true AND label == 'Today'", title)
     }
@@ -212,7 +212,7 @@ final class NightUITests: XCTestCase {
         XCTAssertTrue(app.buttons["place.confirm"].isEnabled)
         app.buttons["place.at.11:30"].tap()
         waitGone(app.staticTexts["screen.place"])
-        waitFor("exists == true AND label == 'Module B: lab write-up intro at 11:30'", app.staticTexts["night.toast"])
+        waitFor("exists == true AND label == 'Module B: lab write-up intro is at 11:30.'", app.staticTexts["night.toast"])
         waitGone(app.buttons["night.chunk.cmodb-01"])
         XCTAssertTrue(app.staticTexts["screen.night"].exists)
         // Its 30 minutes are taken on the day.
@@ -233,7 +233,7 @@ final class NightUITests: XCTestCase {
         waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
         app.buttons["night.left.drop"].tap()
         waitFor("exists == true AND label CONTAINS '\(gym)'", top)
-        waitFor("exists == true AND label == '\(chapter) not needed'", app.staticTexts["night.toast"])
+        waitFor("exists == true AND label == '\(chapter) is not needed.'", app.staticTexts["night.toast"])
         app.buttons["night.toast.action"].tap()
         waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
         app.buttons["night.left.carry"].tap()
@@ -274,7 +274,7 @@ final class NightUITests: XCTestCase {
         waitFor("value != '08:00'", wheel)
         let up = wheel.value as? String ?? ""
         XCTAssertGreaterThan(up, "08:00", "pulled up is later")
-        waitFor("exists == true AND label == 'Wake up set to \(up)'", app.staticTexts["night.toast"])
+        waitFor("exists == true AND label == 'Wake Up Set to \(up)'", app.staticTexts["night.toast"])
         app.buttons["times.close"].tap()
         waitGone(wheel)
         XCTAssertNotNil(front("times.wake", value: up, in: app), "the tile does not show \(up)")
@@ -329,7 +329,7 @@ final class NightUITests: XCTestCase {
         TodayUITests.scrollTo(bin, in: app, above: 300)
         bin.tap()
         // Nothing brings this one back, so it asks first.
-        let sure = app.buttons["Bin it"]
+        let sure = app.buttons["Bin It"]
         XCTAssertTrue(sure.waitForExistence(timeout: 20))
         sure.tap()
         if !loft.waitForNonExistence(timeout: 15) {

@@ -42,7 +42,7 @@ final class DayTimesUITests: XCTestCase {
         let usual = app.buttons["dayTime.usual"]
         XCTAssertTrue(usual.waitForExistence(timeout: 20), "Yes saved no bedtime")
         usual.tap()
-        waitFor("exists == true AND label ENDSWITH 'back to the usual time'", app.staticTexts["undo.toast"])
+        waitFor("exists == true AND label ENDSWITH 'Back to the Usual Time'", app.staticTexts["undo.toast"])
     }
 
     func testUpLaterThanPlanned() {
@@ -76,7 +76,7 @@ final class DayTimesUITests: XCTestCase {
         open.tap()
         let confirm = app.buttons["overflow.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 20))
-        XCTAssertEqual(confirm.label, "Move 1 block to tomorrow")
+        XCTAssertEqual(confirm.label, "Move 1 Block to Tomorrow")
         confirm.tap()
         waitUntilGone(open)
         waitFor("exists == true AND label CONTAINS[c] 'moved to '", app.staticTexts["undo.toast"])

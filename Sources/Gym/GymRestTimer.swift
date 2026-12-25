@@ -122,8 +122,8 @@ final class GymRestTimer {
     nonisolated static func spoken(_ seconds: Int) -> String {
         let minutes = seconds / 60, rest = seconds % 60
         var parts: [String] = []
-        if minutes > 0 { parts.append(minutes == 1 ? "1 minute" : "\(minutes) minutes") }
-        if rest > 0 || minutes == 0 { parts.append(rest == 1 ? "1 second" : "\(rest) seconds") }
+        if minutes > 0 { parts.append(minutes == 1 ? "1 minute" : "\(minutes) minutes") } // spoken
+        if rest > 0 || minutes == 0 { parts.append(rest == 1 ? "1 second" : "\(rest) seconds") } // spoken
         return parts.joined(separator: " ")
     }
 
@@ -144,7 +144,7 @@ final class GymRestTimer {
         let seconds = rest.endsAt.timeIntervalSince(now())
         guard seconds > 0 else { return }
         let message = UNMutableNotificationContent()
-        message.body = "Rest is over. Next: \(rest.next)"
+        message.body = "Rest Is Over. Next: \(rest.next)"
         message.sound = UNNotificationSound.default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
         UNUserNotificationCenter.current().add(

@@ -441,11 +441,11 @@ struct SortedCapture: Codable, Equatable, Identifiable {
     static func line(for route: String) -> String {
         switch route {
         case "event": return "Added to Events"
-        case "thought": return "Saved as a thought"
+        case "thought": return "Saved As a Thought"
         case "quote": return "Saved to Sources"
-        case "task": return "Added to your to-dos"
-        case "summary": return "Waiting for a summary"
-        case "meal": return "Kept for meals"
+        case "task": return "Added to Your To-Dos"
+        case "summary": return "Waiting for a Summary"
+        case "meal": return "Kept for Meals"
         default: return "Sorted"
         }
     }

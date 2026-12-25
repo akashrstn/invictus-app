@@ -8,9 +8,9 @@ enum NightFold: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .review: return "Today in review"
-        case .extras: return "Meals and gym"
-        case .inbox: return "Ideas to sort"
+        case .review: return "Today in Review"
+        case .extras: return "Meals and Gym"
+        case .inbox: return "Ideas to Sort"
         }
     }
 }
@@ -41,7 +41,7 @@ struct NightRow: Identifiable {
         source = .chunk(chunk)
         id = "chunk." + chunk.id
         title = chunk.title
-        detail = chunk.board
+        detail = chunk.board.titled
         minutes = chunk.min > 0 ? chunk.min : NightPlan.defaultMinutes
     }
 
@@ -210,7 +210,7 @@ struct NightTimeSheet: View {
         let palette = Tokens.Palette.for(scheme)
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-                Text("Pick a time")
+                Text("Pick a Time")
                     .scaledDisplay(Tokens.Text.xl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -236,7 +236,7 @@ struct NightTimeSheet: View {
         if spans.isEmpty { NightNote(text: "No free time that long. Try a shorter length.") }
         ForEach(Array(spans.enumerated()), id: \.element.start) { item in
             let start = TimelineLayout.clock(item.element.start)
-            ChoiceRow(title: start, value: "Free until \(TimelineLayout.clock(item.element.end))", symbol: "clock",
+            ChoiceRow(title: start, value: "Free Until \(TimelineLayout.clock(item.element.end))", symbol: "clock",
                       id: "place.at.\(start)") {
                 onPlace(item.element.start, minutes)
             }
@@ -248,18 +248,18 @@ struct NightTimeSheet: View {
         let wanted = QuickWhen.clockTime(of: picked, on: day)
         let lands = landing(wanted, minutes)
         HStack {
-            Text("Another time")
+            Text("Another Time")
                 .scaledFont(Tokens.Text.md, weight: .semibold)
                 .foregroundStyle(palette.ink)
             Spacer()
-            DatePicker("Another time", selection: $picked, displayedComponents: .hourAndMinute)
+            DatePicker("Another Time", selection: $picked, displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .environment(\.timeZone, DayKey.timeZone)
                 .accessibilityIdentifier("place.picker")
         }
         .padding(.horizontal, Tokens.Space.s4)
         .frame(minHeight: Tokens.Size.tabbar)
-        Button(lands.map { "Place at \(TimelineLayout.clock($0))" } ?? "No room that day") {
+        Button(lands.map { "Place at \(TimelineLayout.clock($0))" } ?? "No Room That Day") {
             if let lands { onPlace(lands, minutes) }
         }
         .buttonStyle(PillButtonStyle())
@@ -333,7 +333,7 @@ struct NightReviewList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            group("Not done", items: left, id: "left") { leftRow($0) }
+            group("Not Done", items: left, id: "left") { leftRow($0) }
             group("Done", items: done, id: "done") { doneRow($0) }
         }
     }
@@ -380,7 +380,7 @@ struct NightReviewList: View {
                     .accessibilityLabel("Done: \(item.title)")
                     .accessibilityIdentifier("night.review.left.\(item.id).tick")
                 if item.canCarry {
-                    Button("Carry over") { onCarry(item) }
+                    Button("Carry Over") { onCarry(item) }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityLabel("Carry over: \(item.title)")
                         .accessibilityIdentifier("night.review.left.\(item.id).carry")

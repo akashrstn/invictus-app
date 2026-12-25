@@ -29,7 +29,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertNil(NoteText.target(of: URL(string: "https://example.com")!))
         XCTAssertEqual(NoteText.breadcrumb("05 - Uni/Year 3/MECH0026 - Elasticity"), "Uni › Year 3 › MECH0026 - Elasticity")
         XCTAssertEqual(String(NoteText.inline("**bold** and [x](invictus-note:X)").characters), "bold and x")
-        XCTAssertEqual(NoteText.queryLabel("base"), "Bases table")
+        XCTAssertEqual(NoteText.queryLabel("base"), "Bases Table")
     }
 
     func testFixtureNoteByPathAndByLink() {

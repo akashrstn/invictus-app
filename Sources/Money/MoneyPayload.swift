@@ -149,8 +149,8 @@ enum MoneyTimeline {
             let count = payload.latePay.count
             let sum = payload.latePay.compactMap { positive($0.amountPence) }.reduce(0, +)
             late = [MoneyTimelineItem(id: "late-shift-pay", kind: .latePay,
-                                      title: count == 1 ? "Shift pay" : "Shift pay, \(count) shifts",
-                                      chip: "Late \(oldest) day\(oldest == 1 ? "" : "s")", warns: true,
+                                      title: count == 1 ? "Shift Pay" : "Shift Pay, \(count) Shifts",
+                                      chip: "Late \(oldest) Day\(oldest == 1 ? "" : "s")", warns: true,
                                       amountPence: sum > 0 ? sum : nil)]
         }
         // Today and each row's date are read once, for the chip and the crimson rule together
@@ -175,7 +175,7 @@ enum MoneyTimeline {
         for (index, pay) in payload.expectedPay.enumerated() {
             let shown = chip(pay.expectedBy)
             dated.append((pay.expectedBy, 1000 + index, MoneyTimelineItem(
-                id: "pay-\(pay.shiftDay)-\(index)", kind: .pay, title: "Expected pay", chip: shown.text,
+                id: "pay-\(pay.shiftDay)-\(index)", kind: .pay, title: "Expected Pay", chip: shown.text,
                 warns: shown.warns, amountPence: positive(pay.amountPence))))
         }
         dated.sort { $0.date != $1.date ? $0.date < $1.date : $0.order < $1.order }
@@ -274,8 +274,8 @@ enum MoneyFormat {
         let time = clock.string(from: at)
         let then = todayKey.string(from: at)
         let today = todayKey.string(from: now)
-        if then == today { return "Updated today at \(time)" }
-        if daysBetween(then, today) == 1 { return "Updated yesterday at \(time)" }
+        if then == today { return "Updated Today at \(time)" }
+        if daysBetween(then, today) == 1 { return "Updated Yesterday at \(time)" }
         return "Updated \(updatedDay.string(from: at)) at \(time)"
     }
 
@@ -284,11 +284,11 @@ enum MoneyFormat {
     static func lastRead(_ text: String?, fetchedAt: Date?, now: Date) -> String? {
         guard let text, let read = ISOTime.parse(text), let fetchedAt,
               fetchedAt.timeIntervalSince(read) > 30 * 60 else { return nil }
-        return "last read" + String(updated(read, now: now).dropFirst("Updated".count))
+        return "Last Read" + String(updated(read, now: now).dropFirst("Updated".count))
     }
 
     /// "unknown" -> "Unknown", "eating out" -> "Eating out".
     static func category(_ name: String) -> String {
-        name.prefix(1).uppercased() + String(name.dropFirst())
+        name.titled
     }
 }

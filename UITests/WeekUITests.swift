@@ -42,7 +42,7 @@ final class WeekUITests: XCTestCase {
 
         let carried = app.buttons["week.carried"]
         XCTAssertTrue(carried.waitForExistence(timeout: 20))
-        XCTAssertEqual(carried.label, "Decide 2 carried tasks")
+        XCTAssertEqual(carried.label, "Decide 2 Carried Tasks")
         carried.tap()
         XCTAssertTrue(element("screen.weekCarried", in: app).waitForExistence(timeout: 20))
         app.buttons["weekCarried.do.wt-1"].tap()

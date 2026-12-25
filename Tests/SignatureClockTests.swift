@@ -62,10 +62,10 @@ final class SignatureClockTests: XCTestCase {
             let headline = clock.headline(now: expiry.addingTimeInterval(-before), timeZone: utc)
             return headline.lead + " " + headline.rest
         }
-        XCTAssertEqual(says(3 * day), "3 days until the app needs refreshing")
-        XCTAssertEqual(says(day), "Tomorrow the app needs refreshing")
-        XCTAssertEqual(says(60), "Today the app needs refreshing")
-        XCTAssertEqual(says(0), "Now the app needs refreshing")
+        XCTAssertEqual(says(3 * day), "3 Days Until the App Needs Refreshing")
+        XCTAssertEqual(says(day), "Tomorrow The App Needs Refreshing")
+        XCTAssertEqual(says(60), "Today The App Needs Refreshing")
+        XCTAssertEqual(says(0), "Now The App Needs Refreshing")
     }
 
     func testZeroDaysLeftAtExpiry() {

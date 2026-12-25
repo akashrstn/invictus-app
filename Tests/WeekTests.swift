@@ -149,11 +149,11 @@ final class WeekTests: XCTestCase {
         XCTAssertEqual(WeekView.capsules(done: 1, total: 40).total, 12)
         XCTAssertEqual(WeekView.capsules(done: 0, total: 40).done, 0)
         XCTAssertEqual(WeekView.capsules(done: 0, total: 40).total, 12)
-        XCTAssertEqual(WeekWords.carriedButton(1), "Decide 1 carried task")
-        XCTAssertEqual(WeekWords.carriedButton(3), "Decide 3 carried tasks")
+        XCTAssertEqual(WeekWords.carriedButton(1), "Decide 1 Carried Task")
+        XCTAssertEqual(WeekWords.carriedButton(3), "Decide 3 Carried Tasks")
         XCTAssertEqual(WeekWords.header("2027-01-10"), "Sunday 10 January")
         XCTAssertEqual(WeekWords.day("2027-01-11"), "Mon 11 Jan")
-        XCTAssertEqual(WeekWords.nights(WeekNights(planned: 4, skipped: 1, of: 6)), "4 of 6 nights planned")
+        XCTAssertEqual(WeekWords.nights(WeekNights(planned: 4, skipped: 1, of: 6)), "4 of 6 Nights Planned")
     }
 
     func testFixtureServerAppliesTheWeekActions() async throws {

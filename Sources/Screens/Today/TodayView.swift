@@ -233,7 +233,7 @@ struct TodayView: View {
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
                 }
-                let newDay = NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) is \(nextPlanned ? "planned" : "next")") { startNewDay(nextDay) }
+                let newDay = NewDayCard(dayTitle: "\(TodayView.weekday(dayKey: nextDay)) Is \(nextPlanned ? "Planned" : "Next")") { startNewDay(nextDay) }
                 if offersNewDay && freed == nil { newDay }
                 TodayTimes(day: rulerDay, now: now, spans: rulerSpans(rulerBlocks),
                            left: TodayView.blocksAhead(rulerBlocks, now: now, summary: rulerSummary).count)
@@ -383,11 +383,11 @@ struct TodayView: View {
             }
         case .dayDone:
             // Not "done" beside a list of what he missed.
-            QuietCard(title: summary.missed.isEmpty ? "That's today done" : "Nothing else today",
+            QuietCard(title: summary.missed.isEmpty ? "That's Today Done" : "Nothing Else Today",
                       detail: TodayView.dayDoneDetail(tomorrowPlanned: tomorrowPlanned, offersNight: offersNight),
                       identifier: "today.dayDone")
         case .noPlan where isGettingFirstDay:
-            QuietCard(title: "Getting your day",
+            QuietCard(title: "Getting Your Day",
                       detail: model.engine?.isOffline == true ? "The server can't be reached yet." : "One moment.",
                       identifier: "today.first")
         case .noPlan:
@@ -411,7 +411,7 @@ struct TodayView: View {
         } else if let engine = model.engine, engine.isOffline {
             let waiting = engine.queue.pendingCount + model.capture.waiting
             StatusLine(text: waiting == 0 ? "Offline. Showing what the phone last had."
-                       : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.",
+                       : "Offline. \(waiting == 1 ? "1 change waits" : "\(waiting) changes wait") to send.", // in a sentence
                        symbol: "wifi.slash", identifier: "today.status")
                 .transition(.opacity)
         } else if model.engine?.syncFailed == true {
@@ -425,7 +425,7 @@ struct TodayView: View {
     /// or next, Detailed opens every block still to do.
     private var dayHeading: some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
-            Text("Your day")
+            Text("Your Day")
                 .scaledFont(Tokens.Text.md, weight: .medium)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
@@ -462,7 +462,7 @@ struct TodayView: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 if offersNight {
-                    HeaderButton(symbol: "moon.stars", label: "Plan the next day", id: "today.moon") { showingNight = true }
+                    HeaderButton(symbol: "moon.stars", label: "Plan the Next Day", id: "today.moon") { showingNight = true }
                 }
                 YouButton(warning: warning) { showingYou = true }
             }
@@ -572,7 +572,7 @@ struct TodayView: View {
         let suggested = replanPlanner.suggestedChoices()
         let choices = ReplanPlanner.reopened(suggested, earlier: replanChoices, suggestedThen: replanSuggested)
         if choices.isEmpty {
-            model.undo.show("Nothing was missed. Swipe a block right to move it", isInfo: true)
+            model.undo.show("Nothing was missed. Swipe a block right to move it.", isInfo: true)
             return
         }
         replanChoices = choices
@@ -665,7 +665,7 @@ struct TodayView: View {
             fill: { slot = Slot(start: $0, end: $1) },
             noRoom: { block in
                 Haptics.play(.error)
-                model.undo.show("There's no free time for \(block.title) that day", isInfo: true)
+                model.undo.show("There's no free time for \(block.title) that day.", isInfo: true)
             }
         )
     }
@@ -694,7 +694,7 @@ struct TodayView: View {
             guard AppClock.now() < from else { return }
             engine.perform(.moveBlock(id, start: from, end: end))
         } : nil
-        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", about: id, undo: undo)
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start)).", about: id, undo: undo)
     }
 
     private func moveToTomorrow(_ block: Block) {
@@ -708,7 +708,7 @@ struct TodayView: View {
         }
         guard let sent = queued else { return }
         Task { await engine.syncNow() }
-        model.undo.show("\(title) moved to tomorrow", about: id) {
+        model.undo.show("\(title) moved to tomorrow.", about: id) {
             engine.perform(.undoMissedTomorrow(sent, blockId: id, newBlockId: newId))
         }
     }
@@ -891,7 +891,7 @@ struct TodayView: View {
         Haptics.play(.drop)
         Task { await engine.syncNow() }
         // A Done by mistake can still be taken back after the push.
-        model.undo.show(push.moves.count == 1 ? "1 block moved" : "\(push.moves.count) blocks moved", keeping: over.id)
+        model.undo.show(push.moves.count == 1 ? "1 Block Moved" : "\(push.moves.count) Blocks Moved", keeping: over.id)
         ranOver = nil
     }
 
@@ -906,7 +906,7 @@ struct TodayView: View {
         }
         // The server takes the clock's own day back, but no earlier one.
         guard before >= DayKey.key(for: currentNow) else { return }
-        model.undo.show("\(TodayView.weekday(dayKey: day)) is open") {
+        model.undo.show("\(TodayView.weekday(dayKey: day)) Is Open") {
             model.engine?.perform(.setSetting(key: OpenDay.settingKey, value: before))
         }
     }
@@ -950,8 +950,8 @@ struct TodayView: View {
             let count = PlannerTaskRules.openTodoCount(plannerTasks)
             switch count {
             case 0: return "Tasks"
-            case 1: return "1 to-do"
-            default: return "\(count) to-dos"
+            case 1: return "1 To-Do"
+            default: return "\(count) To-Dos"
             }
         }
         return TimelineLayout.footerLine(smallTasks: openSmallTasks.count, stuck: 0)
@@ -1078,7 +1078,7 @@ struct YouButton: View {
     let action: () -> Void
 
     var body: some View {
-        HeaderButton(symbol: "person", label: warning ? "You, the app needs refreshing soon" : "You", id: "you",
+        HeaderButton(symbol: "person", label: warning ? "You, the app needs refreshing soon" : "You", id: "you", // spoken
                      dot: warning, action: action)
     }
 }
@@ -1160,7 +1160,7 @@ struct NowPill: View {
                 .lineLimit(1)
                 .foregroundStyle(palette.ink)
             if let end {
-                Text(end > now ? TimelineLayout.durationText(minutes: Int((end.timeIntervalSince(now) / 60).rounded(.up))) + " left" : "over")
+                Text(end > now ? TimelineLayout.durationText(minutes: Int((end.timeIntervalSince(now) / 60).rounded(.up))) + " Left" : "Over")
                     .foregroundStyle(palette.muted)
                     .fixedSize()
             }

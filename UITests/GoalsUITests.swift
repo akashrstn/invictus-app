@@ -36,7 +36,7 @@ final class GoalsUITests: XCTestCase {
         XCTAssertTrue(mech.exists)
         XCTAssertTrue(mech.label.contains("MECH0026"), mech.label)
         XCTAssertTrue(mech.label.contains("target hit"), mech.label)
-        XCTAssertEqual(app.staticTexts["goals.week.title"].label, "Goals this week")
+        XCTAssertEqual(app.staticTexts["goals.week.title"].label, "Goals This Week")
 
         app.buttons["you.done"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["screen.you"])

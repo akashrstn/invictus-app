@@ -13,8 +13,8 @@ enum CaptureStart: String, CaseIterable, Identifiable {
         switch self {
         case .task: return "Task"
         case .thought: return "Thought"
-        case .image: return "Screenshot or photo"
-        case .eat: return "What should I eat?"
+        case .image: return "Screenshot or Photo"
+        case .eat: return "What Should I Eat?"
         }
     }
 
@@ -96,7 +96,7 @@ struct CaptureSheet: View {
                 // N12: the next planned meal, or what the Pantry can make.
                 // The + menu has its own row for it.
                 if start == nil {
-                    Button("What should I eat?") { textFocused = false; showingWhatToEat = true }
+                    Button("What Should I Eat?") { textFocused = false; showingWhatToEat = true }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("capture.whattoeat")
                 }
@@ -272,7 +272,7 @@ struct CaptureSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("capture.words")
             Spacer(minLength: 0)
-            Button("Keep as typed") { draft.keepAsTyped() }
+            Button("Keep As Typed") { draft.keepAsTyped() }
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .foregroundStyle(palette.ink)
                 .buttonStyle(TextButtonStyle())
@@ -408,7 +408,7 @@ struct CaptureSheet: View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous).fill(palette.paper2)
             if text.isEmpty {
-                Text(kind == .task ? "What needs doing?" : "What's on your mind? A link works too.")
+                Text(kind == .task ? "What Needs Doing?" : "What's on your mind? A link works too.")
                     .scaledFont(Tokens.Text.lg)
                     .foregroundStyle(palette.muted)
                     .padding(Tokens.Space.s4)
@@ -445,20 +445,20 @@ struct CaptureSheet: View {
 
     /// With a time it goes to the to-do list either way; without one the area decides.
     private var areaTitle: String {
-        if canPlace, draft.when != .none { return "Area (optional)" }
-        return area == nil ? "Area (or leave it in Ideas to sort)" : "Area"
+        if canPlace, draft.when != .none { return "Area (Optional)" }
+        return area == nil ? "Area (Or Leave It in Ideas to Sort)" : "Area"
     }
 
     private var photoChoices: some View {
         VStack(spacing: Tokens.Space.s3) {
             PhotosPicker(selection: $photo, matching: .images) {
-                choiceLabel("Choose a screenshot or photo", symbol: "photo.on.rectangle")
+                choiceLabel("Choose a Screenshot or Photo", symbol: "photo.on.rectangle")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("capture.pick")
             if CameraPicker.isAvailable {
                 Button { showingCamera = true } label: {
-                    choiceLabel("Take a photo", symbol: "camera")
+                    choiceLabel("Take a Photo", symbol: "camera")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("capture.camera")

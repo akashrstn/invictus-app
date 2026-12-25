@@ -232,14 +232,14 @@ struct TimelineLayout {
         if due < today {
             var late = 1
             while late < 400 && DayKey.key(due, addingDays: late) < today { late += 1 }
-            return late == 1 ? "Overdue by 1 day" : "Overdue by \(late) days"
+            return late == 1 ? "Overdue by 1 Day" : "Overdue by \(late) Days"
         }
         var days = 0
         while days < 400 && DayKey.key(today, addingDays: days) < due { days += 1 }
         switch days {
-        case 0: return "Due today"
-        case 1: return "Due tomorrow"
-        default: return "Due in \(days) days"
+        case 0: return "Due Today"
+        case 1: return "Due Tomorrow"
+        default: return "Due in \(days) Days"
         }
     }
 
@@ -248,8 +248,8 @@ struct TimelineLayout {
     /// "2 small tasks, 2 things stuck", leaving out a part that is zero; nil when both are.
     static func footerLine(smallTasks: Int, stuck: Int) -> String? {
         var parts: [String] = []
-        if smallTasks > 0 { parts.append(smallTasks == 1 ? "1 small task" : "\(smallTasks) small tasks") }
-        if stuck > 0 { parts.append(stuck == 1 ? "1 thing stuck" : "\(stuck) things stuck") }
+        if smallTasks > 0 { parts.append(smallTasks == 1 ? "1 Small Task" : "\(smallTasks) Small Tasks") }
+        if stuck > 0 { parts.append(stuck == 1 ? "1 Thing Stuck" : "\(stuck) Things Stuck") }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 

@@ -56,7 +56,7 @@ final class AutonomyActivityUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 20))
         open.tap()
         XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["autonomy.link.line"].label, "Default: ask first")
+        XCTAssertEqual(app.staticTexts["autonomy.link.line"].label, "Default: Ask First")
 
         let quiet = app.buttons["autonomy.link.quiet"]
         XCTAssertTrue(quiet.exists)

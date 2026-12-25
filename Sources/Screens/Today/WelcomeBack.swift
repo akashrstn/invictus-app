@@ -52,11 +52,11 @@ struct WelcomeBackCard: View {
         let palette = Tokens.Palette.for(scheme)
         let shape = RoundedRectangle(cornerRadius: NowCard.radius, style: .continuous)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Text("Free until \(TimelineLayout.clock(back.end))")
+            Text("Free Until \(TimelineLayout.clock(back.end))")
                 .scaledFont(15, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(palette.muted)
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                Text("Welcome back")
+                Text("Welcome Back")
                     .scaledDisplay(Tokens.Text.xl, relativeTo: .title2, digits: false)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("back.title")
@@ -124,10 +124,10 @@ struct WelcomeBackCard: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
             : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         return layout {
-            Button("Something else", action: onElse)
+            Button("Something Else", action: onElse)
                 .buttonStyle(GlowButtonStyle(primary: false))
                 .accessibilityIdentifier("back.else")
-            Button("Not now", action: onNotNow)
+            Button("Not Now", action: onNotNow)
                 .buttonStyle(GlowButtonStyle(primary: false))
                 .accessibilityIdentifier("back.notNow")
         }

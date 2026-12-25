@@ -49,11 +49,11 @@ struct SettingsView: View {
                 }
 
                 VStack(spacing: 0) {
-                    row("Server address", serverAddress ?? "Not paired", id: "settings.server")
+                    row("Server Address", serverAddress ?? "Not Paired", id: "settings.server")
                     divider
-                    row("Last synced", lastSyncedText, id: "settings.lastSynced")
+                    row("Last Synced", lastSyncedText, id: "settings.lastSynced")
                     divider
-                    row("App version", version, id: "settings.version")
+                    row("App Version", version, id: "settings.version")
                 }
                 .card(fill: palette.paper3)
 
@@ -62,7 +62,7 @@ struct SettingsView: View {
                 if let onStuck {
                     Button(action: onStuck) {
                         HStack {
-                            Text("Stuck list")
+                            Text("Stuck List")
                                 .foregroundStyle(palette.ink)
                             Spacer()
                             Image(systemName: "chevron.right")
@@ -82,18 +82,18 @@ struct SettingsView: View {
                 if onAutonomy != nil || onActivity != nil {
                     VStack(spacing: 0) {
                         if let onAutonomy {
-                            linkRow("Autonomy", detail: "What captures do by themselves", id: "settings.autonomy", action: onAutonomy)
+                            linkRow("Autonomy", detail: "What Captures Do by Themselves", id: "settings.autonomy", action: onAutonomy)
                         }
                         if onAutonomy != nil && onActivity != nil { divider }
                         if let onActivity {
-                            linkRow("Activity", detail: "Everything done, newest first", id: "settings.activity", action: onActivity)
+                            linkRow("Activity", detail: "Everything Done, Newest First", id: "settings.activity", action: onActivity)
                         }
                     }
                     .card(fill: palette.paper3)
                 }
 
                 if let onPreviews {
-                    Button("Stage 2 previews", action: onPreviews)
+                    Button("Stage 2 Previews", action: onPreviews)
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("settings.previews")
                 }
@@ -117,7 +117,7 @@ struct SettingsView: View {
             .padding(Tokens.Space.s4)
         }
         .background(palette.paper.ignoresSafeArea())
-        .confirmationDialog("Unpair this phone?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
+        .confirmationDialog("Unpair This Phone?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) { onUnpair() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -126,8 +126,8 @@ struct SettingsView: View {
     }
 
     private var lastSyncedText: String {
-        guard let lastSynced else { return "Not yet" }
-        if now.timeIntervalSince(lastSynced) < 60 { return "Just now" }
+        guard let lastSynced else { return "Not Yet" }
+        if now.timeIntervalSince(lastSynced) < 60 { return "Just Now" }
         return SettingsView.relative.localizedString(for: lastSynced, relativeTo: now)
     }
 
@@ -145,7 +145,7 @@ struct SettingsView: View {
                 Text("Haptics")
                     .scaledFont(Tokens.Text.md)
                     .foregroundStyle(palette.ink)
-                Text("A small tap when something starts, finishes or is undone")
+                Text("A small tap when something starts, finishes or is undone.")
                     .scaledFont(Tokens.Text.sm)
                     .foregroundStyle(palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -255,7 +255,7 @@ struct SignatureCard: View {
                     .foregroundStyle(palette.muted)
                 Spacer()
                 if warning {
-                    WarningChip(text: "Refresh in SideStore soon")
+                    WarningChip(text: "Refresh in SideStore Soon")
                 }
             }
         }

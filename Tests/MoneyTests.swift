@@ -18,15 +18,15 @@ final class MoneyTests: XCTestCase {
         let json = #"{"month":"2026-12","spent_pence":1250,"in_pence":0,"balance":{"pence":81,"at":"2026-12-06T08:14:00.000Z"}}"#
         let p = try MoneyPayload.decode(Data(json.utf8))
         XCTAssertEqual(p.balance, MoneyPayload.Balance(pence: 81, at: "2026-12-06T08:14:00.000Z"))
-        XCTAssertEqual(MoneyTimelinePage.lead(p).label, "Starling balance")
+        XCTAssertEqual(MoneyTimelinePage.lead(p).label, "Starling Balance")
         XCTAssertEqual(MoneyTimelinePage.lead(p).figure, "£0.81")
-        XCTAssertEqual(MoneyTimelinePage.detail(p), ["£12.50 spent in December", "£0 in"])
+        XCTAssertEqual(MoneyTimelinePage.detail(p), ["£12.50 Spent in December", "£0 In"])
 
         let none = try MoneyPayload.decode(Data(#"{"month":"2026-12","spent_pence":1250,"in_pence":0}"#.utf8))
         XCTAssertNil(none.balance)
         XCTAssertEqual(MoneyTimelinePage.lead(none).label, "Spent in December")
         XCTAssertEqual(MoneyTimelinePage.lead(none).figure, "£12.50")
-        XCTAssertEqual(MoneyTimelinePage.detail(none), ["£0 in"])
+        XCTAssertEqual(MoneyTimelinePage.detail(none), ["£0 In"])
     }
 
     func testSpacesAndSavingShowWhenTheServerSendsThem() throws {
@@ -42,7 +42,7 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(MoneyTimelinePage.spaceFigure(p.spaces!.items[0]), "£12")
         XCTAssertEqual(MoneyTimelinePage.spaceFigure(p.spaces!.items[1]), "£50 of £200")
         // the 1 Nov figure is older than 30 days, so the change counts from 20 Nov
-        XCTAssertEqual(MoneyTimelinePage.savedLine(p, today: "2026-12-06"), "Saved £50 · up £12 in 16 days")
+        XCTAssertEqual(MoneyTimelinePage.savedLine(p, today: "2026-12-06"), "Saved £50 · Up £12 in 16 Days")
 
         let one = try MoneyPayload.decode(Data(#"{"month":"2026-12","spent_pence":0,"saved":[{"day":"2026-12-06","pence":5000}]}"#.utf8))
         XCTAssertEqual(MoneyTimelinePage.savedLine(one, today: "2026-12-06"), "Saved £50")
@@ -81,8 +81,8 @@ final class MoneyTests: XCTestCase {
 
     func testLatePayLeadsThenEverythingByDate() throws {
         let items = MoneyTimeline.items(try fixturePayload(), today: "2026-12-04")
-        XCTAssertEqual(items.map(\.title), ["Shift pay", "Phone bill", "Gym membership", "Expected pay", "Rent"])
-        XCTAssertEqual(items.map(\.chip), ["Late 5 days", "Today", "Mon 7 Dec", "Thu 10 Dec", "Tue 15 Dec"])
+        XCTAssertEqual(items.map(\.title), ["Shift Pay", "Phone bill", "Gym membership", "Expected Pay", "Rent"])
+        XCTAssertEqual(items.map(\.chip), ["Late 5 Days", "Today", "Mon 7 Dec", "Thu 10 Dec", "Tue 15 Dec"])
         XCTAssertEqual(items.map(\.warns), [true, false, false, false, false])
         XCTAssertEqual(items.map(\.amountPence), [12000, -2000, -2500, 18000, -60000])
     }
@@ -93,8 +93,8 @@ final class MoneyTests: XCTestCase {
             .init(shiftDay: "2026-11-19", expectedBy: "2026-12-03", amountPence: 0, daysLate: 3),
         ])
         let items = MoneyTimeline.items(p, today: "2026-12-06")
-        XCTAssertEqual(items.map(\.title), ["Shift pay, 2 shifts"])
-        XCTAssertEqual(items.map(\.chip), ["Late 19 days"])
+        XCTAssertEqual(items.map(\.title), ["Shift Pay, 2 Shifts"])
+        XCTAssertEqual(items.map(\.chip), ["Late 19 Days"])
         XCTAssertNil(items.first?.amountPence)
     }
 
@@ -133,13 +133,13 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(MoneyFormat.day("2026-12-04"), "Fri 4 Dec")
         XCTAssertEqual(MoneyFormat.month("2026-12"), "December")
         XCTAssertEqual(MoneyFormat.firstOfMonth("2026-12"), "1 December")
-        XCTAssertEqual(MoneyFormat.category("eating out"), "Eating out")
+        XCTAssertEqual(MoneyFormat.category("eating out"), "Eating Out")
         let now = date("2026-12-04T12:00:00Z")
-        XCTAssertEqual(MoneyFormat.updated(date("2026-12-04T08:10:00Z"), now: now), "Updated today at 08:10")
-        XCTAssertEqual(MoneyFormat.updated(date("2026-12-03T21:40:00Z"), now: now), "Updated yesterday at 21:40")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-12-04T08:10:00Z"), now: now), "Updated Today at 08:10")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-12-03T21:40:00Z"), now: now), "Updated Yesterday at 21:40")
         XCTAssertEqual(MoneyFormat.updated(date("2026-11-30T09:00:00Z"), now: now), "Updated Mon 30 Nov at 09:00")
         // London summer time: 07:10 UTC is 08:10 BST
-        XCTAssertEqual(MoneyFormat.updated(date("2026-07-01T07:10:00Z"), now: date("2026-07-01T12:00:00Z")), "Updated today at 08:10")
+        XCTAssertEqual(MoneyFormat.updated(date("2026-07-01T07:10:00Z"), now: date("2026-07-01T12:00:00Z")), "Updated Today at 08:10")
         XCTAssertEqual(MoneyFormat.today(date("2026-07-01T23:30:00Z")), "2026-07-02")
     }
 
@@ -198,9 +198,9 @@ final class MoneyTests: XCTestCase {
         XCTAssertNil(MoneyFormat.lastRead("2026-12-06T17:45:00.000Z", fetchedAt: fetched, now: fetched))
         XCTAssertNil(MoneyFormat.lastRead(nil, fetchedAt: fetched, now: fetched))
         XCTAssertEqual(MoneyFormat.lastRead("2026-12-06T08:14:00.000Z", fetchedAt: fetched, now: fetched),
-                       "last read today at 08:14")
+                       "Last Read Today at 08:14")
         XCTAssertEqual(MoneyFormat.lastRead("2026-12-05T21:40:00Z", fetchedAt: fetched, now: fetched),
-                       "last read yesterday at 21:40")
+                       "Last Read Yesterday at 21:40")
     }
 
     /// Model the exact ordering of unpair and a late network answer without a timing-dependent sleep.

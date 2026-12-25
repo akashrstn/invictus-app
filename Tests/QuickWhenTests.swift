@@ -67,9 +67,9 @@ final class QuickWhenTests: XCTestCase {
 
     func testNoRoomBeforeTheDayEnds() {
         XCTAssertNil(start(.next, now: at(3, 45)))
-        XCTAssertEqual(QuickWhen.next.noRoom(picked: at(3, 45), today: day), "No room left today")
-        XCTAssertEqual(QuickWhen.tomorrow.noRoom(picked: at(9), today: day), "No room left tomorrow")
-        XCTAssertEqual(QuickWhen.pick.noRoom(picked: at(9, days: 3), today: day), "No room left on Fri 15 Jan")
+        XCTAssertEqual(QuickWhen.next.noRoom(picked: at(3, 45), today: day), "No Room Left Today")
+        XCTAssertEqual(QuickWhen.tomorrow.noRoom(picked: at(9), today: day), "No Room Left Tomorrow")
+        XCTAssertEqual(QuickWhen.pick.noRoom(picked: at(9, days: 3), today: day), "No Room Left on Fri 15 Jan")
     }
 
     func testInWords() {
@@ -77,8 +77,8 @@ final class QuickWhenTests: XCTestCase {
         XCTAssertEqual(QuickWhen.span(at(9, days: 1), minutes: 60, today: day), "Tomorrow, 09:00 to 10:00")
         XCTAssertEqual(QuickWhen.span(at(1), minutes: 30, today: day), "Today, 01:00 to 01:30", "the day runs to 04:00")
         XCTAssertEqual(QuickWhen.span(at(9, days: 3), minutes: 30, today: day), "Fri 15 Jan, 09:00 to 09:30")
-        XCTAssertEqual(QuickWhen.added("Call mum", start: at(14, 30, days: 1), today: day), "Call mum is on tomorrow at 14:30")
-        XCTAssertEqual(QuickWhen.added("Call mum", start: at(9, days: 3), today: day), "Call mum is on Fri 15 Jan at 09:00")
+        XCTAssertEqual(QuickWhen.added("Call mum", start: at(14, 30, days: 1), today: day), "Call mum is on tomorrow at 14:30.")
+        XCTAssertEqual(QuickWhen.added("Call mum", start: at(9, days: 3), today: day), "Call mum is on Fri 15 Jan at 09:00.")
     }
 
     /// A free slot offers only the lengths that fit it.

@@ -18,7 +18,7 @@ struct RoutineSheet: View {
     private var routine: RoutineInfo? { routines.payload.steps(for: block) }
     private var isDone: Bool { block.state == Block.stateDone }
     private var isRoutine: Bool { routine?.isRoutine ?? (block.linkType == "routine") }
-    private var doneTitle: String { block.linkType == "recipe" ? "Ate it" : "Done" }
+    private var doneTitle: String { block.linkType == "recipe" ? "Ate It" : "Done" }
     private var allTicked: Bool {
         guard let routine, !routine.steps.isEmpty else { return false }
         return routines.tickedCount(routine, day: block.day) == routine.steps.count
@@ -54,7 +54,7 @@ struct RoutineSheet: View {
                         .accessibilityIdentifier("routine.allticked")
                 }
                 if isDone || block.canBeDone(at: AppClock.now()) {
-                    Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
+                    Button(isDone ? "Not Done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
                         .buttonStyle(PillButtonStyle(primary: !isDone))
                         .accessibilityIdentifier("routine.done")
                 }
@@ -109,7 +109,7 @@ struct RoutineSheet: View {
             }
             .padding(.horizontal, Tokens.Space.s3)
             .card(fill: palette.paper3)
-            Text("\(routines.tickedCount(routine, day: block.day)) of \(routine.steps.count) steps")
+            Text("\(routines.tickedCount(routine, day: block.day)) of \(routine.steps.count) Steps")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("routine.stepcount")
@@ -125,12 +125,12 @@ struct RoutineSheet: View {
     private var yourRoutines: some View {
         let payload = routines.payload
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            Text("Your routines")
+            Text("Your Routines")
                 .scaledFont(Tokens.Text.md, weight: .semibold)
                 .foregroundStyle(palette.ink)
             ForEach(payload.active) { r in
                 HStack(alignment: .firstTextBaseline) {
-                    Text(r.name).scaledFont(Tokens.Text.sm).foregroundStyle(palette.ink)
+                    Text(r.name.titled).scaledFont(Tokens.Text.sm).foregroundStyle(palette.ink)
                     Spacer()
                     Text(r.rate.map { "\($0.done) of \($0.due)" } ?? "")
                         .scaledFont(Tokens.Text.sm)

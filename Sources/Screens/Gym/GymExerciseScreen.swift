@@ -172,7 +172,7 @@ struct GymExerciseScreen: View {
                 }
 
                 if !ex.history.isEmpty {
-                    Text("Last sessions")
+                    Text("Last Sessions")
                         .scaledDisplay(Tokens.Text.sm, weight: .semibold, digits: false)
                         .foregroundStyle(accent)
                         .padding(.top, Tokens.Space.s3)
@@ -243,7 +243,7 @@ struct GymSuggestionCard: View {
     /// suggestion's, else the split's; with neither, only the weight; with no weight either, nil.
     static func headline(slot: GymSlot, suggestion: GymSuggestion, unit: String) -> String? {
         let weight = GymFormat.weight(suggestion.weight, unit: unit)
-        let today = suggestion.asksForDecision ? "today?" : "today"
+        let today = suggestion.asksForDecision ? "Today?" : "Today"
         guard let reps = suggestion.reps ?? slot.repsHigh else { return weight.map { "\($0) \(today)" } }
         let sets = slot.sets.map { "\($0) × " } ?? ""
         guard let weight else { return "\(sets)\(reps) \(today)" }
@@ -335,8 +335,8 @@ enum GymChartRange: String, CaseIterable, Identifiable {
     /// "in the last 4 weeks"
     var words: String {
         switch self {
-        case .weeks4: return "4 weeks"
-        case .weeks12: return "12 weeks"
+        case .weeks4: return "4 Weeks"
+        case .weeks12: return "12 Weeks"
         case .year, .all: return "year"
         }
     }
@@ -377,9 +377,9 @@ struct GymProgressChart: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 HStack(spacing: Tokens.Space.s4) {
                     if byReps {
-                        legend(color: accent, title: "Top set", value: shown.last?.top.map { GymFormat.reps(Int($0)) })
+                        legend(color: accent, title: "Top Set", value: shown.last?.top.map { GymFormat.reps(Int($0)) })
                     } else {
-                        legend(color: accent, title: "Top set", value: GymFormat.weight(shown.last?.top))
+                        legend(color: accent, title: "Top Set", value: GymFormat.weight(shown.last?.top))
                         legend(color: palette.ink, title: "Est. 1RM", value: GymFormat.weight(shown.last?.e1rm))
                     }
                 }
@@ -432,7 +432,7 @@ struct GymProgressChart: View {
         if shown >= 2 { return nil }
         if all == 0 { return "No sessions yet. The chart starts after the first." }
         if all == 1 { return "One session so far. The line starts after the next." }
-        return (shown == 0 ? "No sessions" : "One session") + " in the last \(range.words). A longer range shows the rest."
+        return (shown == 0 ? "No sessions" : "One session") + " in the last \(range.words). A longer range shows the rest." // in a sentence
     }
 
     private func legend(color: Color, title: String, value: String?) -> some View {

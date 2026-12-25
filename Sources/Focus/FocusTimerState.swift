@@ -51,9 +51,9 @@ struct FocusTimerState: Codable, Equatable {
 
     /// What VoiceOver reads for the dial: "1 minute left, until 10:00".
     func spokenLeft(at date: Date) -> String {
-        if isOver(at: date) { return "Time is up" }
+        if isOver(at: date) { return "Time is up" } // spoken
         let minutes = minutesLeft(at: date)
-        return "\(minutes) \(minutes == 1 ? "minute" : "minutes") left, until \(TimelineLayout.clock(endsAt))"
+        return "\(minutes) \(minutes == 1 ? "minute" : "minutes") left, until \(TimelineLayout.clock(endsAt))" // spoken
     }
 
     /// How much of the time has gone, 0 at the start to 1 at the end, clamped.

@@ -67,7 +67,7 @@ struct WeekView: View {
                     Text(payload.end.isEmpty ? "Sunday" : WeekWords.header(payload.end))
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(palette.muted)
-                    Text("This week")
+                    Text("This Week")
                         .scaledDisplay(Tokens.Text.xxl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -91,7 +91,7 @@ struct WeekView: View {
     }
 
     private func summaryLine(_ payload: WeekPayload) -> String {
-        let blocks = payload.blocks.done == 1 ? "1 block done" : "\(payload.blocks.done) blocks done"
+        let blocks = payload.blocks.done == 1 ? "1 Block Done" : "\(payload.blocks.done) Blocks Done"
         return "\(WeekWords.nights(payload.nights)), \(blocks)."
     }
 
@@ -99,7 +99,7 @@ struct WeekView: View {
 
     private func boards(_ payload: WeekPayload) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-            sectionLabel("How far each board moved")
+            sectionLabel("How Far Each Board Moved")
             if payload.boards.isEmpty {
                 Text(payload.isEmpty ? "The week shows here once the app has synced." : "No boards read this week.")
                     .scaledFont(Tokens.Text.md)
@@ -115,7 +115,7 @@ struct WeekView: View {
     private func boardRow(_ board: WeekBoard) -> some View {
         let drawn = WeekView.capsules(done: board.done, total: board.total)
         return HStack(spacing: Tokens.Space.s2) {
-            Text(board.name)
+            Text(board.name.titled)
                 .scaledDisplay(Tokens.Text.sm, digits: false)
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
@@ -155,7 +155,7 @@ struct WeekView: View {
         let list = store.chunks
         let days = store.payload.nextDays
         return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            sectionLabel("Next week's big chunks")
+            sectionLabel("Next Week's Big Chunks")
             if list.isEmpty {
                 Text("No chunks waiting on the boards.")
                     .scaledFont(Tokens.Text.md)
@@ -187,7 +187,7 @@ struct WeekView: View {
                     .buttonStyle(PillButtonStyle(primary: false))
                     .accessibilityIdentifier("week.carried")
             } else {
-                Button("Plan tomorrow") {
+                Button("Plan Tomorrow") {
                     store.finish()
                     onDone()
                 }
@@ -212,7 +212,7 @@ struct WeekChunkRow: View {
     @Environment(\.isSnapshot) private var isSnapshot
 
     private func dayLabel(_ palette: Tokens.Palette) -> some View {
-        Text(chunk.day.map(WeekWords.weekday) ?? "Any day")
+        Text(chunk.day.map(WeekWords.weekday) ?? "Any Day")
             .scaledFont(Tokens.Text.sm, weight: .semibold)
             .foregroundStyle(palette.ink)
             .padding(.horizontal, Tokens.Space.s3)
@@ -225,7 +225,7 @@ struct WeekChunkRow: View {
         HStack(spacing: Tokens.Space.s3) {
             Button(action: onToggle) {
                 HStack(spacing: Tokens.Space.s3) {
-                    Text(chunk.board.isEmpty ? chunk.code : chunk.board)
+                    Text(chunk.board.isEmpty ? chunk.code : chunk.board.titled)
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .foregroundStyle(chunk.area.ink(palette))
                         .lineLimit(1)
@@ -255,7 +255,7 @@ struct WeekChunkRow: View {
                 dayLabel(palette)
             } else if chunk.picked {
                 Menu {
-                    Button("Any day") { onDay(nil) }
+                    Button("Any Day") { onDay(nil) }
                     ForEach(days, id: \.self) { day in
                         Button(WeekWords.day(day)) { onDay(day) }
                     }
@@ -283,7 +283,7 @@ struct WeekCarriedSheet: View {
         let days = Array(store.payload.nextDays.dropFirst())
         VStack(alignment: .leading, spacing: Tokens.Space.s4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Carried tasks")
+                Text("Carried Tasks")
                     .scaledDisplay(Tokens.Text.xl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -388,7 +388,7 @@ struct WeekLaterSheet: View {
         // Scrolls, so the buttons can be reached above the keyboard at any text size.
         ScreenScroll {
           VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-            Text("Skip the week tonight")
+            Text("Skip the Week Tonight")
                 .scaledDisplay(Tokens.Text.xl, digits: false)
                 .foregroundStyle(palette.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -402,7 +402,7 @@ struct WeekLaterSheet: View {
                 .padding(Tokens.Space.s3)
                 .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(palette.paper3))
                 .accessibilityIdentifier("weekLater.reason")
-            Button("Skip the week") { onSkip(reason) }
+            Button("Skip the Week") { onSkip(reason) }
                 .buttonStyle(PillButtonStyle())
                 .disabled(!NotTonightRule.isValid(reason))
                 .accessibilityIdentifier("weekLater.skip")

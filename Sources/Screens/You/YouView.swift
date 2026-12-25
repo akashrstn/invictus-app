@@ -76,7 +76,7 @@ struct YouPage: View {
 
     private var rows: some View {
         VStack(spacing: Tokens.Space.s2) {
-            ChoiceRow(title: "Settings", value: refreshSoon ? "Refresh soon" : "", symbol: "gearshape",
+            ChoiceRow(title: "Settings", value: refreshSoon ? "Refresh Soon" : "", symbol: "gearshape",
                       id: "gear", action: onSettings)
         }
     }

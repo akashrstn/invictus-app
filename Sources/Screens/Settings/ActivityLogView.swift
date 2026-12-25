@@ -72,7 +72,7 @@ struct ActivityLogView: View {
     private func rowView(_ row: AuditRow) -> some View {
         HStack(alignment: .top, spacing: Tokens.Space.s3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.line)
+                Text(row.line.titled)
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)

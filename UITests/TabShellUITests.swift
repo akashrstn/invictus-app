@@ -80,7 +80,7 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         undo.tap()
         // The thought waits with the 4 things the fixture has to sort: only Undo puts it there.
-        expectation(for: NSPredicate(format: "exists == true AND label == '5 ideas to sort'"),
+        expectation(for: NSPredicate(format: "exists == true AND label == '5 Ideas to Sort'"),
                     evaluatedWith: app.buttons["today.review"])
         waitForExpectations(timeout: 20)
         XCTAssertTrue(toast.waitForNonExistence(timeout: 20))

@@ -167,7 +167,7 @@ struct WhenPicker: View {
                 .foregroundStyle(palette.muted)
             ChipRow(values: QuickWhen.allCases, title: { $0.title }, id: { "when.\($0.rawValue)" }, chosen: $when)
             if when == .pick {
-                DatePicker("Pick a time", selection: $picked, in: AppClock.now()..., displayedComponents: [.date, .hourAndMinute])
+                DatePicker("Pick a Time", selection: $picked, in: AppClock.now()..., displayedComponents: [.date, .hourAndMinute])
                     .labelsHidden()
                     .environment(\.timeZone, DayKey.timeZone)
                     .accessibilityIdentifier("when.picker")
@@ -256,11 +256,11 @@ struct FillSlotSheet: View {
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.fill")
-                    Text("\(TimelineLayout.durationText(minutes: room)) free, until \(TimelineLayout.clock(end))")
+                    Text("\(TimelineLayout.durationText(minutes: room)) Free, Until \(TimelineLayout.clock(end))")
                         .scaledFont(Tokens.Text.md, digits: true)
                         .foregroundStyle(palette.muted)
                 }
-                TextField("Something new", text: $text)
+                TextField("Something New", text: $text)
                     .scaledFont(Tokens.Text.lg)
                     .focused($typing)
                     .submitLabel(.done)
@@ -276,7 +276,7 @@ struct FillSlotSheet: View {
                         .accessibilityIdentifier("fill.add")
                 }
                 if !chunks.isEmpty {
-                    group("Next on your boards", palette: palette) {
+                    group("Next on Your Boards", palette: palette) {
                         ForEach(chunks) { chunk in
                             let length = max(min(chunk.min > 0 ? chunk.min : 30, room), 5)
                             ChoiceRow(title: chunk.title, value: TimelineLayout.durationText(minutes: length),
@@ -288,7 +288,7 @@ struct FillSlotSheet: View {
                     }
                 }
                 if !openTasks.isEmpty {
-                    group("To-dos", palette: palette) {
+                    group("To-Dos", palette: palette) {
                         ForEach(FillSlotSheet.listed(openTasks, all: showingAllTasks)) { task in
                             ChoiceRow(title: task.title, value: TimelineLayout.durationText(minutes: min(minutes, room)),
                                       symbol: "circle", id: "fill.task.\(task.id)") {
@@ -298,7 +298,7 @@ struct FillSlotSheet: View {
                             }
                         }
                         if !showingAllTasks, openTasks.count > FillSlotSheet.firstTasks {
-                            Button("Show all \(openTasks.count)") { showingAllTasks = true }
+                            Button("Show All \(openTasks.count)") { showingAllTasks = true }
                                 .buttonStyle(PillButtonStyle(primary: false))
                                 .accessibilityIdentifier("fill.tasks.all")
                         }

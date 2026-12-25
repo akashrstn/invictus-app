@@ -83,7 +83,7 @@ struct NoteScreen: View {
                         .scaledFont(Tokens.Text.md)
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("reader.problem")
-                    Button("Try again") {
+                    Button("Try Again") {
                         self.problem = nil
                         Task { _ = await load() }
                     }
@@ -149,7 +149,7 @@ struct NoteScreen: View {
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .foregroundStyle(palette.ink)
                 Spacer()
-                Text("\(pct)% read")
+                Text("\(pct)% Read")
                     .scaledFont(Tokens.Text.sm, digits: true)
                     .foregroundStyle(palette.muted)
                     .accessibilityIdentifier("reader.book.pct")
@@ -286,7 +286,7 @@ struct NoteScreen: View {
     /// True when the note came fresh from the server.
     private func load() async -> Bool {
         guard let api = model.engine?.api else {
-            problem = "Pair the app to read notes"
+            problem = "Pair the app to read notes."
             return false
         }
         do {
@@ -304,13 +304,13 @@ struct NoteScreen: View {
             problem = nil
             return true
         } catch APIError.offline {
-            problem = "Reading a note needs a connection"
+            problem = "Reading a note needs a connection."
         } catch APIError.server(let status, _) where status == 404 {
-            problem = "That note is not in the vault"
+            problem = "That note is not in the vault."
         } catch APIError.server(let status, _) where status == 403 {
-            problem = "That note is not shown on the phone"
+            problem = "That note is not shown on the phone."
         } catch {
-            problem = "The note did not open just now"
+            problem = "The note did not open just now."
         }
         return false
     }
@@ -361,7 +361,7 @@ struct NoteBlockView: View {
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
         case "list" where block.source != nil && (block.items ?? []).isEmpty, "table" where block.source != nil && (block.rows ?? []).isEmpty:
-            Text("Nothing here yet")
+            Text("Nothing Here Yet")
                 .scaledFont(Tokens.Text.sm)
                 .foregroundStyle(palette.muted)
                 .padding(Tokens.Space.s3)

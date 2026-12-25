@@ -11,7 +11,7 @@ enum DayTimesKeys {
 
 extension ActionDraft.DayTimeField: Identifiable {
     var id: String { rawValue }
-    var title: String { self == .wake ? "Wake up" : "Sleep" }
+    var title: String { self == .wake ? "Wake Up" : "Sleep" }
     var symbol: String { self == .wake ? "sunrise" : "moon.stars" }
     /// For accessibility identifiers: "times.wake", "times.sleep".
     var key: String { self == .wake ? "wake" : "sleep" }
@@ -122,7 +122,7 @@ struct EditsDayTime: ViewModifier {
             DayTimeSheet(day: day, field: field, now: now, book: book) { time in
                 editing = nil
                 Haptics.play(.done)
-                let line = time.map { "\(field.title) set to \($0)" } ?? "\(field.title) back to the usual time"
+                let line = time.map { "\(field.title) Set to \($0)" } ?? "\(field.title) Back to the Usual Time"
                 model.setDayTimes([field: time], day: day, line: line)
             }
             .presentationDetents([.fraction(0.6), .large])
@@ -279,7 +279,7 @@ struct DayTimeSheet: View {
                     .disabled(problem != nil)
                     .accessibilityIdentifier("dayTime.set")
                 if savedTime != nil, let usualTime {
-                    Button("Use usual time, \(usualTime)") { onSet(nil) }
+                    Button("Use Usual Time, \(usualTime)") { onSet(nil) }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityIdentifier("dayTime.usual")
                 }
@@ -351,7 +351,7 @@ struct MorningTimesCard: View {
         let palette = Tokens.Palette.for(scheme)
         return VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             HStack(alignment: .top, spacing: Tokens.Space.s2) {
-                Text(book.wake(day).map { "Up at \($0)?" } ?? "Are you up?")
+                Text(book.wake(day).map { "Up at \($0)?" } ?? "Are You Up?")
                     .scaledDisplay(Tokens.Text.xl)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -380,7 +380,7 @@ struct MorningTimesCard: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s2))
             : AnyLayout(HStackLayout(spacing: Tokens.Space.s3))
-        let night = book.sleepMinutes(after: day).map { "\(DayTimes.lengthText($0)) of sleep tonight" }
+        let night = book.sleepMinutes(after: day).map { "\(DayTimes.lengthText($0)) of Sleep Tonight" }
         return layout {
             TimePill(field: .sleep, time: book.sleep(day)) { editing = .sleep }
             if let night {
@@ -406,7 +406,7 @@ struct MorningTimesCard: View {
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("times.morning.yes")
             }
-            Button("I'm up now") {
+            Button("I'm Up Now") {
                 let time = DayTimes.upNow(AppClock.now())
                 var changes = bedtime(book)
                 changes.updateValue(time, forKey: .wake)

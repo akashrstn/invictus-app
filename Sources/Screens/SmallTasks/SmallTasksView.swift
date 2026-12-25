@@ -33,7 +33,7 @@ struct SmallTasksView: View {
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var today: String { DayKey.key(for: fixedNow ?? AppClock.now()) }
     private var plannerMode: Bool { syncStates.first?.plannerTasksEnabled == true }
-    private var fieldPrompt: String { plannerMode ? "New task" : "New small task" }
+    private var fieldPrompt: String { plannerMode ? "New Task" : "New Small Task" }
 
     /// The open tasks and the ones ticked here, in the screen's order.
     private var shown: [SmallTask] {
@@ -54,7 +54,7 @@ struct SmallTasksView: View {
     var body: some View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
-                Text(plannerMode ? "Tasks" : "Small tasks")
+                Text(plannerMode ? "Tasks" : "Small Tasks")
                     .scaledDisplay(Tokens.Text.xl, digits: false)
                     .foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -182,7 +182,7 @@ struct SmallTasksView: View {
             }
             .card(fill: palette.paper3)
         } else {
-            Text("Nothing waiting")
+            Text("Nothing Waiting")
                 .scaledFont(Tokens.Text.md)
                 .foregroundStyle(palette.muted)
                 .accessibilityIdentifier("smalltasks.empty")
@@ -239,7 +239,7 @@ struct SmallTasksView: View {
                     HStack(spacing: Tokens.Space.s2) {
                         AreaTag(area: area)
                         if flagged {
-                            WarningChip(text: "5 days")
+                            WarningChip(text: "5 Days")
                                 .accessibilityElement(children: .combine)
                                 .accessibilityLabel("Waiting 5 days or more")
                                 .accessibilityIdentifier(identifier + ".flag")
@@ -337,7 +337,7 @@ struct AreaChips: View {
                 Button {
                     withAnimation(Motion.press(reduceMotion)) { area = on ? nil : name }
                 } label: {
-                    Text(name)
+                    Text(name.titled)
                         .scaledFont(Tokens.Text.sm, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)

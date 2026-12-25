@@ -17,3 +17,7 @@ Add this source in SideStore, then install Invictus from it:
     https://github.com/akashrstn/invictus-app/releases/latest/download/source.json
 
 SideStore signs the app with your own Apple ID. Or download `Invictus.ipa` from the latest release and install it over a cable.
+
+## Capitals
+
+Every word of a label (button, title, heading, tab, chip, menu item, caption) starts with a capital, except small words in the middle: a, an, the, and, or, but, of, to, in, on, at, by, for, from, with. "Free the Rest of Today". A sentence is written as one and ends with a full stop. CI fails on anything else (`scripts/label-check.py`), and names from the server go through `.titled`.

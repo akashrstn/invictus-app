@@ -34,9 +34,9 @@ final class RoutinesUITests: XCTestCase {
         let ticked = NSPredicate(format: "value == 'ticked'")
         expectation(for: ticked, evaluatedWith: first)
         waitForExpectations(timeout: 20)
-        expectation(for: NSPredicate(format: "label == '1 of 3 steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
+        expectation(for: NSPredicate(format: "label == '1 of 3 Steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
         waitForExpectations(timeout: 20)
-        XCTAssertTrue(app.staticTexts["routine.count"].label.hasPrefix("Done 12 of the last 14 days"))
+        XCTAssertTrue(app.staticTexts["routine.count"].label.hasPrefix("Done 12 of the Last 14 Days"))
         // Morning is 6 of 14 days in, so a new routine is not offered yet.
         let notYet = app.staticTexts["routine.add.notyet"]
         TodayUITests.scrollTo(notYet, in: app)
@@ -70,17 +70,17 @@ final class RoutinesUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["screen.routine"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["screen.routine"].label, "Rice and beans")
-        XCTAssertEqual(app.buttons["routine.done"].label, "Ate it")
+        XCTAssertEqual(app.buttons["routine.done"].label, "Ate It")
         XCTAssertFalse(app.staticTexts["routine.count"].exists)
         XCTAssertFalse(app.staticTexts["routine.add.notyet"].exists)
         app.buttons["routine.step.1"].tap()
-        expectation(for: NSPredicate(format: "label == '1 of 4 steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
+        expectation(for: NSPredicate(format: "label == '1 of 4 Steps'"), evaluatedWith: app.staticTexts["routine.stepcount"])
         waitForExpectations(timeout: 20)
         let eat = app.buttons["routine.step.4"]
         XCTAssertTrue(eat.waitForExistence(timeout: 20))
         eat.tap()
         // The Done step did the block's Done: the button now offers the way back.
-        let notDone = NSPredicate(format: "label == 'Not done'")
+        let notDone = NSPredicate(format: "label == 'Not Done'")
         expectation(for: notDone, evaluatedWith: app.buttons["routine.done"])
         waitForExpectations(timeout: 20)
         app.buttons["routine.close"].tap()

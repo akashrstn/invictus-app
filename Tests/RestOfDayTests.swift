@@ -37,7 +37,7 @@ final class RestOfDayTests: XCTestCase {
             block("teeth", at(23), at(23, 7), kind: "health", link: "Night Teeth"),
         ], now: at(12, 52)))
         XCTAssertEqual(rest.off([]).map(\.id), ["essay", "parcel", "wash"], "the one on now too")
-        XCTAssertEqual(rest.off([]).map(\.goes), ["Goes back to its board", "Stays in your to-dos", "Off today"])
+        XCTAssertEqual(rest.off([]).map(\.goes), ["Goes Back to Its Board", "Stays in Your To-Dos", "Off Today"])
         XCTAssertEqual(rest.staying([]).map(\.id), ["shift", "dinner", "teeth"])
     }
 

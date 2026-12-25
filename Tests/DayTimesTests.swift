@@ -78,12 +78,12 @@ final class DayTimesTests: XCTestCase {
         let book = times([day: .init(sleep: "23:30")])
         // Planning tomorrow this evening, and today's own card once he is up: both are tonight, named by
         // the end the card does not show.
-        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 21)), "Bed 23:30 tonight, 8 h 30 min of sleep")
-        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "Up 08:00 tomorrow, 8 h 30 min of sleep")
-        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "Bed 23:30 tonight, 8 h 30 min of sleep")
-        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "Bed 00:00 the night before, 8 h of sleep")
-        XCTAssertEqual(book.sleepLength(for: day, now: at(day, 9)), "8 h 30 min")
-        XCTAssertEqual(DayTimes.lengthText(45), "45 min")
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 21)), "Bed 23:30 Tonight, 8 Hr 30 Min of Sleep")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 9)), "Up 08:00 Tomorrow, 8 Hr 30 Min of Sleep")
+        XCTAssertEqual(book.sleepLine(for: tomorrow, now: at(day, 1)), "Bed 23:30 Tonight, 8 Hr 30 Min of Sleep")
+        XCTAssertEqual(book.sleepLine(for: day, now: at(day, 6)), "Bed 00:00 Night Before, 8 Hr of Sleep")
+        XCTAssertEqual(book.sleepLength(for: day, now: at(day, 9)), "8 Hr 30 Min")
+        XCTAssertEqual(DayTimes.lengthText(45), "45 Min")
     }
 
     func testAsksOnTheMorningOfTheOpenDayUntilAnswered() {
@@ -140,14 +140,14 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(OverflowChoice.options("5d1f7c3e"), [.tomorrow, .off, .keep])
         XCTAssertEqual(OverflowChoice.suggested("routine:2027-01-12:Teeth"), .off)
         XCTAssertEqual(OverflowChoice.suggested("5d1f7c3e"), .tomorrow)
-        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .tomorrow, .off]), "Move 2, take 1 off")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .tomorrow, .off]), "Move 2, Take 1 Off")
         XCTAssertEqual(OverflowChoice.confirmTitle([.tomorrow, .keep]), "Move 1 block to tomorrow")
-        XCTAssertEqual(OverflowChoice.confirmTitle([.off, .off]), "Take 2 blocks off")
-        XCTAssertEqual(OverflowChoice.confirmTitle([.keep]), "Keep it")
-        XCTAssertEqual(OverflowChoice.confirmTitle([.keep, .keep]), "Keep them all")
-        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow]), "1 block moved to tomorrow")
-        XCTAssertEqual(OverflowChoice.doneLine([.off, .off]), "2 blocks taken off the day")
-        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow, .off]), "1 moved to tomorrow, 1 taken off")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.off, .off]), "Take 2 Blocks Off")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.keep]), "Keep It")
+        XCTAssertEqual(OverflowChoice.confirmTitle([.keep, .keep]), "Keep Them All")
+        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow]), "1 Block Moved to Tomorrow")
+        XCTAssertEqual(OverflowChoice.doneLine([.off, .off]), "2 Blocks Taken Off the Day")
+        XCTAssertEqual(OverflowChoice.doneLine([.tomorrow, .off]), "1 Moved to Tomorrow, 1 Taken Off")
         XCTAssertNil(OverflowChoice.doneLine([.keep]))
     }
 

@@ -59,7 +59,7 @@ final class BlockActionsUITests: XCTestCase {
         let next = app.buttons["reschedule.next"]
         XCTAssertTrue(next.isEnabled)
         next.tap()
-        expectToast("Gym: upper body moved to 17:05", in: app)
+        expectToast("Gym: upper body moved to 17:05.", in: app)
         waitFor("exists == true AND label == 'Free from 15:45 to 17:05'", slot)
         undo(in: app)
         waitFor("exists == true AND label == '\(untouched)'", slot)
@@ -83,7 +83,7 @@ final class BlockActionsUITests: XCTestCase {
         let time = String(moveTo.label.suffix(5))
         XCTAssertGreaterThan(time, "17:05")
         moveTo.tap()
-        expectToast("Gym: upper body moved to \(time)", in: app)
+        expectToast("Gym: upper body moved to \(time).", in: app)
         waitFor("exists == true AND label == 'Free from 15:45 to \(time)'", slot)
         undo(in: app)
         waitFor("exists == true AND label == '\(untouched)'", slot)
@@ -91,7 +91,7 @@ final class BlockActionsUITests: XCTestCase {
         // Left: off the day; Undo brings it back.
         TodayUITests.scrollTo(gym, in: app)
         swipe(gym, from: 0.8, to: 0.2)
-        expectToast("Gym: upper body taken off the day", in: app)
+        expectToast("Gym: upper body is off the day.", in: app)
         waitFor("exists == false", gym)
         undo(in: app)
         XCTAssertTrue(gym.waitForExistence(timeout: 20))
@@ -106,7 +106,7 @@ final class BlockActionsUITests: XCTestCase {
             print("screen missing: the drag did nothing; card at \(gym.frame), slot \(slot.label)\n\(app.debugDescription)")
         }
         expectToast("Gym: upper body moved to 1", in: app)
-        XCTAssertLessThan(String(app.staticTexts["undo.toast"].label.suffix(5)), "17:00", "dragged up is earlier")
+        XCTAssertLessThan(String(app.staticTexts["undo.toast"].label.suffix(6)), "17:00.", "dragged up is earlier")
         waitFor("exists == false OR label != '\(untouched)'", slot)
         undo(in: app)
         waitFor("exists == true AND label == '\(untouched)'", slot)

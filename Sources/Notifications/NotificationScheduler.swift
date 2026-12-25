@@ -45,7 +45,7 @@ final class NotificationScheduler {
 
     /// The block category with its "Start timer" button (it opens the app).
     static var categories: Set<UNNotificationCategory> {
-        let start = UNNotificationAction(identifier: NotificationPlan.startTimerAction, title: "Start timer",
+        let start = UNNotificationAction(identifier: NotificationPlan.startTimerAction, title: "Start Timer",
                                          options: [.foreground])
         let block = UNNotificationCategory(identifier: NotificationPlan.blockCategory, actions: [start],
                                            intentIdentifiers: [], options: [])

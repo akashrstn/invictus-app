@@ -135,7 +135,7 @@ struct NightView: View {
                     .foregroundStyle(palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("night.date")
-                Text("Plan tomorrow")
+                Text("Plan Tomorrow")
                     .scaledDisplay(Tokens.Text.xxxl, digits: false)
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -192,7 +192,7 @@ struct NightView: View {
     }
 
     private var doneButton: some View {
-        SlideToConfirm(title: "Slide to set tomorrow", id: "night.done", action: finish)
+        SlideToConfirm(title: "Slide to Set Tomorrow", id: "night.done", action: finish)
     }
 
     /// The boards' next chunks stay at the foot, in reach while he looks at the day. In the page itself
@@ -211,12 +211,12 @@ struct NightView: View {
         let hours = window
         let day = dayBlocks()
         return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-            NightHeading(text: "The day", id: "night.day.heading")
+            NightHeading(text: "The Day", id: "night.day.heading")
             AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end,
                        timerEnd: model.focus.timer?.endsAt, moves: moves) { block in
                 // Tapping a block offers another time: nothing on it can be started or ticked yet.
                 BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
-                          tapHint: canMove(block) ? "Reschedules it" : "",
+                          tapHint: canMove(block) ? "Reschedules It" : "",
                           onToggle: { if canMove(block) { rescheduleId = block.id } })
             }
             .accessibilityElement(children: .contain)
@@ -302,7 +302,7 @@ struct NightView: View {
         withAnimation(Motion.settle(reduceMotion)) {
             engine.perform(.moveBlock(id, start: start, end: start.addingTimeInterval(end.timeIntervalSince(from))))
         }
-        model.undo.show("\(title) moved to \(TimelineLayout.clock(start))", about: id) {
+        model.undo.show("\(title) moved to \(TimelineLayout.clock(start)).", about: id) {
             engine.perform(.moveBlock(id, start: from, end: end))
         }
     }
@@ -313,7 +313,7 @@ struct NightView: View {
         let taskId = tasks.first { $0.title == block.link && $0.list == PlannerTaskList.todo.rawValue }?.id
         let minutes = Int(end.timeIntervalSince(start) / 60)
         let listed = withAnimation(Motion.state(reduceMotion)) { takeOff(id, engine: engine) }
-        model.undo.show("\(title) taken off the day", about: id) {
+        model.undo.show("\(title) is off the day.", about: id) {
             if listed, let taskId {
                 model.place(taskId: taskId, start: start, minutes: minutes)
             } else {
@@ -338,7 +338,7 @@ struct NightView: View {
         if block.linkType == "routine", model.routines.payload.routine(named: block.link, title: block.title)?.isDaily == true { return nil }
         return {
             Haptics.play(.drop)
-            sendOn(block, says: "\(block.title) moved to \(dayAfter)")
+            sendOn(block, says: "\(block.title) moved to \(dayAfter).")
             rescheduleId = nil
         }
     }
@@ -390,7 +390,7 @@ struct NightView: View {
         return VStack(alignment: .leading, spacing: Tokens.Space.s5) {
             if !showsTray(chunks) {
                 VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                    NightHeading(text: "From your boards", id: "night.chunks")
+                    NightHeading(text: "From Your Boards", id: "night.chunks")
                     if chunks.isEmpty {
                         NightNote(text: "Nothing waiting on your boards.")
                     } else {
@@ -401,10 +401,10 @@ struct NightView: View {
             }
             if !todos.isEmpty {
                 VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                    NightHeading(text: "To-dos", id: "night.tasks")
+                    NightHeading(text: "To-Dos", id: "night.tasks")
                     ForEach(shown) { rowView($0) }
                     if todos.count > shown.count {
-                        Button("Show all \(todos.count)") { showingAllTasks = true }
+                        Button("Show All \(todos.count)") { showingAllTasks = true }
                             .buttonStyle(PillButtonStyle(primary: false))
                             .accessibilityIdentifier("night.tasks.all")
                     }
@@ -448,7 +448,7 @@ struct NightView: View {
         let length = minutes ?? row.minutes
         guard let start = chosen ?? NightPlan.firstStart(minutes: length, window: window, busy: busy()) else {
             Haptics.play(.error)
-            model.undo.show("No \(TimelineLayout.durationText(minutes: length)) free. The clock lets you pick a shorter time.", isInfo: true)
+            model.undo.show("No \(TimelineLayout.durationText(minutes: length).lowercased()) free. The clock lets you pick a shorter time.", isInfo: true)
             return
         }
         let blockId: String = withAnimation(Motion.state(reduceMotion)) {
@@ -458,7 +458,7 @@ struct NightView: View {
             }
         }
         Haptics.play(.drop)
-        model.undo.show("\(row.title) at \(TimelineLayout.clock(start))", about: blockId) { takeOff(blockId, engine: engine) }
+        model.undo.show("\(row.title) is at \(TimelineLayout.clock(start)).", about: blockId) { takeOff(blockId, engine: engine) }
     }
 
     // MARK: - Folded
@@ -468,7 +468,7 @@ struct NightView: View {
         let night = self.night
         let review = NightPlan.review(past)
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            fold(.review, summary: "\(review.done.count) done, \(review.left.count) not done") {
+            fold(.review, summary: "\(review.done.count) Done, \(review.left.count) Not Done") {
                 NightReviewList(done: review.done, left: review.left, onDone: tick, onCarry: carry)
             }
             if hasExtras(night) {
@@ -477,7 +477,7 @@ struct NightView: View {
                 }
             }
             let toSort = model.engine?.toSort ?? []
-            fold(.inbox, summary: toSort.isEmpty ? "Nothing needs you" : "\(toSort.count) to sort") {
+            fold(.inbox, summary: toSort.isEmpty ? "Nothing Needs You" : "\(toSort.count) to Sort") {
                 ReviewInboxSection(needs: toSort, done: model.engine?.sortedAlone ?? [], inPlan: true)
             }
         }
@@ -517,7 +517,7 @@ struct NightView: View {
     private func carry(_ item: NightPlan.Past) {
         guard isStillLeft(item.id), let block = blocks.first(where: { $0.id == item.id }) else { return }
         Haptics.play(.drop)
-        sendOn(block, says: "\(item.title) carried over to \(TodayView.weekday(dayKey: target))")
+        sendOn(block, says: "\(item.title) carried over to \(TodayView.weekday(dayKey: target)).")
     }
 
     /// Today's planned blocks whose time has gone: what the pile at the top goes through. A block still
@@ -532,7 +532,7 @@ struct NightView: View {
         guard let engine = model.engine, isStillLeft(item.id) else { return }
         withAnimation(Motion.state(reduceMotion)) { BlockActions(engine: engine).notNeeded(item.id) }
         Haptics.play(.drop)
-        model.undo.show("\(item.title) not needed", about: item.id) { BlockActions(engine: engine).notDone(item.id) }
+        model.undo.show("\(item.title) is not needed.", about: item.id) { BlockActions(engine: engine).notDone(item.id) }
     }
 
     private func hasExtras(_ night: NightPayload) -> Bool {
@@ -544,8 +544,8 @@ struct NightView: View {
     }
 
     private func gymSummary(_ night: NightPayload) -> String {
-        guard let ref = gymPicks.first?.ref else { return "No gym picked" }
-        return night.gymSplits.first { $0.id == ref }?.name ?? "Gym picked"
+        guard let ref = gymPicks.first?.ref else { return "No Gym Picked" }
+        return night.gymSplits.first { $0.id == ref }?.name ?? "Gym Picked"
     }
 
     /// One split a day: picking another takes the old one off. The Gym tab reads the pick.

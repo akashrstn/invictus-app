@@ -108,8 +108,8 @@ enum NotificationPlan {
         }.prefix(bedtimeLimit).map { nudge -> PlannedNotification in
             let next = DayKey.key(nudge.day, addingDays: 1)
             let isSettled = known.isPlanned(next) || known.skippedDays.contains(next)
-            let body = known.isPlanned(next) ? "Tomorrow is planned." : (isSettled ? "" : "Plan tomorrow?")
-            return PlannedNotification(id: "bed-" + nudge.day, title: "Bed in an hour", body: body,
+            let body = known.isPlanned(next) ? "Tomorrow is planned." : (isSettled ? "" : "Plan Tomorrow?")
+            return PlannedNotification(id: "bed-" + nudge.day, title: "Bed in an Hour", body: body,
                                        when: .at(nudge.at), category: nil, blockId: nil, opens: isSettled ? nil : opensNight)
         }
 
@@ -155,7 +155,7 @@ enum NotificationPlan {
         let day = DayKey.key(for: end)
         let noons = [0, 1].compactMap { DayKey.date(day: DayKey.key(day, addingDays: $0), hour: 12, minute: 0) }
         guard let noon = noons.first(where: { $0 > end }) else { return nil }
-        return PlannedNotification(id: lastId, title: "Daily alerts have stopped",
+        return PlannedNotification(id: lastId, title: "Daily Alerts Have Stopped",
                                    body: "Open Invictus to start them again.",
                                    when: .at(noon), category: nil, blockId: nil)
     }
@@ -178,7 +178,7 @@ enum NotificationPlan {
             return nil
         }
         let moment = first.map { min($0, wakeAt) } ?? wakeAt
-        return PlannedNotification(id: morningId + day, title: "Good morning", body: body,
+        return PlannedNotification(id: morningId + day, title: "Good Morning", body: body,
                                    when: .at(moment), category: nil, blockId: nil)
     }
 
@@ -188,7 +188,7 @@ enum NotificationPlan {
         guard let moment = DayKey.date(day: day, hour: 22, minute: 0) else { return nil }
         // Routines may stand on a day the last sync said nothing else about.
         let isSure = isKnown(next, known: known)
-        return PlannedNotification(id: eveningId + day, title: "Good evening",
+        return PlannedNotification(id: eveningId + day, title: "Good Evening",
                                    body: isSure ? "Time to plan tomorrow." : "Is tomorrow planned? Open Invictus to check.",
                                    when: .at(moment), category: nil, blockId: nil, opens: opensNight)
     }

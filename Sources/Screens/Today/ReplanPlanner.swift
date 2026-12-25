@@ -184,12 +184,12 @@ struct ReplanPlanner {
     static func confirmTitle(_ entries: [Entry]) -> String {
         let moving = entries.filter { $0.choice == .now }.count
         let off = entries.filter { $0.choice == .later }.count
-        func blocks(_ n: Int) -> String { n == 1 ? "1 block" : "\(n) blocks" }
+        func blocks(_ n: Int) -> String { n == 1 ? "1 Block" : "\(n) Blocks" }
         switch (moving, off) {
-        case (0, 0): return "Nothing to change"
+        case (0, 0): return "Nothing to Change"
         case (_, 0): return "Move \(blocks(moving))"
-        case (0, _): return "Take \(blocks(off)) off today"
-        default: return "Move \(moving), take \(off) off"
+        case (0, _): return "Take \(blocks(off)) Off Today"
+        default: return "Move \(moving), Take \(off) Off"
         }
     }
 
@@ -197,7 +197,7 @@ struct ReplanPlanner {
     static func doneLine(_ entries: [Entry]) -> String {
         let moving = entries.filter { $0.choice == .now }.count
         let off = entries.filter { $0.choice == .later }.count
-        func blocks(_ n: Int) -> String { n == 1 ? "1 block" : "\(n) blocks" }
+        func blocks(_ n: Int) -> String { n == 1 ? "1 Block" : "\(n) Blocks" }
         switch (moving, off) {
         case (_, 0): return "Moved \(blocks(moving)). Nothing else changed."
         case (0, _): return "Took \(blocks(off)) off today."
@@ -228,9 +228,9 @@ struct ReplanPlanner {
         case let .slot(start, end):
             return "Today \(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end)), \(length)"
         case .noRoom:
-            return "No room left today"
+            return "No Room Left Today"
         case .off(let onBoard):
-            return onBoard ? "Back to its board, \(length)" : "Comes off today, \(length)"
+            return onBoard ? "Back to Its Board, \(length)" : "Comes Off Today, \(length)"
         case .stays:
             return "Stays at \(TimelineLayout.clock(entry.item.start))"
         }
@@ -259,7 +259,7 @@ struct ReplanPlanner {
             if start == earliest { return "Starts at the next free time." }
             return "The first free time it fits."
         case .noRoom:
-            return "Needs \(ReplanPlanner.lengthText(minutes: entry.item.minutes)) and no gap that long is left today. Choose Later or Keep."
+            return "Needs \(ReplanPlanner.lengthText(minutes: entry.item.minutes).lowercased()) and no gap that long is left today. Choose Later or Keep."
         case .off(let onBoard):
             if onBoard { return "Off today. Its board offers it again tonight." }
             return entry.item.isListed ? "Off today. A to-do stays on your list, and a daily routine comes back tomorrow."
@@ -273,8 +273,8 @@ struct ReplanPlanner {
     /// "50 min", "1 h 30 min".
     static func lengthText(minutes: Int) -> String {
         let h = minutes / 60, m = minutes % 60
-        if h == 0 { return "\(m) min" }
-        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+        if h == 0 { return "\(m) Min" }
+        return m == 0 ? "\(h) Hr" : "\(h) Hr \(m) Min"
     }
 }
 

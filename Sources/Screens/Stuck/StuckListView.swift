@@ -19,7 +19,7 @@ struct StuckListView: View {
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Stuck list")
+                    Text("Stuck List")
                         .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -111,7 +111,7 @@ struct StuckListView: View {
     private func load() async {
         guard let api = model.engine?.api else {
             loading = false
-            problem = "Pair the app to see the Stuck list"
+            problem = "Pair the app to see the Stuck List."
             return
         }
         loading = true
@@ -119,9 +119,9 @@ struct StuckListView: View {
             items = try await api.stuck()
             problem = nil
         } catch APIError.offline {
-            problem = "The Stuck list needs a connection"
+            problem = "The Stuck List needs a connection."
         } catch {
-            problem = "The Stuck list did not load just now"
+            problem = "The Stuck List did not load just now."
         }
         loading = false
     }
@@ -137,12 +137,12 @@ struct StuckListView: View {
                 withAnimation { items.removeAll { $0.id == item.id } }
                 problem = nil
             } else {
-                problem = "Not cleared: \(result.reason ?? result.result)"
+                problem = "Not Cleared: \(result.reason ?? result.result)"
             }
         } catch APIError.offline {
-            problem = "Clearing needs a connection"
+            problem = "Clearing needs a connection."
         } catch {
-            problem = "Not cleared just now; try again"
+            problem = "Not cleared just now. Try again."
         }
     }
 }

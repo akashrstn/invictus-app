@@ -33,7 +33,7 @@ struct RestOfDay: Equatable, Identifiable {
             let stays = isFixed || block.kind == "free" || block.linkType == "recipe" || routine?.isDaily == true
             // One that is over already and would stay has nothing to ask.
             if stays, !ahead.contains(block.id) { return nil }
-            let goes = block.chunkId != nil ? "Goes back to its board" : routine?.status == "task" ? "Stays in your to-dos" : "Off today"
+            let goes = block.chunkId != nil ? "Goes Back to Its Board" : routine?.status == "task" ? "Stays in Your To-Dos" : "Off Today"
             return Item(id: block.id, title: block.title, start: start, end: end, area: block.area,
                         isFixed: isFixed, comesOff: !stays, goes: goes)
         }
@@ -93,7 +93,7 @@ struct FreeRestRow: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.s3) {
                 AreaTile(symbol: "cup.and.saucer", area: .free)
-                Text("Free The Rest Of Today")
+                Text("Free the Rest of Today")
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -131,7 +131,7 @@ struct FreeRestSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                     VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                        Text("Free The Rest Of Today")
+                        Text("Free the Rest of Today")
                             .scaledDisplay(Tokens.Text.xl, digits: false)
                             .foregroundStyle(palette.ink)
                             .accessibilityAddTraits(.isHeader)
@@ -148,7 +148,7 @@ struct FreeRestSheet: View {
                 .padding(.top, Tokens.Space.s4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            SlideToConfirm(title: "Slide To Free Your Day", id: "freeRest.confirm") { onConfirm(off.map(\.id)) }
+            SlideToConfirm(title: "Slide to Free Your Day", id: "freeRest.confirm") { onConfirm(off.map(\.id)) }
                 .disabled(off.isEmpty)
                 .allowsHitTesting(!off.isEmpty)
                 .opacity(off.isEmpty ? Tokens.Alpha.disabled : 1)
@@ -224,7 +224,7 @@ struct RestCard: View {
                     .scaledFont(15, relativeTo: .subheadline, digits: true)
                     .foregroundStyle(palette.muted)
             }
-            Text("The Rest Of Today Is Yours")
+            Text("The Rest of Today Is Yours")
                 .scaledDisplay(Tokens.Text.xxl, digits: false)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("rest.title")
