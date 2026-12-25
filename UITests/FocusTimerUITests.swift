@@ -15,7 +15,7 @@ final class FocusTimerUITests: XCTestCase {
 
         // The big card has Start: "block.<id>.start".
         let start = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.start'")).firstMatch
-        XCTAssertTrue(start.shows(within: 20))
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
         let blockId = String(start.identifier.dropFirst("block.".count).dropLast(".start".count))
         // The block on now is on the card alone, not in the list as well.
         if app.buttons["block." + blockId].exists {
@@ -26,7 +26,7 @@ final class FocusTimerUITests: XCTestCase {
         start.tap()
 
         let screen = app.descendants(matching: .any)["timer.screen"]
-        if !screen.shows(within: 10) {
+        if !screen.waitForExistence(timeout: 10) {
             print("timer screen missing; start hittable: \(start.isHittable)\n\(app.debugDescription)")
             XCTFail("the timer screen did not open")
             return
@@ -70,20 +70,20 @@ final class FocusTimerUITests: XCTestCase {
         app.buttons["timer.close"].tap()
         XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
         let reopen = app.buttons["block." + blockId + ".timer"]
-        XCTAssertTrue(reopen.shows(within: 20))
+        XCTAssertTrue(reopen.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(reopen, in: app)
         reopen.tap()
-        XCTAssertTrue(screen.shows(within: 20))
+        XCTAssertTrue(screen.waitForExistence(timeout: 20))
         XCTAssertGreaterThan(Int(remaining.value as? String ?? "") ?? 0, before + 24)
 
         app.buttons["timer.done"].tap()
         expectation(for: gone, evaluatedWith: screen)
         waitForExpectations(timeout: 20)
 
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
-        XCTAssertTrue(app.buttons["tab.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 20))
         let row = app.buttons["block." + blockId]
-        XCTAssertTrue(row.shows(within: 20))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
         expectation(for: NSPredicate(format: "value == 'done'"), evaluatedWith: row)
         waitForExpectations(timeout: 20)
 
@@ -91,7 +91,7 @@ final class FocusTimerUITests: XCTestCase {
         let lunch = startTimer(on: "Rice and beans", in: app)
         app.buttons["timer.more"].tap()
         let notNeeded = app.buttons["Not needed"].firstMatch
-        XCTAssertTrue(notNeeded.shows(within: 20))
+        XCTAssertTrue(notNeeded.waitForExistence(timeout: 20))
         notNeeded.tap()
         XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
         XCTAssertTrue(app.buttons[lunch].waitForNonExistence(timeout: 20), "lunch is still on the day")
@@ -104,14 +104,14 @@ final class FocusTimerUITests: XCTestCase {
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "17:10"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         let afterTheEvening = app.buttons["today.free.21:30"]
-        XCTAssertTrue(afterTheEvening.shows(within: 20))
+        XCTAssertTrue(afterTheEvening.waitForExistence(timeout: 20))
         _ = startTimer(on: "Rice and beans", in: app)
         app.buttons["timer.done"].tap()
 
         let sheet = app.staticTexts["screen.ranOver"]
-        if !sheet.shows(within: 20) {
+        if !sheet.waitForExistence(timeout: 20) {
             TodayUITests.report("nothing asked about the overrun", in: app)
             XCTFail("nothing asked about the overrun")
         }
@@ -126,15 +126,15 @@ final class FocusTimerUITests: XCTestCase {
     /// Opens a block in the list, if it is shut, and starts its timer. Answers with the row's id.
     private func startTimer(on title: String, in app: XCUIApplication) -> String {
         let row = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == %@", title)).firstMatch
-        XCTAssertTrue(row.shows(within: 20))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
         let id = row.identifier
         TodayUITests.scrollTo(row, in: app)
         let start = app.buttons[id + ".start"]
-        if !start.shows(within: 3) { row.tap() }
-        XCTAssertTrue(start.shows(within: 20))
+        if !start.waitForExistence(timeout: 3) { row.tap() }
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(start, in: app)
         start.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].shows(within: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 20))
         return id
     }
 }

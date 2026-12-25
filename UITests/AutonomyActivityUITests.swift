@@ -18,14 +18,14 @@ final class AutonomyActivityUITests: XCTestCase {
     func testActivityIsNewestFirstAndUndoes() {
         let app = openSettings()
         let open = app.buttons["settings.activity"]
-        XCTAssertTrue(open.shows(within: 20))
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
         open.tap()
-        XCTAssertTrue(app.staticTexts["screen.activity"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.activity"].waitForExistence(timeout: 20))
 
         let newest = app.descendants(matching: .any)["activity.audit-seed-3"]
         let filed = app.descendants(matching: .any)["activity.audit-seed-2"]
         let oldest = app.descendants(matching: .any)["activity.audit-seed-1"]
-        XCTAssertTrue(filed.shows(within: 20))
+        XCTAssertTrue(filed.waitForExistence(timeout: 20))
         XCTAssertTrue(newest.exists && oldest.exists)
         XCTAssertLessThan(newest.frame.minY, filed.frame.minY, "newest first")
         XCTAssertLessThan(filed.frame.minY, oldest.frame.minY)
@@ -34,7 +34,7 @@ final class AutonomyActivityUITests: XCTestCase {
         let undo = app.buttons["activity.audit-seed-2.undo"]
         XCTAssertTrue(undo.exists)
         undo.tap()
-        XCTAssertTrue(app.staticTexts["activity.audit-seed-2.undone"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["activity.audit-seed-2.undone"].waitForExistence(timeout: 20))
 
         // Reopened, the server's log has the undo on top and no second Undo. The queued undo can take
         // a moment to reach the server, and the page asks for the log as it opens.
@@ -43,8 +43,8 @@ final class AutonomyActivityUITests: XCTestCase {
             app.buttons["activity.done"].tap()
             XCTAssertTrue(app.staticTexts["screen.activity"].waitForNonExistence(timeout: 20))
             open.tap()
-            XCTAssertTrue(app.staticTexts["screen.activity"].shows(within: 20))
-            _ = logged.shows(within: 5)
+            XCTAssertTrue(app.staticTexts["screen.activity"].waitForExistence(timeout: 20))
+            _ = logged.waitForExistence(timeout: 5)
         }
         XCTAssertTrue(logged.exists, "the log does not have the undo")
         XCTAssertFalse(app.buttons["activity.audit-seed-2.undo"].exists)
@@ -53,9 +53,9 @@ final class AutonomyActivityUITests: XCTestCase {
     func testAutonomyChoiceIsSelectedAndKept() {
         let app = openSettings()
         let open = app.buttons["settings.autonomy"]
-        XCTAssertTrue(open.shows(within: 20))
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
         open.tap()
-        XCTAssertTrue(app.staticTexts["screen.autonomy"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["autonomy.link.line"].label, "Default: ask first")
 
         let quiet = app.buttons["autonomy.link.quiet"]
@@ -70,7 +70,7 @@ final class AutonomyActivityUITests: XCTestCase {
         app.buttons["autonomy.done"].tap()
         XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForNonExistence(timeout: 20))
         open.tap()
-        XCTAssertTrue(app.staticTexts["screen.autonomy"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForExistence(timeout: 20))
         expectation(for: NSPredicate(format: "exists == true AND value == 'selected'"), evaluatedWith: quiet)
         waitForExpectations(timeout: 20)
     }

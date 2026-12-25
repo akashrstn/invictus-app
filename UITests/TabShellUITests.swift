@@ -11,15 +11,15 @@ final class TabShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         app.swipeUp()
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.shows(within: 20))
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
         let back = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == 'shown' AND isHittable == true"), object: plus)
         XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 20), .completed)
         TodayUITests.openAdd("thought", in: app)
-        let opened = app.staticTexts["screen.capture"].shows(within: 15)
+        let opened = app.staticTexts["screen.capture"].waitForExistence(timeout: 15)
         if !opened {
             // What the screen holds when the sheet did not come up ("screen missing" is what the CI
             // summary greps for).
@@ -38,21 +38,21 @@ final class TabShellUITests: XCTestCase {
         app.launch()
 
         let today = app.buttons["tab.today"]
-        XCTAssertTrue(today.shows(within: 20))
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(today.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
 
         app.buttons["tab.gym"].tap()
-        XCTAssertTrue(app.staticTexts["screen.gym"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.gym"].waitForExistence(timeout: 20))
 
         app.buttons["tab.money"].tap()
-        XCTAssertTrue(app.staticTexts["screen.money"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.money"].waitForExistence(timeout: 20))
 
         today.tap()
         XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 20))
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
 
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(app.staticTexts["screen.capture"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.capture"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["capture.kind.thought"].exists)
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "Save waits for some text")
     }
@@ -64,10 +64,10 @@ final class TabShellUITests: XCTestCase {
         app.launch()
 
         let plus = app.buttons["plus"]
-        XCTAssertTrue(plus.shows(within: 20))
+        XCTAssertTrue(plus.waitForExistence(timeout: 20))
         TodayUITests.openAdd("thought", in: app)
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.shows(within: 20))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.tap()
         text.typeText("Try the new bus route")
         let save = app.buttons["capture.save"]
@@ -77,7 +77,7 @@ final class TabShellUITests: XCTestCase {
         let toast = app.descendants(matching: .any)["capture.toast"]
         // Straight to the button: the message goes after 10 seconds, and a slow Mac took 8 over one look.
         let undo = app.buttons["capture.toast.action"]
-        XCTAssertTrue(undo.shows(within: 20))
+        XCTAssertTrue(undo.waitForExistence(timeout: 20))
         undo.tap()
         // The thought waits with the 4 things the fixture has to sort: only Undo puts it there.
         expectation(for: NSPredicate(format: "exists == true AND label == '5 ideas to sort'"),
@@ -98,15 +98,15 @@ final class TabShellUITests: XCTestCase {
                 let plus = app.buttons["plus"]
                 let menuRow = app.buttons["plus.task"]
                 let context = "\(clock), \(scheme)"
-                guard plus.shows(within: 30) else {
+                guard plus.waitForExistence(timeout: 30) else {
                     XCTFail("No + on Today: \(context)")
                     app.terminate()
                     continue
                 }
-                XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20), "Not on Today: \(context)")
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "Not on Today: \(context)")
                 XCTAssertEqual(app.buttons.matching(identifier: "plus").count, 1, "Only one accessible +: \(context)")
                 plus.tap()
-                guard menuRow.shows(within: 20) else {
+                guard menuRow.waitForExistence(timeout: 20) else {
                     TodayUITests.report("the + menu did not open", in: app)
                     XCTFail("The + did not open its menu: \(context)")
                     app.terminate()
@@ -114,7 +114,7 @@ final class TabShellUITests: XCTestCase {
                 }
                 plus.tap()
                 XCTAssertTrue(menuRow.waitForNonExistence(timeout: 20), "The + did not close its menu: \(context)")
-                XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20), "The + opened another screen: \(context)")
+                XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20), "The + opened another screen: \(context)")
                 XCTAssertFalse(app.staticTexts["screen.night"].exists, "The tap reached Plan tomorrow: \(context)")
                 app.terminate()
             }
@@ -126,10 +126,10 @@ final class TabShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
         app.launch()
-        XCTAssertTrue(app.buttons["plus"].shows(within: 20))
+        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20))
         TodayUITests.openAdd("task", in: app)
         let text = app.textViews["capture.text"]
-        XCTAssertTrue(text.shows(within: 20))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.tap()
         text.typeText("Post the parcel")
         // A slow simulator may only bring the sheet down to half height at first.
@@ -142,12 +142,12 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(text.waitForNonExistence(timeout: 20))
 
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(text.shows(within: 20))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         XCTAssertEqual(text.value as? String, "Post the parcel")
         app.buttons["capture.save"].tap()
         XCTAssertTrue(text.waitForNonExistence(timeout: 20))
         TodayUITests.openAdd("thought", in: app)
-        XCTAssertTrue(text.shows(within: 20))
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["capture.save"].isEnabled, "saved text does not come back")
     }
 }

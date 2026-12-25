@@ -14,25 +14,25 @@ final class FloatingRowUITests: XCTestCase {
             app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
             app.launch()
             let plus = app.buttons["plus"]
-            guard plus.shows(within: 30), app.buttons["today.night"].shows(within: 20) else {
+            guard plus.waitForExistence(timeout: 30), app.buttons["today.night"].waitForExistence(timeout: 20) else {
                 XCTFail("round \(round): Today did not open")
                 continue
             }
             plus.tap()
-            if !app.buttons["plus.task"].shows(within: 10) {
+            if !app.buttons["plus.task"].waitForExistence(timeout: 10) {
                 missed.append(what("+", round, in: app))
                 // Does the same start of the app miss again?
                 if app.buttons["night.close"].exists {
                     app.buttons["night.close"].tap()
                     _ = app.staticTexts["screen.night"].waitForNonExistence(timeout: 10)
                     plus.tap()
-                    if !app.buttons["plus.task"].shows(within: 10) { missed.append(what("+ again", round, in: app)) }
+                    if !app.buttons["plus.task"].waitForExistence(timeout: 10) { missed.append(what("+ again", round, in: app)) }
                 }
             } else {
                 plus.tap()
                 _ = app.buttons["plus.task"].waitForNonExistence(timeout: 10)
                 app.buttons["tab.money"].tap()
-                if !app.staticTexts["money.total"].shows(within: 15) { missed.append(what("Money", round, in: app)) }
+                if !app.staticTexts["money.total"].waitForExistence(timeout: 15) { missed.append(what("Money", round, in: app)) }
             }
             app.terminate()
         }

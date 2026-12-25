@@ -9,7 +9,7 @@ final class SearchUITests: XCTestCase {
 
     /// Pulls Today down from near the top, as a person does, until the search field shows.
     static func openSearch(in app: XCUIApplication) -> XCUIElement {
-        XCTAssertTrue(app.staticTexts["screen.today"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         let field = app.textFields["search.field"]
         var tries = 0
         while !field.exists && tries < 3 {
@@ -17,7 +17,7 @@ final class SearchUITests: XCTestCase {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             start.press(forDuration: 0.1, thenDragTo: end)
-            _ = field.shows(within: 5)
+            _ = field.waitForExistence(timeout: 5)
             tries += 1
         }
         XCTAssertTrue(field.exists, "pulling Today down did not open search")
@@ -33,7 +33,7 @@ final class SearchUITests: XCTestCase {
         field.tap()
         field.typeText("heat pump\n")
 
-        XCTAssertTrue(app.staticTexts["search.captures"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["search.captures"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["search.notes"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["search.capture.cap-fixture-old"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["search.note.02 - Knowledge/Demo/Thermodynamics.md"].exists)
@@ -50,7 +50,7 @@ final class SearchUITests: XCTestCase {
         field.tap()
         field.typeText("coefficient\n")
         let capture = app.descendants(matching: .any)["search.capture.cap-fixture-old"]
-        XCTAssertTrue(capture.shows(within: 20))
+        XCTAssertTrue(capture.waitForExistence(timeout: 20))
         XCTAssertTrue(capture.label.contains("An article on heat pumps"))
     }
 
@@ -62,7 +62,7 @@ final class SearchUITests: XCTestCase {
         let field = SearchUITests.openSearch(in: app)
         field.tap()
         field.typeText("zebrafinch\n")
-        XCTAssertTrue(app.staticTexts["search.empty"].shows(within: 20))
+        XCTAssertTrue(app.staticTexts["search.empty"].waitForExistence(timeout: 20))
         app.buttons["search.close"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
         waitForExpectations(timeout: 20)

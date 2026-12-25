@@ -13,7 +13,7 @@ final class GoalsUITests: XCTestCase {
         app.launch()
 
         let you = app.buttons["you"]
-        XCTAssertTrue(you.shows(within: 20))
+        XCTAssertTrue(you.waitForExistence(timeout: 20))
         // The screen is still settling when the button first exists: wait for each to be hittable.
         for target in [app.buttons["tab.gym"], app.buttons["tab.money"], app.buttons["plus"], you] {
             let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: target)
@@ -28,7 +28,7 @@ final class GoalsUITests: XCTestCase {
         // Nothing asked for the minutes before the page opened: these rows are its own fetch.
         let any = app.descendants(matching: .any)
         let study = any["goals.row.today.0"]
-        XCTAssertTrue(study.shows(within: 20))
+        XCTAssertTrue(study.waitForExistence(timeout: 20))
         XCTAssertTrue(study.label.contains("Study, 2 hours 37 minutes of 4 hours, 65 percent"), study.label)
         XCTAssertTrue(study.label.contains("timing now"), study.label)
 
@@ -50,8 +50,8 @@ final class GoalsUITests: XCTestCase {
         TodayUITests.scrollTo(unpair, in: app)
         unpair.tap()
         let sure = app.buttons.matching(NSPredicate(format: "label == 'Unpair' AND identifier != 'settings.unpair'")).firstMatch
-        XCTAssertTrue(sure.shows(within: 20))
+        XCTAssertTrue(sure.waitForExistence(timeout: 20))
         sure.tap()
-        XCTAssertTrue(app.textFields["pair.address"].shows(within: 20))
+        XCTAssertTrue(app.textFields["pair.address"].waitForExistence(timeout: 20))
     }
 }
