@@ -83,6 +83,21 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(timer.fractionLeft(at: start.addingTimeInterval(5 * 60)), 0.75, accuracy: 0.0001)
     }
 
+    func testTheDialIsReadInWholeWords() {
+        let timer = state(planned: 25)
+        let end = TimelineLayout.clock(timer.endsAt)
+        XCTAssertEqual(timer.spokenLeft(at: start), "25 minutes left, until \(end)")
+        XCTAssertEqual(timer.spokenLeft(at: start.addingTimeInterval(24 * 60 + 10)), "1 minute left, until \(end)")
+        XCTAssertEqual(timer.spokenLeft(at: timer.endsAt), "Time is up")
+    }
+
+    /// A timer saved by the version before still opens.
+    func testASaveWithoutTheNewFieldStillReads() throws {
+        let data = try JSONEncoder().encode(state(planned: 90))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("isUntold"))
+        XCTAssertNil(try JSONDecoder().decode(FocusTimerState.self, from: data).isUntold)
+    }
+
     func testCodableRoundTrip() throws {
         var timer = state(planned: 90)
         timer.extend(by: 25)
@@ -183,6 +198,187 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(data["id"] as? String, timer.id)
         XCTAssertEqual(data["block_id"] as? String, "b1")
         XCTAssertEqual(data["minutes"] as? Int, 50)
+    }
+
+    /// Open timer on a started block past its end: "Time is up", and +25 counts from now.
+    func testAStartedBlockPastItsEndOpensAtTimeIsUp() throws {
+        let late = start.addingTimeInterval(80 * 60)
+        let bench = try makeBench(now: start)
+        let controller = FocusTimerController(defaults: nil, systemFeatures: false, now: { late })
+        controller.start(block: bench.block, resuming: true)
+        XCTAssertEqual(controller.timer?.startedAt, bench.block.start)
+        XCTAssertEqual(controller.timer?.plannedMinutes, 60)
+        XCTAssertEqual(controller.timer?.isOver(at: late), true)
+        controller.extend()
+        XCTAssertEqual(controller.timer?.minutesLeft(at: late), 25)
+
+        // Missed and only started now: its whole length.
+        let fresh = FocusTimerController(defaults: nil, systemFeatures: false, now: { late })
+        fresh.start(block: bench.block)
+        XCTAssertEqual(fresh.timer?.minutesLeft(at: late), 60)
+    }
+
+    /// A block that had run over: the server counts a timer from when it began, so one opened only to
+    /// press Done would have made the hour nought. It hears of the timer when he adds time.
+    func testATimerOpenedOnABlockThatRanOverIsNotSentUntilHeAddsTime() throws {
+        let late = start.addingTimeInterval(55 * 60)
+        let bench = try makeBench(now: start)
+        let controller = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { late })
+        controller.actions = BlockActions(queue: bench.queue)
+        controller.start(block: bench.block, resuming: true)
+        XCTAssertEqual(controller.timer?.isOver(at: late), true)
+        let relaunched = FocusTimerController(defaults: bench.defaults, systemFeatures: false, now: { late })
+        XCTAssertEqual(relaunched.timer?.isUntold, true)
+        controller.done()
+        XCTAssertEqual(try types(bench.queue), ["tick_block"])
+
+        bench.block.state = Block.stateStarted
+        controller.start(block: bench.block, resuming: true)
+        controller.extend()
+        controller.done()
+        XCTAssertEqual(try types(bench.queue), ["tick_block", "start_timer", "extend_timer", "stop_timer", "tick_block"])
+        XCTAssertEqual(try bench.queue.pending()[2].dataObject["minutes"] as? Int, 30)
+    }
+
+    /// Never sent, so there is nothing to stop on the server.
+    func testAForgottenTimerTheServerNeverHeardOfIsOnlyDropped() throws {
+        let bench = try makeBench(now: start)
+        let controller = FocusTimerController(defaults: bench.defaults, systemFeatures: false,
+                                              now: { self.start.addingTimeInterval(55 * 60) })
+        controller.actions = BlockActions(queue: bench.queue)
+        controller.start(block: bench.block, resuming: true)
+        let nextDay = FocusTimerController(defaults: bench.defaults, systemFeatures: false,
+                                           now: { self.start.addingTimeInterval(24 * 3600) })
+        nextDay.actions = BlockActions(queue: bench.queue)
+        XCTAssertEqual(try types(bench.queue), [])
+        XCTAssertNil(bench.defaults.data(forKey: FocusTimerController.defaultsKey))
+    }
+
+    /// +15 min on the laptop makes the phone's timer longer too, once.
+    func testMoreTimeGivenOnTheLaptopReachesTheTimer() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let timer = try XCTUnwrap(bench.controller.timer)
+        func row(_ id: String, _ extended: Int, ended: String? = nil) -> TimerRow {
+            TimerRow(id: id, endedAt: ended, extendedMinutes: extended)
+        }
+        bench.controller.serverTimers([row("another", 60), row(timer.id, 15)])
+        bench.controller.serverTimers([row(timer.id, 15)])
+        XCTAssertEqual(bench.controller.timer?.endsAt, timer.endsAt.addingTimeInterval(15 * 60))
+        // His own +25 is still on its way: the smaller number does not take it back.
+        bench.controller.extend()
+        bench.controller.serverTimers([row(timer.id, 15), row(timer.id, 90, ended: "2027-01-15T08:30:00Z")])
+        XCTAssertEqual(bench.controller.timer?.extendedMinutes, 40)
+        bench.controller.serverTimers([row(timer.id, 90, ended: "2027-01-15T08:30:00Z")])
+        XCTAssertEqual(bench.controller.timer?.extendedMinutes, 40, "over there it has ended")
+        // Put back by Undo it is a new timer on the server, with nothing added yet.
+        let long = try XCTUnwrap(bench.controller.timer)
+        bench.controller.done()
+        bench.controller.restore(long)
+        let back = try XCTUnwrap(bench.controller.timer)
+        XCTAssertEqual(back.endsAt, long.endsAt)
+        bench.controller.serverTimers([row(back.id, 15)])
+        XCTAssertEqual(bench.controller.timer?.endsAt, long.endsAt.addingTimeInterval(15 * 60))
+        XCTAssertEqual(try types(bench.queue).filter { $0 == "extend_timer" }.count, 1, "nothing is sent back")
+    }
+
+    /// The laptop ended the block: the timer stops, and the block is left as it is.
+    func testATimerStopsWhenItsBlockWasEndedElsewhere() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.stopIfFinished([bench.block])
+        XCTAssertNotNil(bench.controller.timer, "still to do")
+        bench.block.state = Block.stateDone
+        bench.controller.stopIfFinished([bench.block])
+        XCTAssertNil(bench.controller.timer)
+        XCTAssertEqual(try types(bench.queue), ["start_timer", "stop_timer"])
+        XCTAssertEqual(try bench.queue.pending()[1].dataObject["outcome"] as? String, "stopped")
+    }
+
+    private func makeModel(_ block: Block) throws -> (AppModel, ActionQueue) {
+        let server = FixtureServer()
+        let container = try makeContainer(inMemory: true)
+        container.mainContext.insert(block)
+        try container.mainContext.save()
+        // Not paired, so there is no engine and nothing is sent.
+        let model = AppModel(container: container,
+                             options: LaunchOptions(arguments: ["-unpaired"], environment: ["XCTestConfigurationFilePath": "x"]),
+                             tokens: TokenStore(useKeychain: false))
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let queue = ActionQueue(context: container.mainContext, api: api)
+        model.focus.actions = BlockActions(queue: queue)
+        return (model, queue)
+    }
+
+    private func blockNow(state: String = Block.statePlanned) -> Block {
+        let now = AppClock.now()
+        return Block(id: "b1", day: DayKey.key(for: now), startAt: ISOTime.string(from: now.addingTimeInterval(-600)),
+                     endAt: ISOTime.string(from: now.addingTimeInterval(3000)), title: "Module A", kind: "study", state: state)
+    }
+
+    /// Done from the timer has Undo, and Undo puts the block back to started with its timer.
+    func testUndoOfDoneOnARunningBlockStartsItAgainWithItsTimer() throws {
+        let block = blockNow()
+        let (model, queue) = try makeModel(block)
+        model.startTimer(blockId: "b1")
+        let before = try XCTUnwrap(model.focus.timer)
+        XCTAssertEqual(block.state, Block.stateStarted)
+
+        model.finishBlock("b1")
+        XCTAssertEqual(block.state, Block.stateDone)
+        XCTAssertNil(model.focus.timer)
+        XCTAssertEqual(model.undo.toast?.line, "Module A done")
+
+        model.undo.undo()
+        XCTAssertEqual(block.state, Block.stateStarted)
+        let after = try XCTUnwrap(model.focus.timer)
+        XCTAssertNotEqual(after.id, before.id, "the server has ended the old one")
+        XCTAssertEqual(after.startedAt, before.startedAt)
+        XCTAssertEqual(after.endsAt, before.endsAt)
+        XCTAssertFalse(model.focus.isShowing)
+        XCTAssertEqual(try types(queue), ["start_block", "start_timer", "stop_timer", "tick_block",
+                                          "untick_block", "start_block", "start_timer"])
+    }
+
+    func testUndoOfDoneOnAPlannedBlockPlansItAgain() throws {
+        let block = blockNow()
+        let (model, queue) = try makeModel(block)
+        model.finishBlock("b1")
+        model.undo.undo()
+        XCTAssertEqual(block.state, Block.statePlanned)
+        XCTAssertNil(model.focus.timer)
+        XCTAssertEqual(try types(queue), ["tick_block", "untick_block"])
+    }
+
+    func testNotNeededFromTheTimerHasUndoToo() throws {
+        let block = blockNow()
+        let (model, queue) = try makeModel(block)
+        model.startTimer(blockId: "b1")
+        model.removeBlock("b1")
+        XCTAssertEqual(block.state, Block.stateNotNeeded)
+        XCTAssertEqual(model.undo.toast?.line, "Module A taken off the day")
+        model.undo.undo()
+        XCTAssertEqual(block.state, Block.stateStarted)
+        XCTAssertNotNil(model.focus.timer)
+        XCTAssertEqual(try types(queue).suffix(3), ["not_needed_block", "start_block", "start_timer"])
+    }
+
+    /// Whichever button or alert asks: a shift would then "run over" for 3 hours after it.
+    func testNoTimerStartsOnAFixedBlock() throws {
+        let block = blockNow()
+        block.kind = "fixed"
+        let (model, queue) = try makeModel(block)
+        model.startTimer(blockId: "b1")
+        XCTAssertNil(model.focus.timer)
+        XCTAssertEqual(block.state, Block.statePlanned)
+        XCTAssertEqual(try types(queue), [])
+    }
+
+    func testNoTimerStartsOnAFinishedBlock() throws {
+        let (model, queue) = try makeModel(blockNow(state: Block.stateDone))
+        model.startTimer(blockId: "b1")
+        XCTAssertNil(model.focus.timer)
+        XCTAssertEqual(try types(queue), [])
     }
 
     func testExtendQueuesExtendTimer() throws {
@@ -305,5 +501,31 @@ final class FocusTimerTests: XCTestCase {
         var long = timer
         long.extend(by: 50)
         XCTAssertEqual(long.clockLeft(at: start), "1:15:00")
+    }
+
+    // MARK: - The dial
+
+    func testAQuarterTurnAddsFifteen() {
+        var turn = DialTurn()
+        XCTAssertFalse(turn.move(angle: 0.25, left: 15), "the first touch only takes hold")
+        for angle in [0.3, 0.35, 0.4, 0.45, 0.5] { _ = turn.move(angle: angle, left: 15) }
+        XCTAssertEqual(turn.end(left: 15), 15)
+        XCTAssertNil(turn.minutes)
+    }
+
+    func testACancelledTurnAddsNothingToTheNextTouch() {
+        var turn = DialTurn()
+        _ = turn.move(angle: 0.25, left: 15)
+        _ = turn.move(angle: 0.5, left: 15)
+        turn.cancel()
+        _ = turn.move(angle: 0.9, left: 15)
+        XCTAssertEqual(turn.end(left: 15), 0)
+    }
+
+    func testTheDialTurnsPastTheTop() {
+        var turn = DialTurn()
+        _ = turn.move(angle: 0.9, left: 54)
+        _ = turn.move(angle: 0.1, left: 54)
+        XCTAssertEqual(turn.minutes ?? 0, 66, accuracy: 0.001)
     }
 }

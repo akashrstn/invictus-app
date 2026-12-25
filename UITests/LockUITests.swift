@@ -22,7 +22,8 @@ final class LockUITests: XCTestCase {
 
     private func launch(clock: String, inputs: String, nightLock: String = "on", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState",
+        // The app's own clock starts at the lock's time, so Today and the night screen agree with it.
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", clock,
                                "-nightLock", nightLock, "-lockClock", clock, "-lockInputs", inputs] + extra
         app.launch()
         return app
@@ -101,6 +102,7 @@ final class LockUITests: XCTestCase {
         let banner = element("lock.skippedBanner", in: app)
         XCTAssertTrue(banner.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 20))
+        XCTAssertTrue(banner.wait(for: \.isHittable, toEqual: true, timeout: 20), "the banner starts on the screen")
         app.swipeUp()
         app.swipeUp()
         // By its place: asking whether something this far off the screen can be hit is an error.

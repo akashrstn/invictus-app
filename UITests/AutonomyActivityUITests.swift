@@ -36,12 +36,17 @@ final class AutonomyActivityUITests: XCTestCase {
         undo.tap()
         XCTAssertTrue(app.staticTexts["activity.audit-seed-2.undone"].waitForExistence(timeout: 20))
 
-        // Reopened, the server's log has the undo on top and no second Undo.
-        app.buttons["activity.done"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 2) // the queued undo reaches the fixture server
-        open.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["activity.audit-undo-seed-2"].waitForExistence(timeout: 20))
+        // Reopened, the server's log has the undo on top and no second Undo. The queued undo can take
+        // a moment to reach the server, and the page asks for the log as it opens.
+        let logged = app.descendants(matching: .any)["activity.audit-undo-seed-2"]
+        for _ in 0..<5 where !logged.exists {
+            app.buttons["activity.done"].tap()
+            XCTAssertTrue(app.staticTexts["screen.activity"].waitForNonExistence(timeout: 20))
+            open.tap()
+            XCTAssertTrue(app.staticTexts["screen.activity"].waitForExistence(timeout: 20))
+            _ = logged.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(logged.exists, "the log does not have the undo")
         XCTAssertFalse(app.buttons["activity.audit-seed-2.undo"].exists)
     }
 
@@ -63,8 +68,10 @@ final class AutonomyActivityUITests: XCTestCase {
 
         // Closed and opened again, the choice is still there (the synced setting).
         app.buttons["autonomy.done"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForNonExistence(timeout: 20))
         open.tap()
-        XCTAssertEqual(app.buttons["autonomy.link.quiet"].value as? String, "selected")
+        XCTAssertTrue(app.staticTexts["screen.autonomy"].waitForExistence(timeout: 20))
+        expectation(for: NSPredicate(format: "exists == true AND value == 'selected'"), evaluatedWith: quiet)
+        waitForExpectations(timeout: 20)
     }
 }

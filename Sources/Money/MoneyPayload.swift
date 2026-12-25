@@ -132,18 +132,15 @@ struct MoneyTimelineItem: Identifiable, Equatable {
     let id: String
     let kind: Kind
     let title: String
-    /// The chip: "Late 5 days" or a date such as "Fri 4 Dec".
+    /// The chip: "Late 5 days", "Today", "Tomorrow" or a date such as "Fri 4 Dec".
     let chip: String
-    /// Late, or due within 3 days: the outlined crimson chip.
+    /// Late, or its day has passed: the outlined crimson chip.
     let warns: Bool
     /// Signed pence (pay in is positive, a bill negative); nil when there is no sum (no pay rate set).
     let amountPence: Int?
 }
 
 enum MoneyTimeline {
-    /// Days ahead within which a date is drawn as the crimson chip.
-    static let nearDays = 3
-
     static func items(_ payload: MoneyPayload, today: String) -> [MoneyTimelineItem] {
         // Late shift pay is one row, however many shifts: a list of fifteen identical rows pushed
         // everything else off the screen (6 Dec 2026). The chip counts from the oldest.
@@ -161,7 +158,11 @@ enum MoneyTimeline {
         let start = MoneyFormat.date(today)
         func chip(_ date: String) -> (text: String, warns: Bool) {
             guard let read = MoneyFormat.date(date) else { return (date, false) }
-            return (MoneyFormat.day(read), start.map { MoneyFormat.days(from: $0, to: read) <= nearDays } ?? false)
+            switch start.map({ MoneyFormat.days(from: $0, to: read) }) {
+            case 0?: return ("Today", false)
+            case 1?: return ("Tomorrow", false)
+            case let days: return (MoneyFormat.day(read), (days ?? 0) < 0)
+            }
         }
         var dated: [(date: String, order: Int, item: MoneyTimelineItem)] = []
         for (index, bill) in payload.bills.enumerated() {
@@ -179,12 +180,6 @@ enum MoneyTimeline {
         }
         dated.sort { $0.date != $1.date ? $0.date < $1.date : $0.order < $1.order }
         return late + dated.map(\.item)
-    }
-
-    /// A date already past or within `nearDays` of today.
-    static func warns(_ date: String, today: String) -> Bool {
-        guard let days = MoneyFormat.daysBetween(today, date) else { return false }
-        return days <= nearDays
     }
 
     private static func positive(_ pence: Int?) -> Int? {

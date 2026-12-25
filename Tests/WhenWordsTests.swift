@@ -46,6 +46,10 @@ final class WhenWordsTests: XCTestCase {
             ("lunch 12pm", words("lunch", 12)),
             ("buy 3 apples at 5pm", words("buy 3 apples", 17)),
             ("read chapter 2 20min", words("read chapter 2", for: 20)),
+            // Not dates.
+            ("buy 1/2 pint of milk tomorrow", words("buy 1/2 pint of milk", day: 1)),
+            ("plan the May ball 5pm", words("plan the May ball", 17)),
+            ("march 40 lengths 5pm", words("march 40 lengths", 17)),
         ]
         for (text, expected) in cases {
             XCTAssertEqual(WhenWords.read(text, today: today), expected, text)
@@ -62,6 +66,9 @@ final class WhenWordsTests: XCTestCase {
             "hand in report by 5pm", "hand in report by friday", "clothes for tomorrow", "gym 5pm to 6pm", "gym 5-6pm",
             "stretch every monday", "report next friday", "leave in 20 min", "gym 5pm 6pm", "call mum today or tomorrow",
             "book tomorrow train 5pm", "email tutor fri 5pm", "shops black friday", "film tonight 9am", "gym 5 pm then 7pm",
+            // A date he wrote out: the time alone would land on the wrong day.
+            "dentist 5 jan 14:30", "exam 12 january 9am", "dentist 05/01 14:30", "dentist jan 5th 2pm",
+            "dentist on 5th of January at 14:30", "dentist 5jan 14:30", "14:30 dentist 5/1/27", "party sat 3 may 8pm",
         ]
         for text in cases { XCTAssertNil(WhenWords.read(text, today: today), text) }
     }

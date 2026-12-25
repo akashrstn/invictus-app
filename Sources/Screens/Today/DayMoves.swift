@@ -63,7 +63,7 @@ enum DayMoves {
     }
 
     /// The moment at a height in the agenda. The list is not drawn to scale, so the time runs evenly
-    /// between the edges of the rows around it; below the last row it runs a minute a point.
+    /// between the edges of the rows around it; above the first row and below the last it runs a minute a point.
     static func time(at y: CGFloat, knots: [Knot]) -> Date? {
         var line: [Knot] = []
         for knot in knots.sorted(by: { $0.y == $1.y ? $0.time < $1.time : $0.y < $1.y }) {
@@ -72,7 +72,7 @@ enum DayMoves {
             line.append(knot)
         }
         guard let first = line.first, let last = line.last else { return nil }
-        if y <= first.y { return first.time }
+        if y <= first.y { return first.time.addingTimeInterval(TimeInterval(y - first.y) * 60) }
         if y >= last.y { return last.time.addingTimeInterval(TimeInterval(y - last.y) * 60) }
         for (above, below) in zip(line, line.dropFirst()) where y <= below.y {
             let height = below.y - above.y
@@ -134,6 +134,22 @@ struct DayPush: Equatable {
     /// Whether the block that just ended ran into a movable one: that one should have begun already.
     static func ranInto(_ items: [Item], endedStart: Date, now: Date) -> Bool {
         items.contains { $0.movable && $0.start >= endedStart && $0.start < now }
+    }
+
+    /// Whether to ask at all, at the moment he ends one. `planned` is its slot, `ran` when it really ran:
+    /// it went on past its slot or began before it, over a block that should have begun meanwhile, and
+    /// it was not forgotten hours ago.
+    static func shouldAsk(_ items: [Item], planned: DayMoves.Span, ran: DayMoves.Span, now: Date) -> Bool {
+        guard now > planned.end || ran.start < planned.start else { return false }
+        guard now < max(planned.end, ran.end).addingTimeInterval(NowSummary.longestOverrun) else { return false }
+        return ranInto(items, endedStart: began(items, planned: planned, ran: ran), now: now)
+    }
+
+    /// From when the rest is pushed: when it began, or the start of a block that came after it in the
+    /// plan and was on by then (lunch of 15:15 begun at 17:10, in place of the gym of 17:00).
+    static func began(_ items: [Item], planned: DayMoves.Span, ran: DayMoves.Span) -> Date {
+        items.filter { $0.movable && $0.start >= planned.start && $0.start < ran.start && $0.end > ran.start }
+            .map(\.start).min() ?? ran.start
     }
 
     /// `items` are the day's unfinished blocks. Whatever began before the ended one stays put, and

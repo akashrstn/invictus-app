@@ -66,6 +66,48 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.next?.title, "Shift at Example Cafe")
     }
 
+    /// Module A was started: it stays on past its end for 3 hours, as in the app.
+    func testAStartedBlockStaysWhileItRunsOver() {
+        var items = day
+        items[1].started = true
+        let snapshot = WidgetSnapshot.make(items: items, at: at(90))
+        XCTAssertEqual(snapshot.shown(at: at(160)).now?.title, "Module A: read chapter 2")
+        XCTAssertEqual(snapshot.shown(at: at(200)).now?.title, "Module A: read chapter 2")
+        XCTAssertEqual(snapshot.shown(at: at(330)).now?.title, "Shift at Example Cafe", "3 hours on he has forgotten it")
+        XCTAssertEqual(snapshot.changeDates(after: at(90)), [at(150), at(180), at(330), at(480)])
+        XCTAssertEqual(WidgetSnapshot.make(items: items, at: at(160)).current?.title, "Module A: read chapter 2")
+    }
+
+    /// Email at 150 and Reading at 165 wait behind Module A: next is Email, as in Today's list.
+    func testTheBlockWaitingBehindIsNext() {
+        var items = day
+        items[1].started = true
+        items += [item("Email", 150, 165), item("Reading", 165, 178)]
+        let snapshot = WidgetSnapshot.make(items: items, at: at(152))
+        XCTAssertEqual(snapshot.next?.title, "Email")
+        XCTAssertEqual(snapshot.shown(at: at(160)).next?.title, "Email")
+        XCTAssertEqual(snapshot.shown(at: at(170)).next?.title, "Reading")
+        XCTAssertEqual(snapshot.shown(at: at(179)).next?.title, "Shift at Example Cafe")
+    }
+
+    func testTheTimersBlockHasTheTimersTimes() {
+        let block = Block(id: "g", day: "2027-01-15", startAt: ISOTime.string(from: at(60)), endAt: ISOTime.string(from: at(120)),
+                          title: "Gym", kind: "health", state: Block.stateStarted)
+        let timer = FocusTimerState(id: "t", blockId: "g", title: "Gym", firstStep: nil, area: "free", areaHex: "#3FAFF3",
+                                    startedAt: at(10), plannedMinutes: 60, extendedMinutes: 25)
+        let item = WidgetSync.items(from: [block], timer: timer).first
+        XCTAssertEqual(item?.start, at(10))
+        XCTAssertEqual(item?.end, at(95))
+        XCTAssertEqual(item?.started, true)
+    }
+
+    func testAFixedBlockIsNeverRunningOver() {
+        let shift = Block(id: "s", day: "2027-01-15", startAt: ISOTime.string(from: at(60)), endAt: ISOTime.string(from: at(120)),
+                          title: "Shift", kind: "fixed", state: Block.stateStarted)
+        XCTAssertEqual(WidgetSync.items(from: [shift]).count, 1)
+        XCTAssertNil(WidgetSync.items(from: [shift]).first?.started)
+    }
+
     /// The widget redraws at later moments from the same snapshot: the next block becomes now.
     func testWhatTheWidgetShowsLater() {
         let snapshot = WidgetSnapshot.make(items: day, at: at(90))

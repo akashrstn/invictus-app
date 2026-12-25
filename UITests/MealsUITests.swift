@@ -58,7 +58,11 @@ final class MealsUITests: XCTestCase {
         let next = app.staticTexts["whattoeat.next"]
         expectation(for: NSPredicate(format: "label == 'Lentil soup'"), evaluatedWith: next)
         waitForExpectations(timeout: 20)
+        app.buttons["whattoeat.toast.action"].tap()
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: next)
+        waitForExpectations(timeout: 20)
         app.buttons["whattoeat.close"].tap()
+        XCTAssertTrue(app.staticTexts["screen.whattoeat"].waitForNonExistence(timeout: 20))
     }
 
     /// At 15:05 lunch (15:15) is next: its card has "Ate it" and the list shows it done after.
@@ -80,5 +84,11 @@ final class MealsUITests: XCTestCase {
             TodayUITests.report("the meal is not done; row \(row.exists ? row.value as? String ?? "no value" : "absent")", in: app)
             XCTFail("the meal does not show as done")
         }
+        // The meal plan knows as well: dinner is what comes next. (The + is away while the page scrolls.)
+        XCTAssertTrue(app.buttons["plus"].wait(for: \.isHittable, toEqual: true, timeout: 20))
+        TodayUITests.openAdd("eat", in: app)
+        expectation(for: NSPredicate(format: "exists == true AND label == 'Lentil soup'"),
+                    evaluatedWith: app.staticTexts["whattoeat.next"])
+        waitForExpectations(timeout: 20)
     }
 }

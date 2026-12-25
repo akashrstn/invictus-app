@@ -11,7 +11,17 @@ struct WidgetSnapshot: Codable, Equatable {
         /// "#RRGGBB": the block's area colour.
         var areaHex: String
         var firstStep: String?
+        /// He started it, so it stays on now while it runs over (nil in older snapshots).
+        var started: Bool? = nil
+
+        /// The last moment it can be on now.
+        var staysUntil: Date {
+            started == true ? end.addingTimeInterval(WidgetSnapshot.longestOverrun) : end
+        }
     }
+
+    /// A started block still counts as on now for this long past its end, in the app and here.
+    static let longestOverrun: TimeInterval = 3 * 3600
 
     var current: Item?
     var next: Item?
@@ -20,13 +30,25 @@ struct WidgetSnapshot: Codable, Equatable {
     /// day without the app writing again (older snapshots have none: then current and next).
     var later: [Item]? = nil
 
-    /// From the day's blocks not yet finished (any order): the one on at `date`, the first one
-    /// starting after it, and all of them that have not ended.
+    /// From the day's blocks not yet finished (any order): the one on at `date`, the one next, and all
+    /// of them that have not ended.
     static func make(items: [Item], at date: Date) -> WidgetSnapshot {
         let sorted = items.sorted { $0.start < $1.start }
-        let current = sorted.first { $0.start <= date && date < $0.end }
-        let next = sorted.first { $0.start > date }
-        return WidgetSnapshot(current: current, next: next, writtenAt: date, later: sorted.filter { $0.end > date })
+        return WidgetSnapshot(current: onNow(sorted, at: date), next: next(sorted, at: date), writtenAt: date,
+                              later: sorted.filter { $0.staysUntil > date })
+    }
+
+    /// The one he started, also when it runs over, else the one whose time it is.
+    private static func onNow(_ items: [Item], at date: Date) -> Item? {
+        items.last { $0.started == true && $0.start <= date && date < $0.staysUntil }
+            ?? items.first { $0.start <= date && date < $0.end }
+    }
+
+    /// The first other one with time left: starting later, or waiting behind the one that runs over,
+    /// as Today's list has it.
+    private static func next(_ items: [Item], at date: Date) -> Item? {
+        let current = onNow(items, at: date)
+        return items.first { $0 != current && $0.end > date }
     }
 
     private var all: [Item] {
@@ -34,18 +56,15 @@ struct WidgetSnapshot: Codable, Equatable {
         return [current, next].compactMap { $0 }
     }
 
-    /// What to show at a later moment from the same snapshot: whichever block is on, and the
-    /// first one starting after that moment.
+    /// What to show at a later moment from the same snapshot: whichever block is on, and the next one.
     func shown(at date: Date) -> (now: Item?, next: Item?) {
         let items = all
-        let now = items.first { $0.start <= date && date < $0.end }
-        let after = items.first { $0.start > date }
-        return (now, after)
+        return (WidgetSnapshot.onNow(items, at: date), WidgetSnapshot.next(items, at: date))
     }
 
     /// The moments after `date` when what the widget shows changes, in order.
     func changeDates(after date: Date) -> [Date] {
-        let moments = all.flatMap { [$0.start, $0.end] }
+        let moments = all.flatMap { [$0.start, $0.end, $0.staysUntil] }
         return Array(Set(moments.filter { $0 > date })).sorted()
     }
 }

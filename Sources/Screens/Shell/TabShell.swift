@@ -16,11 +16,15 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Lets a screen hide the tab bar (the focus timer does); the + stays.
+/// Lets a screen hide the tab bar (an open gym workout does); the + stays.
 @MainActor
 @Observable
 final class TabBarState {
     var isHidden = false
+    /// The focus timer covers the screen. Kept apart: closing it must not bring the bar back over a
+    /// screen that hides it too.
+    var isUnderTimer = false
+    var hidesTabs: Bool { isHidden || isUnderTimer }
     /// The + is away while a screen scrolls down (HidesPlusWhileScrolling).
     var plusHidden = false
 }
@@ -39,6 +43,7 @@ struct TabShell: View {
     /// The + is open into its menu.
     @State private var showingAdd = false
     @State private var captureStart: CaptureStart?
+    @AccessibilityFocusState private var menuFocused: Bool
     /// The 22:00 lock's current screen (Sources/Lock).
     @State private var lock = LockState()
 
@@ -55,6 +60,7 @@ struct TabShell: View {
 
             if model.focus.isShowing, let timer = model.focus.timer {
                 FocusTimerView(state: timer, actions: focusActions)
+                    .accessibilityHidden(showingAdd)
                     // It moves as one: without this a button on its own spring trails behind the rest.
                     .geometryGroup()
                     // It rises a little and fades in, the way the Now card grows into it, and leaves
@@ -64,6 +70,16 @@ struct TabShell: View {
                                 : .asymmetric(insertion: .offset(y: 28).combined(with: .opacity),
                                               removal: .offset(y: 1100)))
                     .zIndex(1)
+            }
+        }
+        // Above every screen, the timer too: he may be on any of them when a change is turned down.
+        // Not around the floating + and tab bar, which stay where they are.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let engine = model.engine, engine.notice != nil {
+                RefusalLine(engine: engine, id: "app.notice", behindSheets: true)
+                    .padding(.horizontal, Tokens.Space.s4)
+                    .padding(.vertical, Tokens.Space.s1)
+                    .transition(.opacity)
             }
         }
         // The page is under and the floating row over it by structure, not by zIndex.
@@ -79,22 +95,23 @@ struct TabShell: View {
                     .zIndex(3)
                 }
 
-                // The undo toast after a capture was sorted on its own (N6): above the bar, 10 seconds.
-                if let toast = model.capture.toast {
-                    ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
-                        model.capture.undo(toast)
-                    })
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
-                    .transition(.opacity)
-                    .zIndex(4)
-                } else if !model.undo.toasts.isEmpty {
-                    UndoStack(center: model.undo)
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
-                    .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
-                    .zIndex(4)
+                // What was just done, above the bar: a capture sorted on its own (N6, 10 seconds), and under it
+                // the changes he made himself, so neither hides the other's Undo.
+                VStack(spacing: Tokens.Space.s2) {
+                    if let toast = model.capture.toast {
+                        ToastLine(text: toast.line, id: "capture.toast", actionTitle: toast.canUndo ? "Undo" : nil, action: {
+                            model.capture.undo(toast)
+                        })
+                        .transition(.opacity)
+                    }
+                    if !model.undo.toasts.isEmpty {
+                        UndoStack(center: model.undo)
+                            .transition(reduceMotion ? .opacity : .offset(y: 12).combined(with: .opacity))
+                    }
                 }
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
+                .zIndex(4)
 
                 if showingAdd {
                     // A tap anywhere else closes the menu.
@@ -110,6 +127,8 @@ struct TabShell: View {
                         showingCapture = true
                     }
                     .accessibilityAction(.escape) { closeAdd() }
+                    .accessibilityFocused($menuFocused)
+                    .onAppear { menuFocused = true }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, Tokens.Space.s4)
                     .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 + Tokens.Space.s2)
@@ -120,7 +139,7 @@ struct TabShell: View {
                 }
 
                 // The page fades out under the floating row, so nothing shows between the pill and the +.
-                if !tabBar.isHidden && !lock.screen.hidesTabBar {
+                if !tabBar.hidesTabs && !lock.screen.hidesTabBar {
                     let paper = Tokens.Palette.for(scheme).paper
                     LinearGradient(stops: [.init(color: paper.opacity(0), location: 0),
                                            .init(color: paper.opacity(0.92), location: 0.5),
@@ -139,12 +158,12 @@ struct TabShell: View {
                 // opens, so it never sits over a text field's Add button.
                 HStack(alignment: .center, spacing: Tokens.Space.s3) {
                     // Hidden while the timer shows or the lock holds the screen; the + stays.
-                    let hideTabs = tabBar.isHidden || lock.screen.hidesTabBar
+                    let hideTabs = tabBar.hidesTabs || lock.screen.hidesTabBar
                     FloatingTabBar(selection: $selection)
                         .frame(maxWidth: .infinity)
                         .opacity(hideTabs ? 0 : 1)
                         .allowsHitTesting(!hideTabs && !showingAdd)
-                        .accessibilityHidden(hideTabs)
+                        .accessibilityHidden(hideTabs || showingAdd)
                     PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture, isOpen: showingAdd) {
                         if showingAdd {
                             closeAdd()
@@ -162,14 +181,19 @@ struct TabShell: View {
                 .zIndex(showingAdd ? 6 : 2)
             }
         }
+        .animation(Motion.state(reduceMotion), value: model.engine?.notice)
         .animation(Motion.state(reduceMotion), value: model.capture.toast)
         .animation(Motion.settle(reduceMotion), value: model.undo.toasts)
         .animation(Motion.settle(reduceMotion), value: model.undo.isOpen)
-        .animation(Motion.screen(reduceMotion), value: model.focus.isShowing)
+        // It opens on the screen curve. Closing on that one, it was gone in a tenth of a second.
+        .animation(model.focus.isShowing || reduceMotion ? Motion.screen(reduceMotion) : .spring(duration: 0.5, bounce: 0),
+                   value: model.focus.isShowing)
         .onChange(of: model.focus.isShowing, initial: true) { _, showing in
-            withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = showing }
+            withAnimation(Motion.state(reduceMotion)) { tabBar.isUnderTimer = showing }
         }
         .environment(tabBar)
+        .onChange(of: showingCapture) { _, up in model.undo.cover("capture", up) }
+        .onDisappear { model.undo.cover("capture", false) }
         .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
             if model.showsDarkTab != dark { model.showsDarkTab = dark }
         }
@@ -193,12 +217,13 @@ struct TabShell: View {
     }
 
     private var focusActions: FocusTimerActions {
-        let focus = model.focus
+        let app = model, focus = model.focus
         return FocusTimerActions(
             extend: { focus.extend(by: $0) },
             replan: { focus.replan() },
-            done: { focus.done() },
-            notNeeded: { focus.notNeeded() },
+            // The same Done and Not needed as on Today; a timer with no block only stops.
+            done: { if let id = focus.timer?.blockId { app.finishBlock(id) } else { focus.done() } },
+            notNeeded: { if let id = focus.timer?.blockId { app.removeBlock(id) } else { focus.notNeeded() } },
             close: { focus.close() }
         )
     }
@@ -266,13 +291,18 @@ struct FloatingTabBar: View {
                     .background {
                         if selected {
                             Capsule().fill(palette.ink.opacity(scheme == .dark ? 0.13 : 0.08))
-                                .matchedGeometryEffect(id: "tab", in: highlight)
+                                .modifier(Glides(id: "tab", in: highlight))
                         }
                     }
                     // The whole square, as on the +: a press at a capsule's corner went to the page under it.
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
+                // The words stop growing here, so a long press shows them large.
+                .accessibilityShowsLargeContentViewer {
+                    icon(tab)
+                    Text(tab.title)
+                }
                 .accessibilityLabel(tab.title)
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -352,10 +382,12 @@ struct PlusButton: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPressed = false
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
-        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action)
+        PlusControl(hidden: hidden, captureRequested: captureRequested, isOpen: isOpen, action: action,
+                    onPress: { isPressed = $0 })
             .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
             .allowsHitTesting(!hidden)
             .overlay {
@@ -368,6 +400,7 @@ struct PlusButton: View {
                     .frame(width: Tokens.Size.tabbar, height: Tokens.Size.tabbar)
                     .background(Circle().fill(palette.button))
                     .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                    .modifier(PressScale(pressed: isPressed, scale: 0.94))
                     .opacity(hidden ? 0 : 1)
                     .offset(y: hidden && !reduceMotion ? Tokens.Size.tabbar + Tokens.Space.s4 : 0)
                     .animation(Motion.state(reduceMotion), value: hidden)
@@ -386,9 +419,15 @@ private struct PlusControl: UIViewRepresentable {
     let captureRequested: Bool
     let isOpen: Bool
     let action: () -> Void
+    let onPress: (Bool) -> Void
 
     final class Control: UIButton {
         var onActivate: (() -> Void)?
+        var onPress: ((Bool) -> Void)?
+
+        override var isHighlighted: Bool {
+            didSet { if isHighlighted != oldValue { onPress?(isHighlighted) } }
+        }
 
         @objc func activate() { onActivate?() }
     }
@@ -397,12 +436,17 @@ private struct PlusControl: UIViewRepresentable {
         let control = Control(type: .custom)
         control.accessibilityLabel = "Add"
         control.accessibilityIdentifier = "plus"
+        control.showsLargeContentViewer = true
+        control.largeContentTitle = "Add"
+        control.largeContentImage = UIImage(systemName: "plus")
+        control.addInteraction(UILargeContentViewerInteraction())
         control.addTarget(control, action: #selector(Control.activate), for: .primaryActionTriggered)
         return control
     }
 
     func updateUIView(_ control: Control, context: Context) {
         control.onActivate = action
+        control.onPress = onPress
         control.isHidden = hidden
         control.accessibilityLabel = isOpen ? "Close" : "Add"
         control.accessibilityValue = captureRequested ? "capture requested" : (hidden ? "hidden" : "shown")

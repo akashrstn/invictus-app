@@ -48,6 +48,7 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.money"].waitForExistence(timeout: 20))
 
         today.tap()
+        XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 20))
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
 
         TodayUITests.openAdd("thought", in: app)
@@ -79,7 +80,7 @@ final class TabShellUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         undo.tap()
         // The thought waits with the 4 things the fixture has to sort: only Undo puts it there.
-        expectation(for: NSPredicate(format: "exists == true AND label BEGINSWITH '5 things to sort'"),
+        expectation(for: NSPredicate(format: "exists == true AND label == '5 ideas to sort'"),
                     evaluatedWith: app.buttons["today.review"])
         waitForExpectations(timeout: 20)
         XCTAssertTrue(toast.waitForNonExistence(timeout: 20))
@@ -118,5 +119,35 @@ final class TabShellUITests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    /// Swiped away before Save, the words are there when the sheet opens again.
+    func testTypedTextIsThereWhenTheSheetOpensAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "11:00"]
+        app.launch()
+        XCTAssertTrue(app.buttons["plus"].waitForExistence(timeout: 20))
+        TodayUITests.openAdd("task", in: app)
+        let text = app.textViews["capture.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        text.tap()
+        text.typeText("Post the parcel")
+        // A slow simulator may only bring the sheet down to half height at first.
+        let header = app.staticTexts["screen.capture"]
+        for _ in 0..<6 where header.exists {
+            header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20))
+
+        TodayUITests.openAdd("thought", in: app)
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        XCTAssertEqual(text.value as? String, "Post the parcel")
+        app.buttons["capture.save"].tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20))
+        TodayUITests.openAdd("thought", in: app)
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["capture.save"].isEnabled, "saved text does not come back")
     }
 }

@@ -72,7 +72,7 @@ final class TokensTests: XCTestCase {
         XCTAssertEqual(Tokens.Space.s4, try points("space.4"))
         XCTAssertEqual(Tokens.Space.s4, 16)
         XCTAssertEqual(Tokens.Radius.card, try points("radius.card"))
-        XCTAssertEqual(Tokens.Radius.card, 22)
+        XCTAssertEqual(Tokens.Radius.card, 24)
         XCTAssertEqual(Tokens.Size.tabbar, try points("size.tabbar"))
         XCTAssertEqual(Tokens.Size.tabbar, 62)
         XCTAssertEqual(Tokens.Duration.short, 0.22, accuracy: 0.0001)

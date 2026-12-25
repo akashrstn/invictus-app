@@ -8,7 +8,7 @@ import SwiftUI
 /// - the carried tasks wait behind one quiet button; once each has do, schedule or drop, the
 ///   bottom button becomes "Plan tomorrow" and the night screen follows.
 /// "Later" at the top right passes the week over, with a typed reason like "Not tonight".
-/// The gym count is not on the phone (D63). The tab bar is hidden and the + stays (design.md).
+/// The gym count is on the Gym tab, not here. The tab bar is hidden and the + stays (design.md).
 struct WeekView: View {
     let store: WeekStore
     /// Called once the week is finished or passed over; the lock moves on to the night screen.

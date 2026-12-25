@@ -38,7 +38,7 @@ enum CaptureIntentKind: String, AppEnum {
 struct AddCaptureIntent: AppIntent {
     static let title: LocalizedStringResource = "Capture to Invictus"
     static let description = IntentDescription(
-        "Sends a thought, a task or a link to Invictus. It is sorted on its own, or waits in the review inbox.")
+        "Sends a thought, a task or a link to Invictus. It is sorted on its own, or waits in Ideas to sort.")
     static let openAppWhenRun = false
 
     @Parameter(title: "Text", requestValueDialog: "What do you want to capture?")

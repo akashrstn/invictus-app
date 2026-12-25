@@ -24,7 +24,8 @@ final class GymUITests: XCTestCase {
     /// the shown one. So after 10 s it prints the screen ("screen missing" is what the CI summary
     /// shows) and taps the element's own point on screen; the next assertion checks it worked.
     private func press(_ element: XCUIElement, in app: XCUIApplication) {
-        let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: element)
+        // Its own expectation, not the test's: a later waitForExpectations would wait on it again.
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
         if XCTWaiter().wait(for: [hittable], timeout: 10) == .completed {
             element.tap()
             return
@@ -40,6 +41,11 @@ final class GymUITests: XCTestCase {
         if element.waitForExistence(timeout: 20) { return true }
         print("screen missing: \(element)\n\(app.debugDescription)")
         return false
+    }
+
+    private func waitForLabel(_ label: String, of element: XCUIElement) {
+        expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: element)
+        waitForExpectations(timeout: 20)
     }
 
     func testStartLogASetAndSeeItTicked() {
@@ -60,9 +66,10 @@ final class GymUITests: XCTestCase {
         XCTAssertEqual(reps.label, "5")
         XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "60")
         press(app.buttons["gym.reps.plus"], in: app)
-        XCTAssertEqual(reps.label, "6")
+        waitForLabel("6", of: reps)
         press(app.buttons["gym.weight.plus"], in: app)
-        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "62.5")
+        let weight = app.staticTexts["gym.weight.value"]
+        waitForLabel("62.5", of: weight)
         press(app.buttons["gym.saveSet"], in: app)
 
         // Saving moves on to set 2; back on the exercise, set 1 is ticked.
@@ -73,6 +80,46 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
         XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
         XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
+
+        // Opened again it has what was saved; the minus buttons go down a step, and Clear takes it off.
+        press(app.buttons["gym.set.1"], in: app)
+        XCTAssertTrue(appears(title, in: app))
+        waitForLabel("6", of: reps)
+        waitForLabel("62.5", of: weight)
+        press(app.buttons["gym.reps.minus"], in: app)
+        waitForLabel("5", of: reps)
+        press(app.buttons["gym.weight.minus"], in: app)
+        waitForLabel("60", of: weight)
+        press(app.buttons["gym.clearSet"], in: app)
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
+        expectation(for: NSPredicate(format: "value == 'to do'"), evaluatedWith: app.buttons["gym.set.1"])
+        waitForExpectations(timeout: 20)
+    }
+
+    /// Last time's sets on the list and by each set, and the rest that a saved set starts.
+    func testLastTimeShowsAndSavingASetStartsTheRest() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["gym.week"].exists)
+        press(app.buttons["gym.split.Pull"], in: app)
+        let row = app.buttons["gym.row.Cable row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.label.contains("Last time 10, 10, 10 at 50 kg"), row.label)
+        press(row, in: app)
+        let first = app.buttons["gym.set.1"]
+        XCTAssertTrue(appears(first, in: app))
+        XCTAssertTrue(first.label.contains("Last time 10 at 50 kg"), first.label)
+        press(first, in: app)
+
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
+        let any = app.descendants(matching: .any)
+        let rest = any["gym.log.rest.time"]
+        XCTAssertFalse(rest.exists)
+        press(app.buttons["gym.saveSet"], in: app)
+        XCTAssertTrue(appears(rest, in: app))
+        XCTAssertTrue(rest.label.contains("Next: Set 2 of Cable row"), rest.label)
+        XCTAssertTrue(app.buttons["gym.saveSet"].isHittable, "the rest leaves room for Save set")
+        press(app.buttons["gym.log.rest.skip"], in: app)
+        XCTAssertTrue(rest.waitForNonExistence(timeout: 20))
     }
 
     /// Testers, 5 Dec: sets saved on Push vanished once a set was logged on Pull.
@@ -162,7 +209,7 @@ final class GymUITests: XCTestCase {
         let use = app.buttons["gym.useTarget"]
         XCTAssertTrue(use.exists)
         press(use, in: app)
-        XCTAssertFalse(app.buttons["gym.useTarget"].waitForExistence(timeout: 2))
+        XCTAssertTrue(use.waitForNonExistence(timeout: 20))
 
         press(app.buttons["gym.set.1"], in: app)
         XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))

@@ -26,36 +26,46 @@ struct NightTimes: View {
                 DayTimesCard(day: day)
             } else {
                 VStack(spacing: Tokens.Space.s2) {
+                    // Over the open wheels: under them, the message after a spin covered Close.
+                    if isOpen { foot(book, palette: palette) }
                     HStack(spacing: Tokens.Space.s2) {
                         wheel(.wake, book: book, palette: palette)
                         wheel(.sleep, book: book, palette: palette)
                     }
-                    HStack(spacing: Tokens.Space.s2) {
-                        if let line = problem ?? NightTimes.awake(book, day: day) {
-                            Text(line)
-                                .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                                .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
-                                .contentTransition(.numericText())
-                                .accessibilityIdentifier("times.line")
-                        }
-                        if isOpen {
-                            Spacer(minLength: 0)
-                            Button("Close") { toggle(false) }
-                                .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
-                                .foregroundStyle(palette.ink)
-                                .buttonStyle(TextButtonStyle())
-                                .accessibilityLabel("Close the wheels")
-                                .accessibilityIdentifier("times.close")
-                        }
-                    }
-                    .padding(.horizontal, Tokens.Space.s2)
-                    .frame(maxWidth: .infinity)
+                    if !isOpen { foot(book, palette: palette) }
                 }
                 .modifier(EditsDayTime(day: day, now: AppClock.now(), book: book, editing: $editing))
+                // Other times now (the finer picker, a sync): what was said was about the old ones.
+                .onChange(of: book) { problem = nil }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("times.card")
             }
         }
+    }
+
+    /// How long he is awake, or what is wrong with the times; and Close, while the wheels are out.
+    private func foot(_ book: DayTimes, palette: Tokens.Palette) -> some View {
+        HStack(spacing: Tokens.Space.s2) {
+            if let line = problem ?? NightTimes.awake(book, day: day) {
+                Text(line)
+                    .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                    .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                    .animation(Motion.state(reduceMotion), value: line)
+                    .accessibilityIdentifier("times.line")
+            }
+            if isOpen {
+                Spacer(minLength: 0)
+                Button("Close") { toggle(false) }
+                    .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline)
+                    .foregroundStyle(palette.ink)
+                    .buttonStyle(TextButtonStyle())
+                    .accessibilityLabel("Close the wheels")
+                    .accessibilityIdentifier("times.close")
+            }
+        }
+        .padding(.horizontal, Tokens.Space.s2)
+        .frame(maxWidth: .infinity)
     }
 
     private func wheel(_ field: ActionDraft.DayTimeField, book: DayTimes, palette: Tokens.Palette) -> some View {
@@ -74,7 +84,7 @@ struct NightTimes: View {
                             .font(.system(size: 30, weight: .semibold).monospacedDigit())
                             .tracking(-0.8)
                             .foregroundStyle(palette.ink)
-                            .contentTransition(.numericText())
+                            .contentTransition(reduceMotion ? .opacity : .numericText())
                             .transition(.opacity)
                     }
                 }
@@ -140,19 +150,26 @@ struct LeftOverDeck: View {
     let items: [NightPlan.Past]
     /// "Thursday": where a card goes on the right.
     let nextDay: String
+    /// The same as he would say it: "Tomorrow" when it is.
+    let nextWord: String
     let onCarry: (NightPlan.Past) -> Void
     let onDrop: (NightPlan.Past) -> Void
 
     @State private var moved: CGSize = .zero
     @State private var leaving = false
+    /// Letting go here would send the top card off.
+    @State private var armed = false
+    /// With Reduce Motion a card fades where it is.
+    @State private var faded = false
+    /// Off the pile before the day has caught up, so it is never drawn back in place for a moment.
+    @State private var goneId: String?
     @State private var width: CGFloat = 360
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private static let far: CGFloat = 96
-
     var body: some View {
+        let items = self.items.filter { $0.id != goneId }
         if let top = items.first {
             let palette = Tokens.Palette.for(scheme)
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -162,9 +179,9 @@ struct LeftOverDeck: View {
                     Text("\(items.count) to go through")
                         .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                         .foregroundStyle(palette.muted)
-                        .contentTransition(.numericText(countsDown: true))
+                        .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
                 }
-                pile(top, palette: palette)
+                pile(items, palette: palette)
                 let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
                     : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
                 row {
@@ -172,9 +189,15 @@ struct LeftOverDeck: View {
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityLabel("Not needed: \(top.title)")
                         .accessibilityIdentifier("night.left.drop")
-                    Button { fling(top, right: true) } label: { Label(nextDay, systemImage: "arrow.right") }
+                    Button { fling(top, right: true) } label: {
+                        HStack(spacing: Tokens.Space.s2) {
+                            Text(nextWord)
+                            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                        }
+                    }
                         .buttonStyle(PillButtonStyle(primary: false))
                         .accessibilityLabel("Take to \(nextDay): \(top.title)")
+                        .accessibilityInputLabels([nextWord, nextDay])
                         .accessibilityIdentifier("night.left.carry")
                 }
                 .labelStyle(TightLabelStyle())
@@ -182,39 +205,49 @@ struct LeftOverDeck: View {
         }
     }
 
-    private func pile(_ top: NightPlan.Past, palette: Tokens.Palette) -> some View {
-        let share = min(abs(moved.width) / LeftOverDeck.far, 1)
+    /// The top card and two behind it as edges. They are one list, so the next card is the same view as
+    /// it comes up to the top.
+    private func pile(_ items: [NightPlan.Past], palette: Tokens.Palette) -> some View {
+        let share = faded ? 1 : min(abs(moved.width) / SwipeRule.distance, 1)
         return ZStack {
-            // The next ones show as edges under it, and come up as it goes.
-            ForEach(Array(items.dropFirst().prefix(2).enumerated().reversed()), id: \.element.id) { item in
-                let depth = CGFloat(item.offset + 1) - (item.offset == 0 ? share : 0)
+            ForEach(Array(items.prefix(3).enumerated().reversed()), id: \.element.id) { item in
+                let isTop = item.offset == 0
+                let depth = isTop ? 0 : CGFloat(item.offset) - share
                 face(item.element, palette: palette)
+                    .overlay(alignment: moved.width > 0 ? .leading : .trailing) {
+                        if isTop { stamp(moved.width > 0 ? nextWord : "Not needed", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
+                    }
                     .scaleEffect(1 - 0.045 * depth)
-                    .offset(y: 9 * depth)
-                    .opacity(1 - 0.25 * Double(depth))
-                    .accessibilityHidden(true)
+                    .offset(x: isTop ? moved.width : 0, y: 9 * depth)
+                    .opacity(isTop && faded ? 0 : 1 - 0.25 * Double(depth))
+                    .rotationEffect(.degrees(isTop && !reduceMotion ? Double(moved.width) / 26 : 0), anchor: .bottom)
+                    .gesture(SidewaysPan(onChange: { if isTop { dragged($0) } }, onEnd: { ended(item.element, $0, $1) }))
+                    .allowsHitTesting(isTop)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHidden(!isTop)
+                    .accessibilityIdentifier(isTop ? "night.left.top" : "night.left.under")
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
-            face(top, palette: palette)
-                .overlay(alignment: moved.width > 0 ? .leading : .trailing) {
-                    Text(moved.width > 0 ? nextDay : "Not needed")
-                        .scaledFont(Tokens.Text.sm, weight: .semibold)
-                        .foregroundStyle(palette.buttonInk)
-                        .padding(.horizontal, Tokens.Space.s3)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(palette.button))
-                        .padding(Tokens.Space.s3)
-                        .opacity(Double(share))
-                        .accessibilityHidden(true)
-                }
-                .offset(moved)
-                .rotationEffect(.degrees(reduceMotion ? 0 : Double(moved.width) / 26), anchor: .bottom)
-                .gesture(SidewaysPan(onChange: { if !leaving { moved = CGSize(width: $0, height: 0) } }, onEnd: { ended(top, $0, $1) }))
-                .id(top.id)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("night.left.top")
         }
         .padding(.bottom, items.count > 1 ? 14 : 0)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A sync can take the card from under his finger: the next one starts in the middle.
+        .onChange(of: items.first?.id) {
+            guard !leaving else { return }
+            moved = .zero
+            armed = false
+        }
+    }
+
+    private func stamp(_ word: String, palette: Tokens.Palette) -> some View {
+        Text(word)
+            .scaledFont(Tokens.Text.sm, weight: .semibold)
+            .foregroundStyle(palette.buttonInk)
+            .padding(.horizontal, Tokens.Space.s3)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(palette.button))
+            .padding(Tokens.Space.s3)
+            .accessibilityHidden(true)
     }
 
     private func face(_ item: NightPlan.Past, palette: Tokens.Palette) -> some View {
@@ -222,11 +255,18 @@ struct LeftOverDeck: View {
         return HStack(spacing: Tokens.Space.s3) {
             AreaTile(symbol: Block.symbol(title: item.title, kind: item.kind, linkType: nil), area: area,
                      onFill: area != .neutral)
-            Text(item.title)
-                .scaledFont(Tokens.Text.md, weight: .medium)
-                .foregroundStyle(area.ink(palette))
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .scaledFont(Tokens.Text.md, weight: .medium)
+                    .foregroundStyle(area.ink(palette))
+                    .lineLimit(3)
+                if item.minutes > 0 {
+                    Text("\(BlockCard.kindWord(item.kind)) · \(TimelineLayout.durationText(minutes: item.minutes))")
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                        .foregroundStyle(area == .neutral ? palette.muted : area.ink(palette))
+                }
+            }
+            .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
         .padding(14)
@@ -234,27 +274,51 @@ struct LeftOverDeck: View {
         .background(RoundedRectangle(cornerRadius: RowCorners.outer, style: .continuous).fill(area.fill(palette)))
     }
 
-    private func ended(_ item: NightPlan.Past, _ distance: CGFloat, _ speed: CGFloat) {
+    private func dragged(_ distance: CGFloat) {
         guard !leaving else { return }
-        switch SwipeRule.outcome(distance: distance, speed: speed, right: true, left: true) {
-        case .right: fling(item, right: true)
-        case .left: fling(item, right: false)
-        case .none: withAnimation(Motion.settle(reduceMotion)) { moved = .zero }
+        moved = CGSize(width: distance, height: 0)
+        let counts = abs(distance) >= SwipeRule.distance
+        if counts != armed {
+            armed = counts
+            if counts { Haptics.play(.drop) }
         }
     }
 
-    private func fling(_ item: NightPlan.Past, right: Bool) {
+    private func ended(_ item: NightPlan.Past, _ distance: CGFloat, _ speed: CGFloat) {
+        guard !leaving else { return }
+        switch SwipeRule.outcome(distance: distance, speed: speed, right: true, left: true) {
+        case .right: fling(item, right: true, speed: speed)
+        case .left: fling(item, right: false, speed: -speed)
+        case .none:
+            armed = false
+            withAnimation(Motion.settle(reduceMotion)) { moved = .zero }
+        }
+    }
+
+    /// `speed` is the finger's, the way the card goes: it carries on at that.
+    private func fling(_ item: NightPlan.Past, right: Bool, speed: CGFloat = 0) {
         guard !leaving else { return }
         leaving = true
-        withAnimation(reduceMotion ? Motion.fade : .easeOut(duration: 0.24)) {
-            moved = CGSize(width: (right ? 1 : -1) * (width + 80), height: 0)
+        let end = width + 80
+        let flight: Animation = reduceMotion ? Motion.fade
+            : .interpolatingSpring(duration: 0.3, bounce: 0, initialVelocity: Motion.relativeSpeed(speed, distance: end - abs(moved.width)))
+        withAnimation(flight) {
+            if reduceMotion { faded = true } else { moved = CGSize(width: right ? end : -end, height: 0) }
         } completion: {
+            withAnimation(Motion.settle(reduceMotion)) { goneId = item.id }
+            moved = .zero
+            faded = false
+            armed = false
+            leaving = false
             // A sync can take it off the pile while it flies.
             if items.contains(where: { $0.id == item.id }) {
                 if right { onCarry(item) } else { onDrop(item) }
             }
-            moved = .zero
-            leaving = false
+            // Still there (it was turned down, or he undid it): back on the pile.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                if goneId == item.id { withAnimation(Motion.state(reduceMotion)) { goneId = nil } }
+            }
         }
     }
 }
@@ -325,6 +389,6 @@ struct NightTray: View {
             .accessibilityIdentifier("night.\(row.id).time")
         }
         .frame(width: 236)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(area.fill(palette)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(area.fill(palette)))
     }
 }

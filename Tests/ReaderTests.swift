@@ -92,4 +92,38 @@ final class ReaderTests: XCTestCase {
         let data = try JSONSerialization.data(withJSONObject: fixture)
         XCTAssertEqual(try JSONDecoder().decode(ShelvesResponse.self, from: data).shelves.count, 2)
     }
+
+    func testAChapterIsSentAgainOnlyWhenHeGetsFurther() {
+        func due(_ furthest: Double, after seconds: TimeInterval = 60, leaving: Bool = true, sent: Double = 0) -> Double? {
+            ReadPosition.toSend(furthest: furthest, seconds: seconds, leaving: leaving, sent: sent)
+        }
+        XCTAssertEqual(due(0.4), 0.4, "a link followed at 40%")
+        XCTAssertNil(due(0.4, sent: 0.4), "back and out again")
+        XCTAssertEqual(due(0.6, sent: 0.4), 0.6)
+        XCTAssertEqual(due(0.95, leaving: false, sent: 0.4), 1, "back and read to the end")
+        XCTAssertNil(due(1, sent: 1), "once is enough")
+        XCTAssertNil(due(1, after: 7))
+        XCTAssertNil(due(0.6, leaving: false))
+        XCTAssertNil(due(0.03))
+    }
+
+    func testHowFarDownANoteTheScreenIs() {
+        XCTAssertEqual(ReadPosition(bottom: 800, height: 4000).fraction, 0.2, accuracy: 0.001)
+        XCTAssertEqual(ReadPosition(bottom: 800, height: 300).fraction, 1)
+        XCTAssertEqual(ReadPosition(bottom: -20, height: 0).fraction, 0)
+        // The note taking the place of "Opening..." is a change, also at the same place.
+        XCTAssertNotEqual(ReadPosition(bottom: 800, height: 300), ReadPosition(bottom: 800, height: 4000))
+    }
+
+    @MainActor
+    func testClosingTheTimerKeepsTheBarAwayWhereTheScreenHidesIt() {
+        let bar = TabBarState()
+        bar.isHidden = true
+        bar.isUnderTimer = true
+        XCTAssertTrue(bar.hidesTabs)
+        bar.isUnderTimer = false
+        XCTAssertTrue(bar.hidesTabs, "an open workout still hides it")
+        bar.isHidden = false
+        XCTAssertFalse(bar.hidesTabs)
+    }
 }

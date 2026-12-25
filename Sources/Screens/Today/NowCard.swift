@@ -18,10 +18,15 @@ struct NowSummary: Equatable {
     /// Planned, not fixed blocks whose start has passed, other than the one on now: the ones
     /// Replan asks about.
     var missed: [String]
+    /// Blocks whose start has passed too, behind one he started: they wait until he ends it, and nothing
+    /// calls them missed.
+    var waiting: [String] = []
+    /// The block on now is one he started, or his timer runs on it.
+    var isHis = false
 
     /// A started block still counts as on now for this long past its end; after that he has most
     /// likely forgotten to end it.
-    static let longestOverrun: TimeInterval = 3 * 3600
+    static let longestOverrun: TimeInterval = WidgetSnapshot.longestOverrun
 
     /// A block is on now.
     var isCurrentLead: Bool {
@@ -29,31 +34,51 @@ struct NowSummary: Equatable {
         return false
     }
 
-    static func make(_ blocks: [Block], now: Date) -> NowSummary {
+    static func make(_ blocks: [Block], now: Date, timer: FocusTimerState? = nil) -> NowSummary {
         let day = blocks.compactMap { block -> (Block, Date, Date)? in
             guard let start = block.start, let end = block.end else { return nil }
             return (block, start, end)
         }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 < $1.1 }
         if day.isEmpty { return NowSummary(lead: .noPlan, missed: []) }
+        // The block his timer runs on is on now, whatever its planned time.
+        let timed = timer.flatMap { timer in
+            day.first { b, _, _ in
+                b.id == timer.blockId && !b.isFinished && b.kind != "fixed" && (!timer.isOver(at: now)
+                    || (b.state == Block.stateStarted && now < timer.endsAt.addingTimeInterval(longestOverrun)))
+            }
+        }
         // A block he started stays the one on now while it runs over; nothing asks for anything
-        // until he ends it (his rule, 23 Dec 2026).
-        let started = day.last { b, start, end in
-            b.state == Block.stateStarted && start <= now && now < end.addingTimeInterval(longestOverrun)
+        // until he ends it (his rule, 23 Dec 2026). A shift or a lecture ends when it ends.
+        let started = timed ?? day.last { b, start, end in
+            b.state == Block.stateStarted && b.kind != "fixed" && start <= now && now < end.addingTimeInterval(longestOverrun)
         }
         let current = started ?? day.first { !$0.0.isFinished && $0.1 <= now && now < $0.2 }
         let missed = day.filter { b, start, end in
             guard b.state == Block.statePlanned, b.kind != "fixed", start < now, b.id != current?.0.id else { return false }
             // Two at the same time: the other one still has time left.
             if current != nil, now < end { return false }
-            // Blocks waiting behind the one that runs over are not missed yet.
-            if let started { return start < started.1 }
+            // Blocks waiting behind the one that runs over, or that he started early, are not missed yet.
+            if let started { return start < (span(started.0, timer: timer)?.start ?? started.1) }
             return true
         }.map { $0.0.id }
-        if let current { return NowSummary(lead: .current(id: current.0.id), missed: missed) }
+        if let current {
+            let waiting = started == nil ? [] : day.filter { b, start, _ in
+                b.state == Block.statePlanned && b.kind != "fixed" && start < now && b.id != current.0.id && !missed.contains(b.id)
+            }.map { $0.0.id }
+            return NowSummary(lead: .current(id: current.0.id), missed: missed, waiting: waiting, isHis: started != nil)
+        }
         if let next = day.first(where: { !$0.0.isFinished && $0.1 > now }) {
             return NowSummary(lead: .next(id: next.0.id), missed: missed)
         }
         return NowSummary(lead: .dayDone, missed: missed)
+    }
+
+    /// When the block on now runs: its planned time, or its timer's once one runs on it, which can
+    /// have begun before or after that. A fixed block keeps its own time.
+    static func span(_ block: Block, timer: FocusTimerState?) -> (start: Date, end: Date)? {
+        guard let start = block.start, let end = block.end else { return nil }
+        guard let timer, timer.blockId == block.id, block.kind != "fixed" else { return (start, end) }
+        return (timer.startedAt < end ? min(start, timer.startedAt) : timer.startedAt, timer.endsAt)
     }
 
     /// The block the card shows, if any.
@@ -67,13 +92,13 @@ struct NowSummary: Equatable {
 
 /// The Now card: the one loud thing on Today. The block on now (or next) on a card lit from below
 /// in its area colour, with the time left as the one big number, its first step and Start and Done.
-/// A fixed block (a shift, a lecture) has no timer: it shows when it ends, and Done. Done floods the
-/// card with its light, closes it to a circle with a tick, and only then is the block done.
+/// A fixed block (a shift, a lecture) has no timer: it shows when it ends, and Done once it has begun.
+/// Done floods the card with its light, closes it to a circle with a tick, and only then is the block done.
 struct NowCard: View {
     let block: Block
     let isCurrent: Bool
     let now: Date
-    /// The timer running on this block: the number is then its clock, by the second.
+    /// The timer on this block: the number is then its clock, by the second, and the times are its own.
     var timer: FocusTimerState? = nil
     var onPrimary: () -> Void = {}
     var onDone: () -> Void = {}
@@ -88,6 +113,7 @@ struct NowCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
     @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 64
+    @ScaledMetric(relativeTo: .subheadline) private var tile: CGFloat = 34
     @State private var finish = Finish()
 
     /// How far the Done animation is.
@@ -104,7 +130,9 @@ struct NowCard: View {
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var isFixed: Bool { block.kind == "fixed" }
-    private var isRunning: Bool { block.state == Block.stateStarted }
+    private var isRunning: Bool { block.state == Block.stateStarted || timer != nil }
+    /// The times the card counts by.
+    private var span: (start: Date, end: Date)? { NowSummary.span(block, timer: isCurrent ? timer : nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -115,8 +143,11 @@ struct NowCard: View {
                 TimeWave(progress: Double(progress), ink: palette.ink)
                     .animation(Motion.state(reduceMotion), value: progress)
             }
-            buttons
-                .padding(.top, Tokens.Space.s1)
+            // A shift that has not begun has nothing to press: one slip would mark it all done.
+            if block.canBeDone(at: now) {
+                buttons
+                    .padding(.top, Tokens.Space.s1)
+            }
         }
         .opacity(finish.words)
         .foregroundStyle(palette.ink)
@@ -141,13 +172,16 @@ struct NowCard: View {
     private var surface: some View {
         let shape = ClosingShape(radius: NowCard.radius, closed: finish.closed)
         return AreaLight(area: block.area, level: level, flood: finish.flood, moving: isCurrent)
+            .animation(Motion.screen(reduceMotion), value: level)
             .clipShape(shape)
             .overlay {
                 shape.stroke(scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.04), lineWidth: 1)
                     .opacity(finish.words)
             }
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0 : 0.08), radius: 18, x: 0, y: 8)
-            .animation(Motion.screen(reduceMotion), value: level)
+            // The shadow of a still shape: under the moving light it was blurred again 24 times a second.
+            .background {
+                if scheme == .light { shape.fill(.white).shadow(color: .black.opacity(0.08), radius: 18, x: 0, y: 8) }
+            }
     }
 
     /// The light stands higher as the block goes on, and a little more while its timer runs.
@@ -160,12 +194,16 @@ struct NowCard: View {
 
     private var top: some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
-            AreaTile(symbol: block.symbol, area: block.area, size: 34)
+            AreaTile(symbol: block.symbol, area: block.area, size: min(tile, 48))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Tokens.Space.s2) { whenWords }
                 VStack(alignment: .leading, spacing: 0) { whenWords }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .scaledFont(15, relativeTo: .subheadline, digits: true)
+            // The title and the number carry the card at the largest sizes: these stay on their lines.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(kicker.left.isEmpty ? kicker.when : "\(kicker.when), \(kicker.left)")
             .accessibilityIdentifier("now.when")
@@ -182,8 +220,8 @@ struct NowCard: View {
     @ViewBuilder
     private var whenWords: some View {
         Text(isCurrent ? "Now" : "Next").fontWeight(.semibold)
-        if let start = block.start, let end = block.end {
-            Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))").foregroundStyle(palette.muted)
+        if let span {
+            Text("\(TimelineLayout.clock(span.start)) to \(TimelineLayout.clock(span.end))").foregroundStyle(palette.muted)
         }
     }
 
@@ -257,7 +295,7 @@ struct NowCard: View {
     }
 
     var countNow: Count? {
-        guard let start = block.start, let end = block.end else { return nil }
+        guard let (start, end) = span else { return nil }
         if !isCurrent {
             let wait = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
             return NowCard.length(wait, unit: "to go")
@@ -278,24 +316,23 @@ struct NowCard: View {
 
     /// ("Now, until 09:30", "24 min left") / ("Next, at 10:00", "in 40 min") / ("Now, until 15:00", "").
     var kicker: (when: String, left: String) {
-        guard let start = block.start, let end = block.end else { return (isCurrent ? "Now" : "Next", "") }
+        guard let (start, end) = span else { return (isCurrent ? "Now" : "Next", "") }
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
             if isFixed { return ("Now, until \(TimelineLayout.clock(end))", "") }
             if now >= end {
                 let over = Int(now.timeIntervalSince(end) / 60)
-                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(over) min over")
+                return ("Now, planned until \(TimelineLayout.clock(end))", over < 1 ? "Time's up" : "\(ReplanPlanner.lengthText(minutes: over)) over")
             }
-            return ("Now, until \(TimelineLayout.clock(end))", "\(TimelineLayout.minutesLeft(item, now: now)) min left")
+            return ("Now, until \(TimelineLayout.clock(end))", "\(ReplanPlanner.lengthText(minutes: TimelineLayout.minutesLeft(item, now: now))) left")
         }
         let minutes = max(0, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
-        let wait = minutes < 60 ? "in \(minutes) min" : "in \(ReplanPlanner.lengthText(minutes: minutes))"
-        return ("Next, at \(TimelineLayout.clock(start))", wait)
+        return ("Next, at \(TimelineLayout.clock(start))", "in \(ReplanPlanner.lengthText(minutes: minutes))")
     }
 
     /// How far through its time the block on now is.
     private var progress: CGFloat? {
-        guard isCurrent, let start = block.start, let end = block.end, end > start else { return nil }
+        guard isCurrent, let (start, end) = span, end > start else { return nil }
         return min(max(CGFloat(now.timeIntervalSince(start) / end.timeIntervalSince(start)), 0), 1)
     }
 
@@ -339,6 +376,7 @@ struct NowCard: View {
     private func end() {
         guard !finish.running else { return }
         if reduceMotion || isSnapshot {
+            Haptics.play(.done)
             onDone()
             return
         }
@@ -348,7 +386,9 @@ struct NowCard: View {
         withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.38).delay(0.12)) { finish.closed = 1 }
         withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.24).delay(0.4)) { finish.tick = 1 }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(760))
+            try? await Task.sleep(for: .milliseconds(640))
+            Haptics.play(.done)
+            try? await Task.sleep(for: .milliseconds(140))
             withAnimation(.easeIn(duration: 0.18)) { finish.gone = true }
             onDone()
             // The block stayed (the change was turned down): the card comes back.
@@ -404,13 +444,13 @@ struct TightLabelStyle: LabelStyle {
 }
 
 /// A pill on a row's card, for a block opened in the list or its steps. Primary: the button colour.
-/// Secondary: a wash of ink.
+/// Secondary: a wash of ink, or on a coloured card a pane of white, which keeps the words over 8:1.
 struct OnFillButtonStyle: ButtonStyle {
     let area: BlockArea
     var primary = true
 
     func makeBody(configuration: Configuration) -> some View {
-        PillButtonStyle(primary: primary).makeBody(configuration: configuration)
+        PillButtonStyle(primary: primary, pane: area == .neutral ? nil : .white.opacity(0.34)).makeBody(configuration: configuration)
     }
 }
 
@@ -494,7 +534,7 @@ struct StatusLine: View {
         .padding(.horizontal, Tokens.Space.s3)
         .padding(.vertical, Tokens.Space.s2)
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(palette.paper3))
+        .background(RoundedRectangle(cornerRadius: Tokens.Size.target / 2, style: .continuous).fill(palette.paper3))
         .contentShape(Rectangle())
     }
 }

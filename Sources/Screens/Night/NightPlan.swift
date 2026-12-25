@@ -45,6 +45,22 @@ enum NightPlan {
         DayMoves.nextFree(length: TimeInterval(minutes * 60), from: window.start, busy: busy, latest: window.end)
     }
 
+    /// A routine with a note of its own, not a to-do or a job.
+    static func isRoutine(_ block: Block, _ routines: RoutinesPayload) -> Bool {
+        block.linkType == "routine" && routines.routine(named: block.link, title: block.title)?.isRoutine == true
+    }
+
+    /// Where the server will put a block sent on to `day`: its first free time. Nil when there is no
+    /// room, or when that day has it already or gets it by itself (a routine).
+    static func opening(for block: Block, on day: String, held: [Block], busy: [DayMoves.Span],
+                        routines: RoutinesPayload, times: DayTimes, now: Date) -> DayMoves.Span? {
+        if isRoutine(block, routines) { return nil }
+        if block.linkType == "routine", held.contains(where: { $0.link == block.link }) { return nil }
+        let hours = window(day: day, wake: times.wake(day), sleep: times.sleep(day), now: now)
+        guard block.minutes > 0, let start = firstStart(minutes: block.minutes, window: hours, busy: busy) else { return nil }
+        return (start: start, end: start.addingTimeInterval(TimeInterval(block.minutes * 60)))
+    }
+
     /// Every free stretch long enough, in time order: the other times to choose from.
     static func openings(minutes: Int, window: Window, busy: [DayMoves.Span]) -> [DayMoves.Span] {
         let length = TimeInterval(minutes * 60)
@@ -113,6 +129,8 @@ enum NightPlan {
         let hasChunk: Bool
         /// A routine or a meal: tomorrow has its own.
         let comesBack: Bool
+        /// How long it was.
+        var minutes = 0
 
         /// The server moves only a planned block to the next day.
         var canCarry: Bool { state == "planned" && !comesBack }

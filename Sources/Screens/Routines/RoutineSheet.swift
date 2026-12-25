@@ -29,7 +29,7 @@ struct RoutineSheet: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(routine.map { $0.isRoutine ? $0.name : ($0.title ?? block.title) } ?? block.title)
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.routine")
@@ -53,9 +53,11 @@ struct RoutineSheet: View {
                         .foregroundStyle(palette.muted)
                         .accessibilityIdentifier("routine.allticked")
                 }
-                Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
-                    .buttonStyle(PillButtonStyle(primary: !isDone))
-                    .accessibilityIdentifier("routine.done")
+                if isDone || block.canBeDone(at: AppClock.now()) {
+                    Button(isDone ? "Not done" : doneTitle) { isDone ? onUndo(block.id) : onDone(block.id) }
+                        .buttonStyle(PillButtonStyle(primary: !isDone))
+                        .accessibilityIdentifier("routine.done")
+                }
                 if isRoutine, let rate = routine?.rate {
                     Text(rate.countLine)
                         .scaledFont(Tokens.Text.sm)

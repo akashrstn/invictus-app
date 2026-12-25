@@ -49,10 +49,14 @@ struct BlockCard: View {
     let role: Role
     let expanded: Bool
     let now: Date
-    /// Start is the screen's primary button only when no block is current.
+    /// On paper, Start is the primary button only when no block is current; on a colour it always is.
     var startIsPrimary = true
     /// The block has steps to tick (RoutinesPayload.hasSteps): it shows Steps.
     var hasSteps = false
+    /// Today's own word on which blocks are missed and which wait; nil: by the clock alone.
+    var summary: NowSummary? = nil
+    /// What a tap does, for VoiceOver; nil: it opens and closes.
+    var tapHint: String? = nil
     var actions = BlockCardActions()
     var onToggle: () -> Void = {}
 
@@ -72,9 +76,12 @@ struct BlockCard: View {
         case "recipe": return "Meal"
         case "routine": return "Routine"
         case "split": return "Gym"
-        default: break
+        default: return BlockCard.kindWord(block.kind)
         }
-        switch block.kind {
+    }
+
+    static func kindWord(_ kind: String) -> String {
+        switch kind {
         case "study": return "Study"
         case "health": return "Health"
         case "free": return "Free"
@@ -87,9 +94,23 @@ struct BlockCard: View {
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not done" : "Needed after all" }
     /// Its time has gone and he never started it.
-    private var isMissed: Bool {
+    var isMissed: Bool {
+        if let summary { return summary.missed.contains(block.id) }
+        return BlockCard.isMissed(block, now: now)
+    }
+
+    static func isMissed(_ block: Block, now: Date) -> Bool {
         guard block.state == Block.statePlanned, block.kind != "fixed", let end = block.end else { return false }
         return end <= now
+    }
+
+    /// Its time has come, behind the block he is still on.
+    var isWaiting: Bool { summary?.waiting.contains(block.id) ?? false }
+
+    /// What VoiceOver and the UI tests read after the title.
+    var spokenState: String {
+        if isMissed { return "missed" }
+        return isWaiting ? "waiting" : BlockCard.stateText(block.state)
     }
 
     /// One solid colour; a fixed block has no area, so it stays paper.
@@ -113,8 +134,9 @@ struct BlockCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("block.\(block.id)")
             .accessibilityLabel(block.title)
-            .accessibilityValue(BlockCard.stateText(block.state))
-            .accessibilityHint(timeText.map { "\($0). " } ?? "")
+            .accessibilityValue(spokenState)
+            .accessibilityHint(tapHint ?? (expanded ? "Closes it" : "Opens it"))
+            .modifier(SpokenFacts(time: timeText))
             .modifier(SwipesAsActions())
 
             if expanded {
@@ -139,10 +161,21 @@ struct BlockCard: View {
     /// "08:00 to 09:30", read by VoiceOver with the block.
     private var timeText: String? {
         guard let start = block.start, let end = block.end else { return nil }
-        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))" + (expanded ? ", tap to close" : ", tap to open")
+        return "\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))"
     }
 
-    /// "done", "not needed", "started" or "planned": what VoiceOver and the UI tests read.
+    /// Read out with hints off too: when it is.
+    private struct SpokenFacts: ViewModifier {
+        let time: String?
+
+        func body(content: Content) -> some View {
+            content
+                .accessibilityCustomContent(AccessibilityCustomContentKey(Text("Time"), id: "time"), time.map { Text($0) },
+                                            importance: .high)
+        }
+    }
+
+    /// The word beside a block: "done", "not needed", "started" or "planned".
     static func stateText(_ state: String) -> String {
         switch state {
         case Block.stateDone: return "done"
@@ -175,7 +208,7 @@ struct BlockCard: View {
     }
 
     private var underTitle: String {
-        if role == .current, let item { return "\(kindText) · \(TimelineLayout.minutesLeft(item, now: now)) min left" }
+        if role == .current, let item { return "\(kindText) · \(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left" }
         return block.start == nil ? kindText : "\(kindText) · \(TimelineLayout.durationText(minutes: block.minutes))"
     }
 
@@ -191,7 +224,8 @@ struct BlockCard: View {
                 .contentTransition(reduceMotion ? .opacity : .numericText())
                 .padding(.horizontal, landing != nil ? Tokens.Space.s2 : 0)
                 .background { if landing != nil { Capsule().fill(palette.button).padding(.vertical, -3) } }
-            let second = Text(isMissed && landing == nil ? "Missed" : TimelineLayout.clock(stop))
+            let word: String? = landing != nil ? nil : (isMissed ? "Missed" : (isWaiting ? "Waiting" : nil))
+            let second = Text(word ?? TimelineLayout.clock(stop))
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(isMissed && landing == nil ? Tokens.warningText(scheme) : softInk)
             let layout = stacked ? AnyLayout(HStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 2))
@@ -213,7 +247,7 @@ struct BlockCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             if role == .current, let item = item {
-                Text("\(TimelineLayout.minutesLeft(item, now: now)) min left, until \(TimelineLayout.clock(item.end))")
+                Text("\(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) left, until \(TimelineLayout.clock(item.end))")
                     .scaledFont(Tokens.Text.sm, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(ink)
@@ -227,20 +261,20 @@ struct BlockCard: View {
             }
             if hasSteps || block.linkType == "routine" {
                 Button("Steps") { actions.openRoutine(block.id) }
-                    .buttonStyle(OnFillButtonStyle(area: block.isFinished ? .neutral : block.area, primary: false))
+                    .buttonStyle(OnFillButtonStyle(area: isSolid ? block.area : .neutral, primary: false))
                     .accessibilityIdentifier("block.\(block.id).steps")
                     .accessibilityLabel("Steps: \(block.title)")
             }
-            buttons
+            if block.isFinished || block.canBeDone(at: now) { buttons }
         }
     }
 
     /// Start (or Open timer) and Done (a fixed block only Done); a finished block has the way back. Rescheduling and "not
     /// needed" are swipes on the card (SwipeCard). Two per row with labels that never shrink; one
-    /// per row at the largest text sizes. A fixed block has no timer, so only Done.
+    /// per row at the largest text sizes. A fixed block has no timer, so only Done, once it has begun.
     @ViewBuilder
     private var buttons: some View {
-        let area = block.isFinished ? BlockArea.neutral : block.area
+        let area = isSolid ? block.area : BlockArea.neutral
         if block.isFinished {
             Button(undoTitle) { actions.undo(block.id) }
                 .buttonStyle(OnFillButtonStyle(area: .neutral, primary: false))
@@ -260,12 +294,15 @@ struct BlockCard: View {
                             .accessibilityIdentifier("block.\(block.id).timer")
                     } else {
                         Button("Start") { actions.start(block.id) }
-                            .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary))
+                            .buttonStyle(OnFillButtonStyle(area: area, primary: startIsPrimary || isSolid))
                             .accessibilityIdentifier("block.\(block.id).start")
                     }
                     // N12: a meal block's Done reads "Ate it" (it also marks the meal plan).
                     let doneTitle = block.linkType == "recipe" ? "Ate it" : "Done"
-                    Button(doneTitle) { actions.done(block.id) }
+                    Button(doneTitle) {
+                        Haptics.play(.done)
+                        actions.done(block.id)
+                    }
                         .buttonStyle(OnFillButtonStyle(area: area, primary: false))
                         .accessibilityIdentifier("block.\(block.id).done")
                         .accessibilityLabel("\(doneTitle): \(block.title)")

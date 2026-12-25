@@ -24,6 +24,7 @@ final class AppModel {
 
     /// The Gym tab's data and the session being logged (N10).
     let gym: GymStore
+    let rest: GymRestTimer
     /// The Money tab's cached totals (N14). Fixture mode and unit tests keep nothing on disk.
     let money: MoneyStore
     /// The goals' cached minutes (the You page). Fixture mode and unit tests keep nothing on disk.
@@ -95,6 +96,9 @@ final class AppModel {
         self.undo = UndoCenter(lasts: options.fixtureServer ? .seconds(20) : .seconds(6))
 
         self.gym = GymStore(container: container)
+        // As the focus timer, but a fixture run keeps nothing either: one test's rest is not the next's.
+        let plain = options.fixtureServer || options.isUnitTestHost
+        self.rest = GymRestTimer(defaults: plain ? nil : UserDefaults.standard, systemFeatures: !plain)
 
         let context = container.mainContext
         let state = try? SyncState.current(in: context)
@@ -179,6 +183,7 @@ final class AppModel {
             Task { await capture.drain() }
         } else {
             engine?.sceneBecameInactive()
+            capture.saveUnsent()
         }
     }
 
@@ -197,12 +202,73 @@ final class AppModel {
     func startTimer(blockId: String) {
         if lockHoldsScreen { return }
         guard let block = (try? container.mainContext.fetch(FetchDescriptor<Block>()))?
-            .first(where: { $0.id == blockId }) else { return }
+            .first(where: { $0.id == blockId }), !block.isFinished,
+              // A shift or a lecture has no timer, whichever button or alert asked.
+              block.kind != "fixed" else { return }
+        let resuming = block.state == Block.stateStarted
         if block.state == Block.statePlanned {
             focus.actions?.start(blockId)
             Haptics.play(.start)
         }
-        focus.start(block: block)
+        focus.start(block: block, resuming: resuming)
+    }
+
+    // MARK: - Ending a block
+
+    /// Done, the same from Today, a block's steps and the timer's own screen: the timer on it stops, a
+    /// meal counts as eaten, and Undo puts back what was there.
+    func finishBlock(_ id: String) { end(id, as: .done(id)) }
+
+    /// Not needed, from the same places.
+    func removeBlock(_ id: String) { end(id, as: .notNeeded(id)) }
+
+    /// The timer that ran on the block he ended last, if one did: when it really ran, which can be away
+    /// from its planned time. Today asks by it what to do with the blocks it ran into.
+    @ObservationIgnored private(set) var endedTimer: FocusTimerState?
+
+    private func end(_ id: String, as intent: BlockIntent) {
+        guard let actions = focus.actions else { return }
+        let block = cachedBlock(id)
+        let running = focus.timer?.blockId == id ? focus.timer : nil
+        endedTimer = running
+        let wasStarted = block?.state == Block.stateStarted
+        let isDone = intent == .done(id)
+        if running == nil {
+            actions.perform(intent)
+        } else if isDone {
+            focus.done()
+        } else {
+            focus.notNeeded()
+        }
+        // Replaced by a sync a moment ago: nothing to name or put back.
+        guard let block else { return }
+        if isDone { markMeal(block, eaten: true) }
+        let title = block.title
+        undo.show(isDone ? "\(title) done" : "\(title) taken off the day", about: id) { [weak self] in
+            self?.putBack(id, wasStarted: wasStarted, timer: running)
+        }
+    }
+
+    /// Not done after all: planned again.
+    func reopenBlock(_ id: String) { putBack(id, wasStarted: false, timer: nil) }
+
+    private func putBack(_ id: String, wasStarted: Bool, timer: FocusTimerState?) {
+        guard let actions = focus.actions else { return }
+        let block = cachedBlock(id)
+        if let block, block.state == Block.stateDone { markMeal(block, eaten: false) }
+        // A Done is taken back first, on its card and its board too; then it is started as it was.
+        if !wasStarted || block?.state != Block.stateNotNeeded { actions.notDone(id) }
+        if wasStarted { actions.start(id) }
+        if let timer { focus.restore(timer) }
+    }
+
+    private func markMeal(_ block: Block, eaten: Bool) {
+        guard block.linkType == "recipe" else { return }
+        meals.ateFromBlock(day: block.day, recipe: block.link, title: block.title, done: eaten)
+    }
+
+    private func cachedBlock(_ id: String) -> Block? {
+        (try? container.mainContext.fetch(FetchDescriptor<Block>()))?.first { $0.id == id }
     }
 
     /// Sets a day's times (nil: back to the usual one). The server then moves what it should, and
@@ -241,6 +307,7 @@ final class AppModel {
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
+        stopEndedTimer()
         refreshSchedule()
     }
 
@@ -253,8 +320,15 @@ final class AppModel {
         refreshWaits = true
         Task { @MainActor [weak self] in
             self?.refreshWaits = false
+            self?.stopEndedTimer()
             self?.refreshSchedule()
         }
+    }
+
+    /// The laptop, or Plan tomorrow's list, ended the block the timer runs on.
+    private func stopEndedTimer() {
+        guard focus.timer != nil else { return }
+        focus.stopIfFinished((try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? [])
     }
 
     /// The alerts and the widget again, also when nothing they show has changed: with no signal there is
@@ -267,8 +341,8 @@ final class AppModel {
     }
 
     /// After a sync, and when a block or a day's times are changed here (online or not): the pending
-    /// notifications are rebuilt from the cached blocks (and the focus timer's end notification put
-    /// back), and the widget gets its new blocks.
+    /// notifications are rebuilt from the cached blocks (and the focus timer's and the gym rest's end
+    /// notifications put back), and the widget gets its new blocks.
     private func refreshSchedule() {
         let context = container.mainContext
         let blocks = (try? context.fetch(FetchDescriptor<Block>())) ?? []
@@ -278,30 +352,33 @@ final class AppModel {
         let settings = (try? context.fetch(FetchDescriptor<Setting>())) ?? []
         let dayTimes = DayTimes(rows: dayRows, settings: settings)
         let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first,
-                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()))
+                                  openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()),
+                                  queued: engine?.queue.plannedDays ?? [])
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
-                                                   known: known, dayTimes: dayTimes)
+                                                   known: known, dayTimes: dayTimes, timer: focus.timer)
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
             notifications.schedule(blocks: blocks, now: Date(), specialDates: night.specialDates,
                                    known: known, dayTimes: dayTimes)
             focus.rescheduleEnd()
+            rest.rescheduleEnd()
         }
         // The home screen widget's blocks (not when hosting unit tests).
         if !options.isUnitTestHost {
-            WidgetSync.write(blocks: blocks, now: Date())
+            WidgetSync.write(blocks: blocks, timer: focus.timer, now: Date())
         }
     }
 
     /// What the notifications and the widget are built from: each block's id, day, times, state,
     /// title, link and first step, the special dates, his wake times and bedtime reminders, what is
-    /// known about the days ahead, and today's day key (so a new day rebuilds them).
+    /// known about the days ahead, the timer's times, and today's day key (so a new day rebuilds them).
     @ObservationIgnored private var lastScheduleSignature: String?
 
     static func scheduleSignature(blocks: [Block], specialDates: [SpecialDate], now: Date,
                                   known: PlanKnowledge = PlanKnowledge(),
-                                  dayTimes: DayTimes = DayTimes()) -> String {
+                                  dayTimes: DayTimes = DayTimes(),
+                                  timer: FocusTimerState? = nil) -> String {
         let today = DayKey.key(for: now)
         let wakes = (0...NotificationPlan.dailyDays).map { dayTimes.wake(DayKey.key(today, addingDays: $0)) ?? "" }
         var parts = [today, known.through ?? "", known.openDay ?? ""] + wakes + known.plannedDays.sorted()
@@ -311,6 +388,7 @@ final class AppModel {
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
         for n in dayTimes.nudges(after: now) { parts.append("bed\u{1F}\(n.day)\u{1F}\(ISOTime.string(from: n.at))") }
+        if let timer { parts.append("timer\u{1F}\(timer.id)\u{1F}\(timer.totalMinutes)") }
         return parts.joined(separator: "\u{1E}")
     }
 
@@ -333,7 +411,9 @@ final class AppModel {
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
+        focus.onChange = { [weak self] in self?.refreshScheduleSoon() }
         let gymStore = gym
+        made.onTimers = { [weak self] rows in self?.focus.serverTimers(rows) }
         made.onGym = { payload in gymStore.serverUpdate(payload) }
         gym.perform = { [weak made] draft in made?.perform(draft) }
         money.fetch = { try await api.money() }
@@ -347,6 +427,7 @@ final class AppModel {
         made.queue.onRefused = { [weak self] draft, later in
             routineStore.refused(draft, later: later)
             mealStore.refused(draft, later: later)
+            self?.focus.refused(draft)
             // An Undo still on offer is for a change that never counted. No Undo is ever about a
             // timer or a gym session, and the app stops those by itself.
             if !["stop_timer", "end_gym_session"].contains(draft.type) { self?.undo.clear() }
@@ -365,6 +446,7 @@ final class AppModel {
         engine?.stopNetworkMonitor()
         engine = nil
         focus.actions = nil
+        focus.onChange = nil
         gym.perform = nil
         money.fetch = nil
         goals.fetch = nil

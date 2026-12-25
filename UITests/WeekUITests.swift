@@ -13,7 +13,7 @@ final class WeekUITests: XCTestCase {
 
     private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-nightLock", "on",
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "22:30", "-nightLock", "on",
                                "-lockClock", "22:30", "-lockInputs", WeekUITests.sundayInputs] + extra
         app.launch()
         return app

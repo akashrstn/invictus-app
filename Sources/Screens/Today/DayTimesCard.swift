@@ -76,25 +76,17 @@ struct DayTimesCard: View {
 
     // MARK: - Set
 
-    /// One row where it fits: with "8 h of sleep", else with only the "8 h", else on two rows.
+    /// One row where it fits, else the line under the two times.
     private func compact(_ book: DayTimes) -> some View {
-        let length = book.sleepLength(for: day, now: now)
-        // Tomorrow's times: the night meant is the one before them.
-        let words = day > DayKey.key(for: now) ? "of sleep tonight" : "of sleep"
-        return ViewThatFits(in: .horizontal) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: Tokens.Space.s2) {
                 pills(book)
                 Spacer(minLength: Tokens.Space.s1)
-                lengthText(length.map { "\($0) \(words)" }, book: book)
-            }
-            HStack(spacing: Tokens.Space.s2) {
-                pills(book)
-                Spacer(minLength: Tokens.Space.s1)
-                lengthText(length, book: book)
+                sleepLine(book).lineLimit(1)
             }
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 pills(book)
-                lengthText(length.map { "\($0) \(words)" }, book: book)
+                sleepLine(book).fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,13 +99,11 @@ struct DayTimesCard: View {
     }
 
     @ViewBuilder
-    private func lengthText(_ text: String?, book: DayTimes) -> some View {
-        if let text {
-            Text(text)
+    private func sleepLine(_ book: DayTimes) -> some View {
+        if let line = book.sleepLine(for: day, now: now) {
+            Text(line)
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(Tokens.Palette.for(scheme).muted)
-                .lineLimit(1)
-                .accessibilityLabel(book.sleepLine(for: day, now: now) ?? text)
                 .accessibilityIdentifier("times.line")
         }
     }

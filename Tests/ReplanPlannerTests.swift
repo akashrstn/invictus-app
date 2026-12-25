@@ -49,8 +49,15 @@ final class ReplanPlannerTests: XCTestCase {
         // Earliest 16:10. Module A is 90 min: 16:10-17:40 hits gym at 17:00, 18:00-19:30 hits
         // laundry, 19:00-20:30 hits the evening, so 21:30-23:00.
         XCTAssertEqual(entries[0].destination, .slot(start: time(21, 30), end: time(23, 0)))
-        // Lunch (30 min) goes after Module A, keeping his order, though 16:10 was free.
-        XCTAssertEqual(entries[1].destination, .slot(start: time(23, 0), end: time(23, 30)))
+        // Lunch (30 min) fits the gap before the gym, which Module A did not.
+        XCTAssertEqual(entries[1].destination, .slot(start: time(16, 10), end: time(16, 40)))
+    }
+
+    func testNowKeepsHisOrderWhereBothFit() {
+        let items = [item("first", (9, 0), (9, 30)), item("second", (9, 30), (9, 45)), item("gym", (17, 0), (18, 0))]
+        let p = planner(at: time(16, 0), items: items)
+        XCTAssertEqual(p.preview(p.defaultChoices()).map(\.destination),
+                       [.slot(start: time(16, 0), end: time(16, 30)), .slot(start: time(16, 30), end: time(16, 45))])
     }
 
     func testLaterAndKeepFreeOrHoldTime() {
@@ -113,6 +120,52 @@ final class ReplanPlannerTests: XCTestCase {
     func testEarliestRoundsUpToFiveMinutes() {
         XCTAssertEqual(planner(at: time(16, 7)).earliest, time(16, 10))
         XCTAssertEqual(planner(at: time(16, 10)).earliest, time(16, 10))
+        // 30 seconds on, the sheet still says 16:10 and the server still takes it, so a tap does too.
+        XCTAssertEqual(planner(at: time(16, 10).addingTimeInterval(30)).earliest, time(16, 10))
+    }
+
+    private func block(_ id: String, _ from: (Int, Int), _ to: (Int, Int), state: String = Block.statePlanned) -> Block {
+        Block(id: id, day: day, startAt: ISOTime.string(from: time(from.0, from.1)), endAt: ISOTime.string(from: time(to.0, to.1)),
+              title: id, kind: "study", state: state)
+    }
+
+    /// 11:05: the essay was missed, Lab is on now and not started. Lab is asked about and stays put.
+    func testTheBlockOnNowStaysUnlessHeMovesIt() {
+        let blocks = [block("essay", (9, 0), (10, 0)), block("lab", (11, 0), (12, 30))]
+        let p = ReplanPlanner.forDay(blocks, day: day, now: time(11, 5))
+        let choices = p.suggestedChoices()
+        XCTAssertEqual(choices, ["essay": .now, "lab": .keep])
+        let entries = p.preview(choices)
+        XCTAssertEqual(entries.map(\.destination), [.slot(start: time(12, 30), end: time(13, 30)), .stays])
+        XCTAssertEqual(p.reasonText(entries[1], in: entries), "Not missed yet. Nothing moves.")
+        // Not chosen yet, as when it begins while the sheet is open.
+        XCTAssertEqual(p.preview([:]), entries)
+        XCTAssertEqual(p.preview(["essay": .now, "lab": .now]).map(\.destination),
+                       [.slot(start: time(11, 5), end: time(12, 5)), .slot(start: time(12, 5), end: time(13, 35))])
+        // Once it is over it was missed like any other.
+        XCTAssertEqual(ReplanPlanner.forDay(blocks, day: day, now: time(12, 31)).suggestedChoices(), ["essay": .now, "lab": .now])
+    }
+
+    /// The essay of 09:00 is started at 15:00: Replan from its timer offers nothing before 16:00.
+    func testNowGoesAfterTheRunningTimer() {
+        let blocks = [block("essay", (9, 0), (10, 0), state: Block.stateStarted), block("reading", (12, 0), (12, 30)),
+                      block("email", (15, 0), (15, 20))]
+        let timer = FocusTimerState(id: "t", blockId: "essay", title: "essay", firstStep: nil, area: "education", areaHex: "#E3175B",
+                                    startedAt: time(15, 0).addingTimeInterval(-90), plannedMinutes: 60, extendedMinutes: 0)
+        let p = ReplanPlanner.forDay(blocks, day: day, now: time(15, 10), timer: timer)
+        let entries = p.preview(p.suggestedChoices())
+        XCTAssertEqual(entries.map(\.id), ["reading", "email"])
+        XCTAssertEqual(entries.map(\.destination), [.slot(start: time(16, 0), end: time(16, 30)), .slot(start: time(16, 30), end: time(16, 50))])
+        XCTAssertEqual(p.reasonText(entries[0], in: entries), "Right after essay.")
+    }
+
+    func testOnlyHisOwnChoicesComeBackWhenTheSheetOpensAgain() {
+        // At 11:05 Lab was on now and suggested to stay; he put the essay on Later and cancelled.
+        let then: [String: ReplanChoice] = ["essay": .now, "lab": .keep]
+        let left: [String: ReplanChoice] = ["essay": .later, "lab": .keep]
+        XCTAssertEqual(ReplanPlanner.reopened(["essay": .now, "lab": .now], earlier: left, suggestedThen: then),
+                       ["essay": .later, "lab": .now])
+        XCTAssertEqual(ReplanPlanner.reopened(["lab": .now], earlier: left, suggestedThen: then), ["lab": .now], "the essay is done")
     }
 
     func testMovesCarryWhatThePhoneSawAndTheNewSlot() throws {

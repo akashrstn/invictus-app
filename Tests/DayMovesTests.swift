@@ -45,7 +45,7 @@ final class DayMovesTests: XCTestCase {
                      DayMoves.Knot(y: 150, time: at(12))]
         XCTAssertEqual(DayMoves.time(at: 50, knots: knots), at(9, 30))
         XCTAssertEqual(DayMoves.time(at: 125, knots: knots), at(11))
-        XCTAssertEqual(DayMoves.time(at: -20, knots: knots), at(9))
+        XCTAssertEqual(DayMoves.time(at: -20, knots: knots), at(8, 40), "a minute a point above the first row too")
         XCTAssertEqual(DayMoves.time(at: 180, knots: knots), at(12, 30))
         XCTAssertNil(DayMoves.time(at: 10, knots: []))
     }
@@ -68,6 +68,33 @@ final class DayMovesTests: XCTestCase {
         XCTAssertFalse(DayPush.ranInto(rest, endedStart: at(11), now: at(12, 20)), "it ran over into free time")
         XCTAssertFalse(DayPush.ranInto([item("early", (8, 0), (8, 30))], endedStart: at(11), now: at(12, 40)),
                        "a block missed earlier is not this one's doing")
+    }
+
+    /// Measured by when it really ran, not by its slot alone.
+    func testItAsksAlsoWhenABlockRanAwayFromItsSlot() {
+        let day = [item("essay", (9, 0), (10, 0)), item("lab", (11, 0), (12, 30)), item("lunch", (12, 30), (13, 0))]
+        let slot = span((9, 0), (10, 0))
+        // On time and 20 minutes over, into nothing; then over Lab.
+        XCTAssertFalse(DayPush.shouldAsk(Array(day.dropFirst()), planned: slot, ran: slot, now: at(10, 20)))
+        XCTAssertTrue(DayPush.shouldAsk(Array(day.dropFirst()), planned: slot, ran: slot, now: at(11, 5)))
+        // The essay of 09:00 started at 11:00 and ended at 13:40: past its slot by more than 3 hours.
+        XCTAssertTrue(DayPush.shouldAsk(Array(day.dropFirst()), planned: slot, ran: span((11, 0), (12, 0)), now: at(13, 40)))
+        // Lab of 11:00 started at 08:45 and ended at 10:15, over the essay.
+        let early = [day[0], day[2]]
+        XCTAssertTrue(DayPush.shouldAsk(early, planned: span((11, 0), (12, 30)), ran: span((8, 45), (10, 15)), now: at(10, 15)))
+        XCTAssertFalse(DayPush.shouldAsk(early, planned: span((11, 0), (12, 30)), ran: span((11, 0), (12, 30)), now: at(12, 20)))
+        // The essay started at 11:20, in place of Lab that was due at 11:00; not over one missed before it.
+        XCTAssertTrue(DayPush.shouldAsk(Array(day.dropFirst()), planned: slot, ran: span((11, 20), (11, 30)), now: at(11, 30)))
+        XCTAssertEqual(DayPush.began(Array(day.dropFirst()), planned: slot, ran: span((11, 20), (11, 30))), at(11))
+        XCTAssertFalse(DayPush.shouldAsk([day[1]], planned: slot, ran: span((14, 0), (14, 10)), now: at(14, 10)))
+        // Forgotten, and ended in the evening.
+        XCTAssertFalse(DayPush.shouldAsk(day, planned: slot, ran: slot, now: at(13, 1)))
+    }
+
+    @MainActor
+    func testTheQuestionWritesLongTimesInHours() {
+        let push = DayPush(minutes: 75, moves: [DayPush.Move(id: "lunch", title: "Lunch", start: at(13), end: at(14))], unplaced: [])
+        XCTAssertEqual(RanOverSheet.detail(title: "Essay", push: push), "Essay went into Lunch, which is now 1 h 15 min late.")
     }
 
     func testPushingEverythingMovesEachByTheSameTimeAroundFixedBlocks() {

@@ -77,7 +77,7 @@ struct ReplanSheet: View {
     }
 
     private func binding(for id: String) -> Binding<ReplanChoice> {
-        Binding(get: { choices[id] ?? .now }, set: { choices[id] = $0 })
+        Binding(get: { choices[id] ?? planner.usualChoice(for: id) }, set: { choices[id] = $0 })
     }
 }
 
@@ -180,7 +180,7 @@ struct ChoicePicker: View {
                     Text(option.title)
                         .scaledFont(Tokens.Text.md, weight: .semibold)
                         .foregroundStyle(selected ? palette.buttonInk : palette.ink)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target - 6)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
                         .background {
                             if selected {
                                 Capsule().fill(palette.button)

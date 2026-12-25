@@ -21,6 +21,7 @@ struct DayRuler: View {
     @Query private var settings: [Setting]
     @State private var editing: ActionDraft.DayTimeField?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let ticks = 72
 
@@ -89,7 +90,7 @@ struct DayRuler: View {
             Text("\(Text("\(left)").foregroundStyle(palette.ink).fontWeight(.semibold)) left")
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                 .foregroundStyle(palette.muted)
-                .contentTransition(.numericText(value: Double(left)))
+                .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(left)))
                 .accessibilityLabel(left == 1 ? "1 block left" : "\(left) blocks left")
                 .accessibilityIdentifier("today.summary")
             Spacer(minLength: 0)

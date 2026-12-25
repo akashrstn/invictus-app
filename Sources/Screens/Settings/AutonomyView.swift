@@ -23,7 +23,7 @@ struct AutonomyView: View {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Autonomy")
-                        .scaledDisplay(Tokens.Text.xxl, digits: false)
+                        .scaledDisplay(Tokens.Text.xl, digits: false)
                         .foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("screen.autonomy")
