@@ -20,11 +20,12 @@ PERF = ["EvidenceUITests", "PerfUITests"]
 WARM_UP = "AWarmUpUITests"
 # Seconds measured on CI, only to balance the Macs. A class that is not here counts 45 s a test.
 SECONDS = {
-    "AutonomyActivityUITests": 116, "BlockActionsUITests": 107, "DayTimesUITests": 65, "FocusTimerUITests": 28,
-    "GoalsUITests": 36, "GymUITests": 173, "LaunchUITests": 11, "LockUITests": 161, "MealsUITests": 91,
-    "MoneyUITests": 51, "NightUITests": 448, "PairingUITests": 36, "QuickAddUITests": 144, "ReplanUITests": 42,
-    "RoutinesUITests": 104, "SearchUITests": 118, "SmallTasksUITests": 131, "StuckUITests": 51,
-    "TabShellUITests": 111, "TodayUITests": 60, "WeekUITests": 180,
+    "AutonomyActivityUITests": 107, "BlockActionsUITests": 210, "DayTimesUITests": 111, "FloatingRowUITests": 140,
+    "FocusTimerUITests": 187, "GoalsUITests": 121, "GymUITests": 311, "LaunchUITests": 12,
+    "LockUITests": 237, "MealsUITests": 127, "MoneyUITests": 68, "NightUITests": 582,
+    "PairingUITests": 19, "QuickAddUITests": 108, "ReplanUITests": 29, "RoutinesUITests": 69,
+    "SearchUITests": 84, "SmallTasksUITests": 118, "StuckUITests": 40, "TabShellUITests": 175,
+    "TodayUITests": 62, "WeekUITests": 97, "WelcomeBackUITests": 56,
 }
 UNIT_SECONDS = 115
 

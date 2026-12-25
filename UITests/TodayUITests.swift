@@ -69,7 +69,7 @@ final class TodayUITests: XCTestCase {
             report("the + menu did not open", in: app)
             XCTFail("the + menu did not open")
         }
-        row.tap()
+        row.tapWhenStill()
     }
 
     /// The You page from the round button on Today, then its Settings row, under the goals.
