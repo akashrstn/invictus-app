@@ -36,44 +36,6 @@ final class BlockActionsUITests: XCTestCase {
         waitFor("label BEGINSWITH 'Offline. 1 change'", status)
     }
 
-    // TEMPORARY (25 Dec): Add in the free slot once put nothing on the day, on the lighter simulator.
-    func testManyAddsLight() { manyAdds() }
-    func testManyAddsNormal() { manyAdds() }
-
-    private func manyAdds() {
-        continueAfterFailure = true
-        var lost: [String] = []
-        for round in 1...14 {
-            let app = XCUIApplication()
-            app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-resetState", "-fixtureClock", "07:45"]
-            app.launch()
-            let slot = app.buttons["today.free.15:45"]
-            guard slot.waitForExistence(timeout: 30) else { lost.append("round \(round): no slot"); continue }
-            TodayUITests.scrollTo(slot, in: app)
-            slot.tap()
-            let text = app.textFields["fill.text"]
-            guard text.waitForExistence(timeout: 20) else { lost.append("round \(round): no sheet"); continue }
-            let start = Date()
-            text.tap()
-            let keyboard = Date().timeIntervalSince(start)
-            text.typeText("Water the plants")
-            let add = app.buttons["fill.add"]
-            _ = add.waitForExistence(timeout: 20)
-            let tapped = Date()
-            add.tap()
-            let placed = TodayUITests.blockRows(in: app)
-                .matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
-            let there = placed.waitForExistence(timeout: 20)
-            print("ROUND \(round) keyboard \(Int(keyboard * 10)) add \(Int(Date().timeIntervalSince(tapped) * 10)) there \(there)")
-            if !there {
-                lost.append("round \(round): sheet \(app.staticTexts["screen.fill"].exists ? "still open" : "closed"), text \(text.exists ? "\(text.value ?? "")" : "gone")")
-                TodayUITests.report("add lost \(round)", in: app)
-            }
-            app.terminate()
-        }
-        XCTAssertEqual(lost, [], "adds that put nothing on the day")
-    }
-
     /// The gym block (17:00 to 18:00, free time from 15:45 before it), one touch after another in
     /// one launch: each is undone, so the next starts from the same day. The free slot's label is
     /// how the test reads the block's start, as its times are not read out on their own.
