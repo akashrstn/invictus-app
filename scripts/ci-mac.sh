@@ -125,8 +125,9 @@ run_tests() {
   if [[ "$1" == *EvidenceUITests* ]]; then
     echo "::group::Live Activity in the system log"
     xcrun simctl spawn "$UDID" log show --start "$BEGAN" --info --style compact --predicate \
-      'subsystem == "invictus.card" OR (process == "Invictus" AND subsystem BEGINSWITH[c] "com.apple.activitykit") OR (process == "liveactivitiesd" AND NOT category IN {"stateCapture", "syncEngine", "pushToken", "pushServer", "wake", "database"}) OR (process == "InvictusWidget" AND (messageType == error OR messageType == fault)) OR (process IN {"chronod", "SpringBoard"} AND subsystem BEGINSWITH[c] "com.apple.activitykit" AND category != "pushToken")' > build/live.log 2>&1
-    clean < build/live.log | tail -n 260
+      'subsystem == "invictus.card" OR process == "InvictusWidget" OR (process == "chronod" AND (eventMessage CONTAINS[c] "activity" OR eventMessage CONTAINS "invictus" OR messageType == error OR messageType == fault)) OR (process == "SpringBoard" AND messageType == error AND eventMessage CONTAINS "invictus")' > build/live.log 2>&1
+    # From the first card on, without the chatter of processes being watched.
+    sed -n '/invictus.card/,$p' build/live.log | grep -vE "runningboard|RunningBoard|apple.xpc|BoardServices|keep-alive|libxpc|pushToken|placeholder|replicat|cfprefsd|CFPrefsD" | clean | cut -c12-330 | head -n 420
     ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
     echo "::endgroup::"
   fi
