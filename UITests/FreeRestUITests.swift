@@ -20,7 +20,7 @@ final class FreeRestUITests: XCTestCase {
 
     /// The study block he is on comes off while the gym and the evening stay. One tap starts something from
     /// his interests; once it is done the day is calm again, and the study block can come back.
-    func testFreeTheRestStartSomethingAndBringItBack() {
+    func testFreeTheRestAndBringItBack() {
         let app = XCUIApplication()
         app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
         app.launch()
@@ -47,17 +47,9 @@ final class FreeRestUITests: XCTestCase {
         waitGone(title)
         XCTAssertFalse(button.exists)
 
-        let idea = app.buttons["feel.start.guitar-02"]
-        TodayUITests.scrollTo(idea, in: app)
-        XCTAssertTrue(idea.label.contains("45 Min"), idea.label)
-        idea.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 20))
-        app.buttons["timer.close"].tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
-        XCTAssertEqual(title.label, "Guitar: second chord shape")
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND identifier ENDSWITH '.done'")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["rest.title"].waitForExistence(timeout: 20), "calm again")
-        XCTAssertFalse(idea.exists, "done, so not offered again")
+        // Akash paused When You Feel Like It on 28 Dec (FeelLikeItList.isShown): it must not be offered.
+        // The steps that started something from it are in this file's history, for when it comes back.
+        XCTAssertFalse(app.buttons["feel.start.guitar-02"].exists, "the paused list stays away")
 
         let back = app.buttons["rest.back"]
         TodayUITests.scrollTo(back, in: app)

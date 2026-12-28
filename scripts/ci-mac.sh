@@ -120,6 +120,15 @@ run_tests() {
     fi
     break
   done
+  # The Live Activity is drawn by other processes, so why it stayed empty is only in the system's log.
+  if [[ "$1" == *EvidenceUITests* ]]; then
+    echo "::group::Live Activity in the system log"
+    xcrun simctl spawn "$UDID" log show --last 40m --info --style compact --predicate \
+      'process BEGINSWITH "InvictusWidget" OR ((process == "chronod" OR process == "liveactivitiesd" OR process == "SpringBoard" OR process == "Invictus") AND (eventMessage CONTAINS[c] "FocusActivity" OR eventMessage CONTAINS[c] "invictus.widget" OR subsystem == "com.apple.activitykit" OR subsystem == "com.apple.ActivityKit"))' 2>&1 \
+      | clean | awk '!seen[substr($0,30)]++' | head -n 400
+    ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
+    echo "::endgroup::"
+  fi
   [ "$st" = 0 ] && exit 0
   grep -n -B45 -A100 "screen missing" build/test.log | clean | head -n 190
   xcrun xcresulttool get test-results summary --path "build/Tests-$try.xcresult" 2>&1 | clean | head -n 120
