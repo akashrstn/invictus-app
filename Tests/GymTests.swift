@@ -302,6 +302,10 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Set 1 of Cable row")
         gym.log(exercise: "Cable row", setNo: 1, reps: 8, weight: 50, split: "Pull")
         XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Set 3 of Cable row")
+        let next = try XCTUnwrap(gym.nextSet(after: row, in: pull))
+        XCTAssertEqual(next.setNo, 3)
+        XCTAssertEqual(next.slot, row.key)
+        XCTAssertTrue(next.load.hasPrefix("50 kg × "), "the weight he has just lifted: \(next.load)")
         gym.log(exercise: "Cable row", setNo: 3, reps: 8, weight: 50, split: "Pull")
         XCTAssertEqual(gym.whatIsNext(after: row, in: pull), "Weighted chin-up")
         for slot in pull.slots.dropFirst() {

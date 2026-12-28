@@ -28,10 +28,18 @@ struct LightHue {
 
         var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 
+        /// "#RRGGBB", for the widget.
+        var hex: String {
+            String(format: "#%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
+        }
+
         static let white = Tone(0xFFFFFF)
     }
 
     let deep: Tone, main: Tone, light: Tone, side: Tone
+
+    /// As the widget and the Live Activity take it.
+    var hexes: [String] { [deep, main, light, side].map(\.hex) }
 }
 
 extension LightHue {
@@ -48,6 +56,8 @@ extension BlockArea {
         case .faith: return LightHue(deep: .init(0x3B1B8C), main: .init(0xA585FA), light: .init(0xE6D6FF), side: .init(0x726EFF))
         case .interests: return LightHue(deep: .init(0x043F55), main: .init(0x0CA3A9), light: .init(0x7DF5DC), side: .init(0x3FAFF3))
         case .free: return LightHue(deep: .init(0x03453F), main: .init(0x08C6AB), light: .init(0xA5FFE4), side: .init(0x3FAFF3))
+        case .adventures: return LightHue(deep: .init(0x24148F), main: .init(0x726EFF), light: .init(0xC3B4FF), side: .init(0x3FAFF3))
+        case .applications: return LightHue(deep: .init(0x3B1B8C), main: .init(0xA585FA), light: .init(0xE6D6FF), side: .init(0x726EFF))
         case .neutral: return LightHue(deep: .init(0x262A3A), main: .init(0x8089A8), light: .init(0xD5DAEA), side: .init(0x9A93C8))
         }
     }

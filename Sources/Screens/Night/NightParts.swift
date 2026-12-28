@@ -55,7 +55,7 @@ struct NightRow: Identifiable {
 
     /// A board's piece has its area's colour; a to-do has none.
     var area: BlockArea {
-        if case .chunk(let chunk) = source { return Block.areaFor(kind: chunk.kind, linkType: nil) }
+        if case .chunk(let chunk) = source { return Block.areaFor(kind: chunk.kind, linkType: nil, board: chunk.boardId) }
         return .neutral
     }
 

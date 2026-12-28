@@ -1,6 +1,6 @@
 import XCTest
 
-/// "Free the rest of today" at 16:10, with the gym at 17:00 and a free evening after it.
+/// "Free the rest of today" at 08:20, on a study block, with a shift, the gym and a free evening to come.
 final class FreeRestUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -18,23 +18,23 @@ final class FreeRestUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, line: line)
     }
 
-    /// The gym comes off, the daily routine and the evening stay, and the missed meal stops asking;
-    /// one button brings the gym back.
+    /// The study block he is on comes off while the gym and the evening stay. One tap starts something from
+    /// his interests; once it is done the day is calm again, and the study block can come back.
     func testFreeTheRestAndBringItBack() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
         app.launch()
 
         let title = app.staticTexts["now.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 30))
-        XCTAssertEqual(title.label, "Gym: upper body")
-        XCTAssertTrue(app.buttons["today.replan"].exists, "the meal at 15:15 was missed")
+        XCTAssertEqual(title.label, "Module A: read chapter 2")
 
         let button = app.buttons["today.freeRest"]
         TodayUITests.scrollTo(button, in: app)
         button.tap()
         XCTAssertTrue(app.staticTexts["screen.freeRest"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Keep Gym: upper body"].exists, "work comes off by itself")
+        XCTAssertTrue(app.buttons["Keep Module A: read chapter 2"].exists, "work comes off by itself")
+        XCTAssertTrue(app.buttons["Take Off Gym: upper body"].exists, "hobbies stay")
         XCTAssertTrue(app.buttons["Take Off Free evening"].exists, "free time stays")
         Thread.sleep(forTimeInterval: 1.0)
         FreeRestUITests.slide(in: app)
@@ -42,17 +42,20 @@ final class FreeRestUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["rest.title"].waitForExistence(timeout: 20))
         let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.staticTexts["rest.title"])
         XCTAssertEqual(XCTWaiter.wait(for: [seen], timeout: 20), .completed, "the page goes up to the card")
-        // The laundry is part of a routine he does every day, so it stays.
-        XCTAssertEqual(app.staticTexts["rest.next"].label, "Next is Laundry and tidy up at 18:30.")
+        let next = app.staticTexts["rest.next"]
+        XCTAssertEqual(next.label, "Next is Shift at Example Cafe at 10:00.")
         waitGone(title)
-        waitGone(app.buttons["today.replan"])
         XCTAssertFalse(button.exists)
+
+        // Akash paused When You Feel Like It on 28 Dec (FeelLikeItList.isShown): it must not be offered.
+        // The steps that started something from it are in this file's history, for when it comes back.
+        XCTAssertFalse(app.buttons["feel.start.guitar-02"].exists, "the paused list stays away")
 
         let back = app.buttons["rest.back"]
         TodayUITests.scrollTo(back, in: app)
         back.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 20))
-        XCTAssertEqual(title.label, "Gym: upper body")
+        XCTAssertEqual(title.label, "Module A: read chapter 2")
         XCTAssertTrue(button.exists)
     }
 }

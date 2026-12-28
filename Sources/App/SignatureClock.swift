@@ -51,13 +51,9 @@ struct SignatureClock: Equatable {
 
     // MARK: - Where the expiry comes from
 
-    /// The `ExpirationDate` in an embedded.mobileprovision: a plist wrapped in a CMS signature.
+    /// The `ExpirationDate` in an embedded.mobileprovision.
     static func expiry(fromProvision data: Data) -> Date? {
-        guard let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return nil }
-        let xml = data.subdata(in: start.lowerBound..<end.upperBound)
-        let plist = try? PropertyListSerialization.propertyList(from: xml, options: [], format: nil)
-        return (plist as? [String: Any])?["ExpirationDate"] as? Date
+        Provision.plist(data)?["ExpirationDate"] as? Date
     }
 
     /// No profile: the executable's modification date (the install or refresh) plus 7 days.

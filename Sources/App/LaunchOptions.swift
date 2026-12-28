@@ -23,6 +23,8 @@ struct LaunchOptions: Equatable {
     var fixtureClock: String?
     /// `-scheme light|dark`: forces the colour scheme (screenshots).
     var scheme: String?
+    /// `-liveCard`: fixture mode puts the card on the Lock Screen too. Off, or it would lie over the tests' buttons.
+    var liveCard: Bool
 
     init(arguments: [String], environment: [String: String]) {
         fixtureServer = arguments.contains("-fixtureServer")
@@ -40,6 +42,7 @@ struct LaunchOptions: Equatable {
         nightLock = LaunchOptions.value(after: "-nightLock", in: arguments)
         fixtureClock = LaunchOptions.value(after: "-fixtureClock", in: arguments)
         scheme = LaunchOptions.value(after: "-scheme", in: arguments)
+        liveCard = arguments.contains("-liveCard")
     }
 
     /// The argument that follows a flag, if any.

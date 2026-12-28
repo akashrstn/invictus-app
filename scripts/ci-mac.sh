@@ -94,6 +94,7 @@ run_tests() {
   # Tests see SNAPSHOT_DIR and PERF (xcodebuild passes TEST_RUNNER_* through without the prefix).
   export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
   [ -z "${PERF:-}" ] || export TEST_RUNNER_PERF=1
+  BEGAN=$(date "+%Y-%m-%d %H:%M:%S")
   # Once more only when the runner failed to start or the simulator's system stopped answering, never
   # when a check of the app failed.
   for try in 1 2; do
@@ -121,6 +122,16 @@ run_tests() {
     break
   done
   [ "$st" = 0 ] && exit 0
+  # The Live Activity is drawn by other processes, so why it stayed empty is only in the system's log.
+  if [[ "$1" == *EvidenceUITests* ]]; then
+    echo "::group::Live Activity in the system log"
+    xcrun simctl spawn "$UDID" log show --start "$BEGAN" --info --style compact --predicate \
+      'subsystem == "invictus.card" OR process == "InvictusWidget" OR (process == "chronod" AND (eventMessage CONTAINS[c] "activity" OR eventMessage CONTAINS "invictus" OR messageType == error OR messageType == fault)) OR (process == "SpringBoard" AND messageType == error AND eventMessage CONTAINS "invictus")' > build/live.log 2>&1
+    # From the first card on, without the chatter of processes being watched.
+    sed -n '/invictus.card/,$p' build/live.log | grep -E "^[0-9-]+ [0-9:.]+ +(Df|E |F |I |A )" | grep -vE "ExtensionManager|Sending activity changes|Adding descriptor for changed [a-z]+ extension|runningboard|RunningBoard|apple.xpc|BoardServices|keep-alive|libxpc|pushToken|placeholder|replicat|cfprefsd|CFPrefsD" | clean | cut -c12-420 | head -n 420
+    ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
+    echo "::endgroup::"
+  fi
   grep -n -B45 -A100 "screen missing" build/test.log | clean | head -n 190
   xcrun xcresulttool get test-results summary --path "build/Tests-$try.xcresult" 2>&1 | clean | head -n 120
   context build/test.log

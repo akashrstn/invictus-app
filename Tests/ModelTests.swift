@@ -188,6 +188,19 @@ final class ModelTests: XCTestCase {
         XCTAssertLessThan(quick, slow)
     }
 
+    func testABlockSaysWhichModuleItIsFromAndRoutineOnce() {
+        func block(_ title: String, _ link: String = "none", lane: String? = nil) -> Block {
+            Block(id: "x", day: "2027-01-12", startAt: "", endAt: "", title: title, kind: "study", linkType: link, lane: lane)
+        }
+        XCTAssertEqual(block("CW1: read the brief", lane: "DEMO0001 Module A").place, "DEMO0001")
+        XCTAssertEqual(block("Next chord", lane: "Guitar").place, "Guitar")
+        XCTAssertNil(block("Module A: read chapter 2").place)
+        XCTAssertEqual(block("Medication and Supplements Routine", "routine").titleWithoutKind, "Medication and Supplements")
+        XCTAssertEqual(block("Morning", "routine").titleWithoutKind, "Morning")
+        XCTAssertEqual(block("Routine", "routine").titleWithoutKind, "Routine")
+        XCTAssertEqual(block("Plan a new routine").titleWithoutKind, "Plan a new routine", "only a routine's own name")
+    }
+
     func testBlockArea() {
         func area(_ kind: String, _ linkType: String = "none") -> BlockArea {
             Block(id: "x", day: "2027-01-12", startAt: "", endAt: "", title: "t",
@@ -201,6 +214,15 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(area("health", "recipe"), .free)
         XCTAssertEqual(area("health", "split"), .free)
         XCTAssertEqual(area("something new"), .neutral)
+        // A card's block goes by its board first (Akash, 23 Dec 2026), as on the laptop.
+        func board(_ board: String?, _ kind: String) -> BlockArea {
+            Block(id: "x", day: "2027-01-12", startAt: "", endAt: "", title: "t", kind: kind, board: board).area
+        }
+        XCTAssertEqual(board("adventures", "life"), .adventures)
+        XCTAssertEqual(board("applications", "study"), .applications)
+        XCTAssertEqual(board("education", "life"), .education)
+        XCTAssertEqual(board("routines", "health"), .free)
+        XCTAssertEqual(board(nil, "life"), .interests)
     }
 
     func testDayKeyRunsFromFourToFour() throws {

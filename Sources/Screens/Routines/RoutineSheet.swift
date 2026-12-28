@@ -40,6 +40,13 @@ struct RoutineSheet: View {
                         .buttonStyle(TextButtonStyle())
                         .accessibilityIdentifier("routine.close")
                 }
+                if let place = block.lane {
+                    Text(place)
+                        .scaledFont(Tokens.Text.md, weight: .medium)
+                        .foregroundStyle(palette.ink)
+                        .padding(.top, -Tokens.Space.s3)
+                        .accessibilityIdentifier("routine.place")
+                }
                 if let start = block.start, let end = block.end {
                     Text("\(TimelineLayout.clock(start)) to \(TimelineLayout.clock(end))")
                         .scaledFont(Tokens.Text.sm, weight: .semibold)

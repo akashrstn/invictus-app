@@ -54,6 +54,12 @@ final class AppModel {
         if !lockHoldsScreen { planTomorrowRequested = true }
     }
 
+    /// Log Set on the card: the Gym tab opens on this set and puts it back to nil.
+    var gymRequest: GymNextSet?
+
+    /// The card on the Lock Screen and in the Dynamic Island; nil in tests that do not ask for it.
+    private let card: LiveCard?
+
     /// The tab in front is Gym, which is dark in both appearances. Set by TabShell.
     var showsDarkTab = false
 
@@ -74,7 +80,8 @@ final class AppModel {
             self.notifications = (options.fixtureServer || options.isUnitTestHost)
                 ? nil : NotificationScheduler(center: SystemNotificationCenter())
         }
-        // No Live Activity or notification in fixture mode or unit tests; nothing kept in unit tests.
+        self.card = options.isUnitTestHost || (options.fixtureServer && !options.liveCard) ? nil : LiveCard()
+        // No notification in fixture mode or unit tests; nothing kept in unit tests.
         self.focus = FocusTimerController(defaults: options.isUnitTestHost ? nil : UserDefaults.standard,
                                           systemFeatures: !(options.fixtureServer || options.isUnitTestHost))
         // Unit tests and fixture runs keep their captures in a folder of their own, emptied at
@@ -113,6 +120,7 @@ final class AppModel {
         }
         try? context.save()
         serverAddress = state?.serverURL
+        rest.onChange = { [weak self] in self?.refreshCardSoon() }
 
         if tokens.token != nil, let text = serverAddress, let url = URL(string: text) {
             startEngine(url)
@@ -165,6 +173,7 @@ final class AppModel {
         tokens.clear()
         money.set(nil)
         goals.set(nil)
+        card?.show(CardPlan())
         let context = container.mainContext
         if let state = try? SyncState.current(in: context) {
             state.deviceId = nil
@@ -179,6 +188,7 @@ final class AppModel {
         if isActive {
             engine?.sceneBecameActive()
             rebuildSchedule()
+            refreshCard()
             // The share sheet or the capture intent may have left captures in the outbox.
             Task { await capture.drain() }
         } else {
@@ -211,6 +221,89 @@ final class AppModel {
             Haptics.play(.start)
         }
         focus.start(block: block, resuming: resuming)
+    }
+
+    // MARK: - The card and the widget
+
+    /// A button on the card or a widget, pressed with the app shut or not. It stays awake until the card
+    /// shows the change and, for a few seconds, for the server to hear of it; the queue keeps it if not.
+    func press(_ press: CardPress, blockId: String, step: Int) async {
+        switch press {
+        case .start: startTimer(blockId: blockId)
+        case .done: finishFromCard(blockId)
+        case .more: if (focus.timer?.blockId ?? "") == blockId { focus.extend() }
+        case .next: tickFromCard(blockId, step: step)
+        case .skip: rest.stop()
+        }
+        refreshSchedule()
+        refreshCard()
+        await card?.settle()
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if engine?.isSyncing != true { break }
+        }
+    }
+
+    /// The card can be older than the day: a block ended elsewhere is left as it is.
+    private func finishFromCard(_ id: String) {
+        if id.isEmpty {
+            focus.done()
+        } else if let block = cachedBlock(id), !block.isFinished {
+            finishBlock(id)
+        }
+    }
+
+    /// Next: this step ticked. After the last one, or the one that does the block's Done, the block is done.
+    private func tickFromCard(_ id: String, step: Int) {
+        guard let block = cachedBlock(id), !block.isFinished, let info = routines.payload.steps(for: block),
+              info.steps.indices.contains(step - 1) else { return }
+        if !routines.isTicked(routine: info.name, day: block.day, step: step) {
+            routines.toggle(routine: info, day: block.day, step: step)
+        }
+        if info.doneStep == step || routines.tickedCount(info, day: block.day) == info.steps.count { finishBlock(id) }
+    }
+
+    /// A tap on the card or a widget, not on a button.
+    func open(_ url: URL) {
+        switch CardLink(url) {
+        case .timer: if focus.timer != nil { focus.isPresented = true }
+        case .log:
+            focus.close()
+            gymRequest = rest.rest?.set
+        case .add: CaptureIntentBridge.requestOpen()
+        case nil: break
+        }
+    }
+
+    @ObservationIgnored private var cardWaits = false
+
+    /// A step ticked, a rest begun: one refresh for all that changes in one go.
+    private func refreshCardSoon() {
+        if cardWaits { return }
+        cardWaits = true
+        Task { @MainActor [weak self] in
+            self?.cardWaits = false
+            self?.refreshCard()
+        }
+    }
+
+    private func refreshCard() {
+        guard let card, isPaired else { return }
+        let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
+        let plan = CardPlan.make(
+            blocks: blocks, timer: focus.timer, rest: rest.rest,
+            light: { [gym] split in
+                GymAccent.light(for: split, index: gym.payload.splits.firstIndex { $0.name == split } ?? 0).hexes
+            },
+            now: AppClock.now(),
+            steps: { [routines] block in
+                routines.payload.steps(for: block).map { info in
+                    CardPlan.Steps(info: info, ticked: Set((1...max(1, info.steps.count)).filter {
+                        routines.isTicked(routine: info.name, day: block.day, step: $0)
+                    }))
+                }
+            })
+        card.show(plan.shifted(by: -AppClock.offset))
     }
 
     // MARK: - Ending a block
@@ -333,6 +426,7 @@ final class AppModel {
         if capture.waiting > 0 { Task { await capture.drain() } }
         stopEndedTimer()
         refreshSchedule()
+        refreshCard()
     }
 
     @ObservationIgnored private var refreshWaits = false
@@ -346,6 +440,7 @@ final class AppModel {
             self?.refreshWaits = false
             self?.stopEndedTimer()
             self?.refreshSchedule()
+            self?.refreshCard()
         }
     }
 
@@ -444,7 +539,10 @@ final class AppModel {
         goals.fetch = { try await api.goals() }
         let routineStore = routines
         made.onRoutines = { payload in routineStore.serverUpdate(payload) }
-        routines.perform = { [weak made] draft in made?.perform(draft) }
+        routines.perform = { [weak self, weak made] draft in
+            made?.perform(draft)
+            self?.refreshCardSoon()
+        }
         let mealStore = meals
         made.onMeals = { payload in mealStore.serverUpdate(payload) }
         meals.perform = { [weak made] draft in made?.perform(draft) }

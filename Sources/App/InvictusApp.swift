@@ -26,6 +26,7 @@ struct InvictusApp: App {
             UserDefaults.standard.removeObject(forKey: DayTimesKeys.kept)
             UserDefaults.standard.removeObject(forKey: TodayView.backAwayKey)
             UserDefaults.standard.removeObject(forKey: FreedDay.key)
+            UserDefaults.standard.removeObject(forKey: LiveCard.shownKey)
         }
         let container = AppStore.makeContainer(options: options)
         let tokens = TokenStore(useKeychain: !options.isUnitTestHost)
@@ -40,6 +41,9 @@ struct InvictusApp: App {
         responder.onStartTimer = { [weak model] blockId in model?.startTimer(blockId: blockId) }
         responder.onOpenNight = { [weak model] in model?.requestPlanTomorrow() }
         UNUserNotificationCenter.current().delegate = responder
+        CardButtons.pressed = { [weak model] press, blockId, step in
+            await model?.press(press, blockId: blockId, step: step)
+        }
     }
 
     var body: some Scene {
@@ -73,6 +77,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.scenePhaseChanged(phase)
         }
+        .onOpenURL { model.open($0) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             model.clockChanged()
         }

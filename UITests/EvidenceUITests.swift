@@ -75,6 +75,47 @@ final class EvidenceUITests: XCTestCase {
         }
     }
 
+    /// The card outside the app: in the island, held open, and on the Lock Screen.
+    /// Read it on the macos-26 Macs: on the Intel ones the simulator leaves the island empty (28 Dec 2026).
+    func testLiveCard() {
+        let app = launch(clock: "08:20", scheme: "dark", extra: ["-liveCard"])
+        let start = PerfUITests.timerButton(in: app)
+        guard start.waitForExistence(timeout: 10) else { return XCTFail("nothing to start") }
+        start.tap()
+        _ = app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 10)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // The first drawing by the widget's own process takes a slow simulator many seconds.
+        Thread.sleep(forTimeInterval: 25)
+        shot("live-1-island")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 4)
+        shot("live-2-open")
+        XCUIDevice.shared.press(.home)
+        let lock = NSSelectorFromString("pressLockButton")
+        if XCUIDevice.shared.responds(to: lock) {
+            XCUIDevice.shared.perform(lock)
+            Thread.sleep(forTimeInterval: 2)
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 3)
+            shot("live-3-locked")
+            let done = springboard.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 20) {
+                done.tap()
+                Thread.sleep(forTimeInterval: 5)
+                shot("live-4-done")
+            } else {
+                XCTFail("the card has no button")
+            }
+        }
+        app.activate()
+        Thread.sleep(forTimeInterval: 3)
+        shot("live-5-back")
+        XCTAssertFalse(app.descendants(matching: .any)["timer.screen"].exists, "Done on the card ended the block")
+        app.terminate()
+    }
+
     /// Back after some quiet days, in the gap before the gym.
     func testWelcomeBack() {
         for scheme in ["light", "dark"] {
@@ -87,7 +128,7 @@ final class EvidenceUITests: XCTestCase {
     /// Free the rest of today: the button, the sheet and the calm card.
     func testFreeRest() {
         for scheme in ["light", "dark"] {
-            let app = launch(clock: "16:10", scheme: scheme)
+            let app = launch(clock: "08:20", scheme: scheme)
             shot("r-button-\(scheme)")
             let button = app.buttons["today.freeRest"]
             TodayUITests.scrollTo(button, in: app)

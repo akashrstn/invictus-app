@@ -11,7 +11,7 @@ struct FocusTimerState: Codable, Equatable {
     var firstStep: String?
     /// The block's area (BlockArea's raw value).
     var area: String
-    /// The area colour as "#RRGGBB", for the Live Activity.
+    /// The area colour as "#RRGGBB".
     var areaHex: String
     var startedAt: Date
     var plannedMinutes: Int
@@ -93,12 +93,5 @@ struct FocusTimerState: Codable, Equatable {
             return max(1, Int((blockEnd.timeIntervalSince(now) / 60).rounded(.up)))
         }
         return max(1, Int((blockEnd.timeIntervalSince(blockStart) / 60).rounded()))
-    }
-
-    /// What the Live Activity shows.
-    var activityState: FocusActivityAttributes.ContentState {
-        FocusActivityAttributes.ContentState(startedAt: startedAt, endsAt: endsAt, title: title,
-                                             firstStep: firstStep, areaHex: areaHex,
-                                             extendedMinutes: extendedMinutes)
     }
 }

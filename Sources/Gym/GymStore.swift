@@ -40,6 +40,16 @@ struct WaitingGymChoice: Codable, Equatable {
     var day: String
 }
 
+/// A set still to do: where it is logged, and what to load.
+struct GymNextSet: Codable, Equatable {
+    var split: String
+    var slot: String
+    var exercise: String
+    var setNo: Int
+    /// "50 kg × 10 Reps"
+    var load: String
+}
+
 struct LocalGymSet: Codable, Equatable, Identifiable {
     var id: String
     var exercise: String
@@ -234,10 +244,23 @@ final class GymStore {
     /// What follows a saved set, in words: this exercise's first set not done, else the next
     /// exercise; nil when the split is done.
     func whatIsNext(after slot: GymSlot, in split: GymSplit) -> String? {
-        let name = chosen(slot)
-        let logged = Set(loggedSets(name, split: split.name).map(\.setNo))
-        if let setNo = (1...slot.plannedSets).first(where: { !logged.contains($0) }) { return "Set \(setNo) of \(name)" }
-        return nextSlot(split).map { chosen($0.slot) }
+        guard let next = nextSet(after: slot, in: split) else { return nil }
+        let name = next.exercise
+        return name == chosen(slot) ? "Set \(next.setNo) of \(name)" : name
+    }
+
+    /// The set that follows a saved one, with what to load for it: this exercise's first not done,
+    /// else the next exercise's.
+    func nextSet(after slot: GymSlot, in split: GymSplit) -> GymNextSet? {
+        func open(_ slot: GymSlot) -> GymNextSet? {
+            let name = chosen(slot)
+            let sets = loggedSets(name, split: split.name)
+            guard let setNo = (1...slot.plannedSets).first(where: { n in !sets.contains { $0.setNo == n } }) else { return nil }
+            let first = GymLogSetScreen.firstValues(logged: sets, setNo: setNo, target: target(for: slot, exercise: name))
+            let load = [GymFormat.weight(first.weight, unit: exercise(name).unit), GymFormat.reps(first.reps)].compactMap { $0 }
+            return GymNextSet(split: split.name, slot: slot.key, exercise: name, setNo: setNo, load: load.joined(separator: " × "))
+        }
+        return open(slot) ?? nextSlot(split).flatMap { open($0.slot) }
     }
 
     /// `split` is the one being trained: a set filled in after Finish, or on another split, has no rest.

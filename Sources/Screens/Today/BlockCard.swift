@@ -8,6 +8,8 @@ extension BlockArea {
         case .faith: return Tokens.Area.faith
         case .interests: return Tokens.Area.interests
         case .free: return Tokens.Area.free
+        case .adventures: return Tokens.Area.adventures
+        case .applications: return Tokens.Area.applications
         case .neutral: return palette.neutral
         }
     }
@@ -19,9 +21,31 @@ extension BlockArea {
         case .faith: return Tokens.Area.onFaith
         case .interests: return Tokens.Area.onInterests
         case .free: return Tokens.Area.onFree
+        case .adventures: return Tokens.Area.onAdventures
+        case .applications: return Tokens.Area.onApplications
         case .neutral: return palette.ink
         }
     }
+}
+
+extension Block {
+    /// What kind of block it is, or the module it is for.
+    var kindText: String {
+        if let code = TimelineLayout.splitModuleCode(title).code { return code }
+        if let place { return place }
+        switch linkType {
+        case "recipe": return "Meal"
+        case "routine": return "Routine"
+        case "split": return "Gym"
+        default:
+            // These boards have a colour of their own, so the word says which it is.
+            if area == .adventures || area == .applications { return area.title }
+            return BlockCard.kindWord(kind)
+        }
+    }
+
+    /// The title beside `kindText`, which has said the module or the kind.
+    var titleWords: String { TimelineLayout.splitModuleCode(titleWithoutKind).rest }
 }
 
 /// What the buttons on an opened block do. Each closure is given the block's id.
@@ -70,17 +94,9 @@ struct BlockCard: View {
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
 
     /// What kind of block it is, or the module it is for.
-    private var kindText: String {
-        if let code = TimelineLayout.splitModuleCode(block.title).code { return code }
-        switch block.linkType {
-        case "recipe": return "Meal"
-        case "routine": return "Routine"
-        case "split": return "Gym"
-        default: return BlockCard.kindWord(block.kind)
-        }
-    }
+    private var kindText: String { block.kindText }
 
-    static func kindWord(_ kind: String) -> String {
+    nonisolated static func kindWord(_ kind: String) -> String {
         switch kind {
         case "study": return "Study"
         case "health": return "Health"
@@ -90,7 +106,7 @@ struct BlockCard: View {
         }
     }
 
-    private var titleWords: String { TimelineLayout.splitModuleCode(block.title).rest }
+    private var titleWords: String { block.titleWords }
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not Done" : "Needed After All" }
     /// Its time has gone and he never started it.

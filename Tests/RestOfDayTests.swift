@@ -41,6 +41,46 @@ final class RestOfDayTests: XCTestCase {
         XCTAssertEqual(rest.staying([]).map(\.id), ["shift", "dinner", "teeth"])
     }
 
+    func testInterestsAndHobbiesStay() throws {
+        let blocks = [block("essay", at(12), at(15), chunk: "c1"), block("reading", at(16), at(17), kind: "free", chunk: "c2"),
+                      block("gym", at(17), at(18), kind: "health", link: "Day A", linkType: "split"),
+                      block("guitar", at(18), at(19), kind: "life", link: "Restring the guitar"),
+                      block("parcel", at(19), at(20), kind: "life", link: "Post parcel")]
+        let rest = try XCTUnwrap(RestOfDay.make(blocks, day: day, now: at(11), summary: NowSummary.make(blocks, now: at(11)),
+                                                routines: routines, hobbies: ["Restring the guitar"]))
+        XCTAssertEqual(rest.off([]).map(\.id), ["essay", "parcel"])
+        XCTAssertEqual(rest.staying([]).map(\.id), ["reading", "gym", "guitar"])
+    }
+
+    func testIdeasAreHisInterestsNotOnADayYet() {
+        func chunk(_ id: String, _ kind: String) -> NightChunk {
+            NightChunk(id: id, board: "Reading", code: "", title: id, min: 0, first: "", kind: kind)
+        }
+        let chunks = [chunk("essay", "study"), chunk("book", "life"), chunk("climb", "life"), chunk("taken", "life")]
+        let blocks = [block("a", at(16), at(17), kind: "free", chunk: "taken"),
+                      block("b", at(18), at(19), kind: "free", chunk: "climb", state: Block.stateNotNeeded)]
+        XCTAssertEqual(RestOfDay.ideas(chunks, blocks: blocks, day: day).map(\.id), ["book", "climb"])
+        let done = [block("c", at(9), at(10), kind: "free", chunk: "book", state: Block.stateDone)]
+        XCTAssertFalse(RestOfDay.ideas(chunks, blocks: done, day: day).contains { $0.id == "book" }, "done today")
+    }
+
+    func testFreeTimeRunsFromNowToTheNextBlock() throws {
+        let gym = block("gym", at(17), at(18))
+        let free = try XCTUnwrap(FreeTime.now([block("lunch", at(12), at(13), state: Block.stateDone), gym], now: at(16, 12), until: at(23)))
+        XCTAssertEqual(free, FreeTime(start: at(16, 10), end: at(17)))
+        func idea(_ min: Int) -> NightChunk { NightChunk(id: "i", board: "Reading", code: "", title: "i", min: min, first: "", kind: "life") }
+        XCTAssertEqual(free.minutes(for: idea(45)), 45)
+        XCTAssertEqual(free.minutes(for: idea(90)), 50, "cut to what fits before the gym")
+        XCTAssertEqual(free.minutes(for: idea(0)), 30, "a card with no length")
+        XCTAssertEqual(FreeTime.now([block("gone", at(16), at(17), state: Block.stateNotNeeded), gym], now: at(16, 12), until: at(23)), free)
+        XCTAssertEqual(FreeTime.now([block("just over", at(15), at(16, 11)), gym], now: at(16, 12), until: at(23))?.start, at(16, 11))
+        XCTAssertEqual(FreeTime.now([block("done early", at(16), at(16, 30), state: Block.stateDone), gym], now: at(16, 12), until: at(23)),
+                       FreeTime(start: at(16, 30), end: at(17)), "never over a ticked block, which the server refuses")
+        XCTAssertNil(FreeTime.now([gym], now: at(16, 50), until: at(23)), "too short")
+        XCTAssertNil(FreeTime.now([gym], now: at(17, 30), until: at(23)), "something is on")
+        XCTAssertNil(FreeTime.now([], now: at(23, 10), until: at(23)), "past his bedtime")
+    }
+
     func testHeCanSwitchAnyButAFixedOne() throws {
         let rest = try XCTUnwrap(make([block("essay", at(12), at(15)), block("shift", at(18), at(19), kind: "fixed"),
                                        block("teeth", at(23), at(23, 7), link: "Night Teeth")], now: at(11)))

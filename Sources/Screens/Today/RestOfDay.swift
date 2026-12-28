@@ -21,16 +21,20 @@ struct RestOfDay: Equatable, Identifiable {
     let items: [Item]
     var id: String { day }
 
-    /// Work comes off, and so does what he missed. Daily routines, meals and time that is free already
-    /// stay: a rest is not a night without brushing his teeth. Nil with nothing to take off ahead.
-    static func make(_ blocks: [Block], day: String, now: Date, summary: NowSummary, routines: RoutinesPayload) -> RestOfDay? {
+    /// Work comes off, and so does what he missed. His interests and hobbies stay (Akash, 25 Dec 2026):
+    /// the server gives the blocks of the Interests and Adventures boards the kind "free", the gym is on
+    /// his Interests board, and `hobbies` are the titles of his to-dos from there. Daily routines and meals
+    /// stay too: a rest is not a night without brushing his teeth. Nil with nothing to take off ahead.
+    static func make(_ blocks: [Block], day: String, now: Date, summary: NowSummary, routines: RoutinesPayload,
+                     hobbies: Set<String> = []) -> RestOfDay? {
         let ahead = Set(TodayView.blocksAhead(blocks, now: now, summary: summary).map(\.id))
         let missed = Set(summary.missed)
         let items = blocks.compactMap { block -> Item? in
             guard let start = block.start, let end = block.end, ahead.contains(block.id) || missed.contains(block.id) else { return nil }
             let routine = block.linkType == "routine" ? routines.routine(named: block.link, title: block.title) : nil
             let isFixed = block.kind == "fixed"
-            let stays = isFixed || block.kind == "free" || block.linkType == "recipe" || routine?.isDaily == true
+            let isHobby = block.kind == "free" || block.linkType == "split" || hobbies.contains(block.link ?? "")
+            let stays = isFixed || isHobby || block.linkType == "recipe" || routine?.isDaily == true
             // One that is over already and would stay has nothing to ask.
             if stays, !ahead.contains(block.id) { return nil }
             let goes = block.chunkId != nil ? "Goes Back to Its Board" : routine?.status == "task" ? "Stays in Your To-Dos" : "Off Today"
@@ -44,6 +48,18 @@ struct RestOfDay: Equatable, Identifiable {
     /// What comes off once he has switched the ones in `switched`.
     func off(_ switched: Set<String>) -> [Item] { items.filter { !$0.isFixed && $0.comesOff != switched.contains($0.id) } }
     func staying(_ switched: Set<String>) -> [Item] { items.filter { $0.isFixed || $0.comesOff == switched.contains($0.id) } }
+
+    /// To-dos he does for himself.
+    static func hobbies(_ tasks: [PlannerTask]) -> Set<String> {
+        Set(tasks.filter { ["interests", "free time", "adventures"].contains(($0.area ?? "").lowercased()) }.map(\.title)) // not a label
+    }
+
+    /// The next card of each Interests and Adventures list, for the free time. The server gives only those
+    /// the kind "life" (src/planner/boards-read.js). Not one that is on a day already, or done today.
+    static func ideas(_ chunks: [NightChunk], blocks: [Block], day: String) -> [NightChunk] {
+        let placed = Set(blocks.filter { $0.state != Block.stateNotNeeded && $0.day >= day }.compactMap(\.chunkId))
+        return chunks.filter { $0.kind == "life" && !placed.contains($0.id) }
+    }
 }
 
 /// The day he freed and what came off it, kept on this phone: Today stays calm for the rest of that
@@ -253,5 +269,93 @@ struct RestCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.rest")
+    }
+}
+
+/// The free time from now to what comes next.
+struct FreeTime: Equatable {
+    /// Less room than this is not worth a start.
+    static let leastMinutes = 15
+
+    let start: Date
+    let end: Date
+
+    var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
+
+    /// Nil with a block on now, or with little room before the next one. `until` is when the day ends.
+    static func now(_ blocks: [Block], now: Date, until: Date) -> FreeTime? {
+        let held = blocks.filter { $0.state != Block.stateNotNeeded }.compactMap { block -> (start: Date, end: Date, isDone: Bool)? in
+            guard let start = block.start, let end = block.end else { return nil }
+            // The server holds a ticked block's time only up to the tick (heldEnd in src/planner/day-actions.js).
+            let ticked = block.state == Block.stateDone ? block.changedAt.flatMap(ISOTime.parse) : nil
+            return (start, ticked.map { max(start, min(end, $0)) } ?? end, block.isFinished)
+        }
+        if held.contains(where: { !$0.isDone && $0.start <= now && now < $0.end }) { return nil }
+        // On a 5 minute mark, but never over what came before: the server refuses a new block there.
+        let before = held.filter { $0.start <= now }.map(\.end).max()
+        let start = max(DayMoves.roundedDown(now), before ?? .distantPast)
+        let end = min(held.map(\.start).filter { $0 > now }.min() ?? until, until)
+        guard end.timeIntervalSince(max(start, now)) >= TimeInterval(leastMinutes * 60) else { return nil }
+        return FreeTime(start: start, end: end)
+    }
+
+    /// How long a card gets: its own length (half an hour without one), or what there is.
+    func minutes(for idea: NightChunk) -> Int { min(idea.min > 0 ? idea.min : 30, minutes) }
+}
+
+/// "When You Feel Like It": up to three things he enjoys, each one tap from starting. Nothing is
+/// planned, nothing buzzes, and leaving them all alone misses nothing.
+struct FeelLikeItList: View {
+    /// Paused on 28 Dec 2026, until how the app offers things is settled. Today shows no list while this is false.
+    static let isShown = false
+    static let most = 3
+
+    let ideas: [NightChunk]
+    let free: FreeTime
+    let onStart: (NightChunk) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = Tokens.Palette.for(scheme)
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            Text("When You Feel Like It")
+                .scaledFont(Tokens.Text.md, weight: .medium)
+                .foregroundStyle(palette.muted)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("feel.title")
+                .padding(.leading, Tokens.Space.s1)
+            ForEach(ideas.prefix(FeelLikeItList.most)) { row($0, palette: palette) }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ idea: NightChunk, palette: Tokens.Palette) -> some View {
+        let about = "\(idea.board) · \(TimelineLayout.durationText(minutes: free.minutes(for: idea)))"
+        return Button { onStart(idea) } label: {
+            HStack(spacing: Tokens.Space.s3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(idea.title)
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                    Text(about)
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
+                        .foregroundStyle(palette.muted)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.vertical, Tokens.Space.s3)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.tabbar, alignment: .leading)
+            .card(fill: palette.paper3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Start \(idea.title), \(about)")
+        .accessibilityIdentifier("feel.start.\(idea.id)")
     }
 }

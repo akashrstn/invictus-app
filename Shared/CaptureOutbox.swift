@@ -28,7 +28,6 @@ struct OutboxEntry: Codable, Equatable, Identifiable {
 /// otherwise each process falls back to its own Application Support folder (then the share
 /// extension cannot reach the app's queue, and says so).
 struct CaptureOutbox {
-    static let appGroup = "group.io.github.akashrstn.invictus"
     static let folderName = "Captures"
 
     let folder: URL
@@ -39,8 +38,7 @@ struct CaptureOutbox {
 
     /// The App Group's folder, or nil when the App Group is not granted.
     static var sharedFolder: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
-            .appendingPathComponent(folderName, isDirectory: true)
+        AppGroup.folder?.appendingPathComponent(folderName, isDirectory: true)
     }
 
     /// The process's own folder: used when there is no App Group.

@@ -244,6 +244,11 @@ struct TodayView: View {
                     RestCard(next: next.flatMap { block in block.start.map { (title: block.title, start: $0) } },
                              returning: returning.count) { bringBack(freed) }
                         .transition(.opacity)
+                    let ideas = RestOfDay.ideas(model.engine?.night.chunks ?? [], blocks: blocks, day: dayKey)
+                    if FeelLikeItList.isShown, !ideas.isEmpty, let free = FreeTime.now(today, now: now, until: dayEnd(dayKey) ?? now) {
+                        FeelLikeItList(ideas: ideas, free: free) { enjoy($0) }
+                            .transition(.opacity)
+                    }
                     // Tomorrow can wait: under the rest, not above it.
                     if offersNewDay { newDay }
                 } else if let back {
@@ -268,7 +273,8 @@ struct TodayView: View {
                 }
                 // Only of the day by the clock: tomorrow opened early has no "rest of today".
                 if back == nil, freed == nil, dayKey == clockDay,
-                   let rest = RestOfDay.make(today, day: dayKey, now: now, summary: summary, routines: model.routines.payload) {
+                   let rest = RestOfDay.make(today, day: dayKey, now: now, summary: summary, routines: model.routines.payload,
+                                               hobbies: RestOfDay.hobbies(plannerTasks)) {
                     FreeRestRow { freeing = rest }
                 }
                 if !isOver && freed == nil { OverflowRow(day: dayKey, now: now) }
@@ -784,6 +790,20 @@ struct TodayView: View {
             freedDay = FreedDay(day: day, ids: before.filter { !ids.contains($0) } + ids).text
             pageTurn += 1
             model.freeBlocks(ids)
+        }
+    }
+
+    /// Something he enjoys, put on now and started: he picks no time.
+    private func enjoy(_ idea: NightChunk) {
+        let now = currentNow
+        let day = openDay(now)
+        guard let free = FreeTime.now(todayBlocks(dayKey: day), now: now, until: dayEnd(day) ?? now) else {
+            Haptics.play(.error)
+            return
+        }
+        withAnimation(Motion.screen(reduceMotion)) {
+            pageTurn += 1
+            model.startTimer(blockId: model.place(chunk: idea, start: free.start, minutes: free.minutes(for: idea)))
         }
     }
 

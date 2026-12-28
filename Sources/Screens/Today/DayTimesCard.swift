@@ -59,8 +59,10 @@ struct DayTimesCard: View {
         return VStack(alignment: .leading, spacing: Tokens.Space.s3) {
             layout {
                 TimeTile(field: .wake, time: book.wake(day)) { editing = .wake }
-                TimeTile(field: .sleep, time: book.sleep(day)) { editing = .sleep }
+                TimeTile(field: .sleep, time: book.sleep(day), date: book.earlyName(day)) { editing = .sleep }
             }
+            // Both as tall as the taller: a bedtime past midnight has a line more.
+            .fixedSize(horizontal: false, vertical: true)
             if let line = book.sleepLine(for: day, now: now) {
                 Text(line)
                     .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
@@ -95,7 +97,7 @@ struct DayTimesCard: View {
     @ViewBuilder
     private func pills(_ book: DayTimes) -> some View {
         TimePill(field: .wake, time: book.wake(day)) { editing = .wake }
-        TimePill(field: .sleep, time: book.sleep(day)) { editing = .sleep }
+        TimePill(field: .sleep, time: book.sleep(day), date: book.earlyName(day, short: true)) { editing = .sleep }
     }
 
     @ViewBuilder
@@ -122,7 +124,8 @@ struct EditsDayTime: ViewModifier {
             DayTimeSheet(day: day, field: field, now: now, book: book) { time in
                 editing = nil
                 Haptics.play(.done)
-                let line = time.map { "\(field.title) Set to \($0)" } ?? "\(field.title) Back to the Usual Time"
+                let early = field == .sleep ? DayTimes.earlyName(day: day, sleep: time, wake: book.wake(day)) : nil
+                let line = time.map { "\(field.title) Set to \($0)" + (early.map { ", \($0)" } ?? "") } ?? "\(field.title) Back to the Usual Time"
                 model.setDayTimes([field: time], day: day, line: line)
             }
             .presentationDetents([.fraction(0.6), .large])
@@ -135,6 +138,8 @@ struct EditsDayTime: ViewModifier {
 private struct TimeTile: View {
     let field: ActionDraft.DayTimeField
     let time: String?
+    /// The date it falls on, when that is not the day's own (a bedtime past midnight).
+    var date: String? = nil
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -148,16 +153,21 @@ private struct TimeTile: View {
                 Text(time ?? "Set")
                     .scaledDisplay(Tokens.Text.xl)
                     .foregroundStyle(palette.ink)
+                if let date {
+                    Text(date)
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
+                        .foregroundStyle(palette.muted)
+                }
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                 .fill(palette.ink.opacity(Tokens.Alpha.wash)))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
         }
         .buttonStyle(PressableStyle())
-        .modifier(TimeControlLabels(field: field, time: time))
+        .modifier(TimeControlLabels(field: field, time: time, date: date))
     }
 }
 
@@ -165,6 +175,8 @@ private struct TimeTile: View {
 private struct TimePill: View {
     let field: ActionDraft.DayTimeField
     let time: String?
+    /// The date it falls on, when that is not the day's own (a bedtime past midnight).
+    var date: String? = nil
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -178,6 +190,11 @@ private struct TimePill: View {
                 Text(time ?? "Set")
                     .scaledFont(Tokens.Text.sm, weight: .semibold, relativeTo: .subheadline, digits: true)
                     .foregroundStyle(palette.ink)
+                if let date {
+                    Text(date)
+                        .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
+                        .foregroundStyle(palette.muted)
+                }
             }
             .lineLimit(1)
             .padding(.horizontal, Tokens.Space.s3)
@@ -186,18 +203,19 @@ private struct TimePill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())
-        .modifier(TimeControlLabels(field: field, time: time))
+        .modifier(TimeControlLabels(field: field, time: time, date: date))
     }
 }
 
 struct TimeControlLabels: ViewModifier {
     let field: ActionDraft.DayTimeField
     let time: String?
+    var date: String? = nil
 
     func body(content: Content) -> some View {
         content
             .accessibilityLabel(field.title)
-            .accessibilityValue(time ?? "Not set")
+            .accessibilityValue([time ?? "Not set", date].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint("Changes the time")
             .accessibilityIdentifier("times.\(field.key)")
     }
@@ -229,8 +247,12 @@ struct DayTimeSheet: View {
         let current = DayTimes.minutes(field == .wake ? book.wake(day) : book.sleep(day))
             ?? (field == .wake ? 8 * 60 : 23 * 60)
         // A day starts at 04:00, so waking cannot be earlier. Bedtimes run through midnight, so 23
-        // and 00 sit side by side.
-        hours = field == .wake ? Array(4..<24) : Array(12..<24) + Array(0..<12)
+        // and 00 sit side by side, and there is no 12 to take for midnight. An hour from elsewhere
+        // stays choosable.
+        let evening = Array(18..<24) + Array(0..<5)
+        hours = field == .wake ? Array(4..<24)
+            : evening.contains(current / 60) ? evening
+            : current / 60 < 12 ? evening + [current / 60] : [current / 60] + evening
         // A time from elsewhere may not be on a 5 minute mark; it stays choosable.
         minutes = Set(stride(from: 0, to: 60, by: DayTimes.step)).union([current % 60]).sorted()
         _hour = State(initialValue: field == .wake ? max(current / 60, 4) : current / 60)
@@ -269,7 +291,7 @@ struct DayTimeSheet: View {
                 }
                 wheels
                 // Under the bedtime wheel, the night that bedtime starts.
-                Text(problem ?? (field == .sleep ? next.sleepLine(after: day, now: now) : next.sleepLine(for: day, now: now)) ?? " ")
+                Text(problem ?? (field == .sleep ? next.bedLine(day, now: now) : next.sleepLine(for: day, now: now)) ?? " ")
                     .scaledFont(Tokens.Text.md, relativeTo: .body, digits: true)
                     .foregroundStyle(problem == nil ? palette.muted : Tokens.warningText(scheme))
                     .fixedSize(horizontal: false, vertical: true)
@@ -382,7 +404,7 @@ struct MorningTimesCard: View {
             : AnyLayout(HStackLayout(spacing: Tokens.Space.s3))
         let night = book.sleepMinutes(after: day).map { "\(DayTimes.lengthText($0)) of Sleep Tonight" }
         return layout {
-            TimePill(field: .sleep, time: book.sleep(day)) { editing = .sleep }
+            TimePill(field: .sleep, time: book.sleep(day), date: book.earlyName(day, short: true)) { editing = .sleep }
             if let night {
                 Text(night)
                     .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)

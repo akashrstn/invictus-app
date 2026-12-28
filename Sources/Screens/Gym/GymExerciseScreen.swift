@@ -148,7 +148,7 @@ struct GymExerciseScreen: View {
                                  accent: accent) { pick in
                         gym.swap(slot: slot, to: pick, split: split.name)
                         // The rest named the other one as what comes next.
-                        if model.rest.rest?.next == name { model.rest.setNext(pick) }
+                        if model.rest.rest?.next == name { model.rest.setNext(pick, set: gym.nextSet(after: slot, in: split)) }
                     }
                     .accessibilityIdentifier("gym.pick")
                 }

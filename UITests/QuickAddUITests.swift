@@ -39,8 +39,10 @@ final class QuickAddUITests: XCTestCase {
         let app = openTask(["-fixturePlannerTasks"])
         let line = app.staticTexts["capture.when.line"]
         let add = app.buttons["capture.save"]
-        XCTAssertTrue(app.buttons["when.none"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["when.none"].isSelected)
+        let none = app.buttons["when.none"]
+        if !none.waitForExistence(timeout: 20) { TodayUITests.report("the day row is not there", in: app) }
+        XCTAssertTrue(none.exists)
+        XCTAssertTrue(none.isSelected)
         XCTAssertFalse(line.exists)
 
         type("Call mum tomorrow 14:30 20 min", in: app)

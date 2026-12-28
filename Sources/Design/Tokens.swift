@@ -10,10 +10,14 @@ enum Tokens {
         static let faith = "#B098FA"
         static let interests = "#0C969C"
         static let free = "#08C6AB"
+        static let adventures = "#726EFF"
+        static let applications = "#B098FA"
         static let onEducation = "#101114"
         static let onFaith = "#101114"
         static let onInterests = "#101114"
         static let onFree = "#101114"
+        static let onAdventures = "#101114"
+        static let onApplications = "#101114"
         static let onChipLight = "#FFFFFF"
         static let onChipDark = "#101114"
         static let glow = "#5A62F8"
@@ -48,10 +52,14 @@ enum Tokens {
         static let faith = Color(hex: Hex.faith)
         static let interests = Color(hex: Hex.interests)
         static let free = Color(hex: Hex.free)
+        static let adventures = Color(hex: Hex.adventures)
+        static let applications = Color(hex: Hex.applications)
         static let onEducation = Color(hex: Hex.onEducation)
         static let onFaith = Color(hex: Hex.onFaith)
         static let onInterests = Color(hex: Hex.onInterests)
         static let onFree = Color(hex: Hex.onFree)
+        static let onAdventures = Color(hex: Hex.onAdventures)
+        static let onApplications = Color(hex: Hex.onApplications)
     }
 
     /// Text on a solid colour chip: one of these two.
