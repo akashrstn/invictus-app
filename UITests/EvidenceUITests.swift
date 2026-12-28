@@ -87,7 +87,7 @@ final class EvidenceUITests: XCTestCase {
     /// Free the rest of today: the button, the sheet and the calm card.
     func testFreeRest() {
         for scheme in ["light", "dark"] {
-            let app = launch(clock: "16:10", scheme: scheme)
+            let app = launch(clock: "08:20", scheme: scheme)
             shot("r-button-\(scheme)")
             let button = app.buttons["today.freeRest"]
             TodayUITests.scrollTo(button, in: app)

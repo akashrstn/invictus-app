@@ -90,18 +90,24 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "today-back"))
     }
 
-    /// Free the rest of today: the sheet at 16:10 with the gym ahead, and the card that stands there after.
+    /// Free the rest of today: the sheet at 08:20 with a study block on, and the card that stands there after.
     func testFreeRest() async throws {
-        let moment = try XCTUnwrap(DayKey.date(day: DayKey.key(for: Date()), hour: 16, minute: 10))
+        let moment = try XCTUnwrap(DayKey.date(day: DayKey.key(for: Date()), hour: 8, minute: 20))
         let model = try await filledModel(now: { moment })
         let day = DayKey.key(for: moment)
         let blocks = try model.container.mainContext.fetch(FetchDescriptor<Block>()).filter { $0.day == day }
         let rest = try XCTUnwrap(RestOfDay.make(blocks, day: day, now: moment, summary: NowSummary.make(blocks, now: moment),
                                                 routines: model.routines.payload))
         assertRendered(Snapshot.write(FreeRestSheet(rest: rest) { _ in }, name: "free-rest"))
+        let ideas = [NightChunk(id: "guitar-02", board: "Guitar", code: "GTR", title: "Guitar: second chord shape", min: 45,
+                                first: "Tune the guitar", kind: "life"),
+                     NightChunk(id: "book-01", board: "Reading", code: "", title: "The next chapter", min: 0, first: "", kind: "life")]
         let card = RestCard(next: (title: "Free evening", start: moment.addingTimeInterval(3 * 3600)), returning: 1) {}
             .padding(Tokens.Space.s4)
         assertRendered(Snapshot.write(card, name: "rest-card"))
+        let list = FeelLikeItList(ideas: ideas, free: FreeTime(start: moment, end: moment.addingTimeInterval(3 * 3600))) { _ in }
+            .padding(Tokens.Space.s4)
+        assertRendered(Snapshot.write(list, name: "feel-like-it"))
     }
 
     /// The day times: the morning question, the two tiles before he set any, the single row after,

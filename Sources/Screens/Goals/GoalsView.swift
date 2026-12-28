@@ -35,7 +35,7 @@ struct GoalsView: View {
         }
         GoalsSection(id: "today", title: GoalsFormat.dayTitle(payload.today.day, today: DayKey.key(for: AppClock.now())), trailing: GoalsFormat.day(payload.today.day),
                      goals: payload.today.goals, empty: "No daily goals yet. Add them on the laptop planner.")
-        GoalsSection(id: "week", title: "Goals This Week", trailing: GoalsFormat.range(payload.week.start, payload.week.end),
+        GoalsSection(id: "week", title: GoalsFormat.weekTitle(end: payload.week.end, today: DayKey.key(for: AppClock.now())), trailing: GoalsFormat.range(payload.week.start, payload.week.end),
                      goals: payload.week.goals, empty: "No weekly goals yet. Add them on the laptop planner.")
         VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             if !payload.unread.isEmpty {

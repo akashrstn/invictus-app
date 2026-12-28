@@ -169,6 +169,12 @@ enum GoalsFormat {
         return "Goals on " + String(longDay.string(from: date).prefix { $0 != " " })
     }
 
+    /// The week's heading. Offline into a new week the figures are still of the one before.
+    static func weekTitle(end: String, today: String) -> String {
+        guard key.date(from: end) != nil, today > end else { return "Goals This Week" }
+        return today <= DayKey.key(end, addingDays: 7) ? "Goals Last Week" : "Goals for an Earlier Week"
+    }
+
     /// A target for VoiceOver: "20 min", "1 hour", "6 hours", "3 h 45 min".
     static func target(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" } // spoken

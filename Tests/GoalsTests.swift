@@ -43,6 +43,11 @@ final class GoalsTests: XCTestCase {
         XCTAssertEqual(GoalsFormat.day("2026-12-06"), "Sunday 6 Dec")
         XCTAssertEqual(GoalsFormat.dayTitle("2026-12-06", today: "2026-12-06"), "Goals Today")
         XCTAssertEqual(GoalsFormat.dayTitle("2026-12-06", today: "2026-12-07"), "Goals on Sunday")
+        XCTAssertEqual(GoalsFormat.weekTitle(end: "2026-12-06", today: "2026-12-06"), "Goals This Week")
+        XCTAssertEqual(GoalsFormat.weekTitle(end: "2026-12-06", today: "2026-12-07"), "Goals Last Week")
+        XCTAssertEqual(GoalsFormat.weekTitle(end: "2026-12-06", today: "2026-12-13"), "Goals Last Week")
+        XCTAssertEqual(GoalsFormat.weekTitle(end: "2026-12-06", today: "2026-12-14"), "Goals for an Earlier Week")
+        XCTAssertEqual(GoalsFormat.weekTitle(end: "2026-12-13", today: "2026-12-06"), "Goals This Week", "a week opened early")
         XCTAssertEqual(GoalsFormat.range("2026-11-30", "2026-12-06"), "30 Nov to 6 Dec")
     }
 
