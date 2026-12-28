@@ -94,6 +94,7 @@ run_tests() {
   # Tests see SNAPSHOT_DIR and PERF (xcodebuild passes TEST_RUNNER_* through without the prefix).
   export TEST_RUNNER_SNAPSHOT_DIR="$PWD/build/snapshots"
   [ -z "${PERF:-}" ] || export TEST_RUNNER_PERF=1
+  BEGAN=$(date "+%Y-%m-%d %H:%M:%S")
   # Once more only when the runner failed to start or the simulator's system stopped answering, never
   # when a check of the app failed.
   for try in 1 2; do
@@ -123,9 +124,9 @@ run_tests() {
   # The Live Activity is drawn by other processes, so why it stayed empty is only in the system's log.
   if [[ "$1" == *EvidenceUITests* ]]; then
     echo "::group::Live Activity in the system log"
-    xcrun simctl spawn "$UDID" log show --last 40m --info --style compact --predicate \
-      'process BEGINSWITH "InvictusWidget" OR ((process == "chronod" OR process == "liveactivitiesd" OR process == "SpringBoard" OR process == "Invictus") AND (eventMessage CONTAINS[c] "FocusActivity" OR eventMessage CONTAINS[c] "invictus.widget" OR subsystem == "com.apple.activitykit" OR subsystem == "com.apple.ActivityKit"))' 2>&1 \
-      | clean | awk '!seen[substr($0,30)]++' | head -n 400
+    xcrun simctl spawn "$UDID" log show --start "$BEGAN" --info --style compact --predicate \
+      'subsystem == "invictus.card" OR (process == "Invictus" AND subsystem BEGINSWITH[c] "com.apple.activitykit") OR (process == "liveactivitiesd" AND NOT category IN {"stateCapture", "syncEngine", "pushToken", "pushServer", "wake", "database"}) OR (process == "InvictusWidget" AND (messageType == error OR messageType == fault)) OR (process IN {"chronod", "SpringBoard"} AND subsystem BEGINSWITH[c] "com.apple.activitykit" AND category != "pushToken")' > build/live.log 2>&1
+    clean < build/live.log | tail -n 260
     ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
     echo "::endgroup::"
   fi

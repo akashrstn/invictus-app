@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import os
 
 /// Keeps the one Live Activity as the plan says, and the next block's waiting at its time. iOS holds
 /// the truth (a card can be swiped away, or come up while the app is shut), so it is asked every time.
@@ -8,6 +9,8 @@ final class LiveCard {
     static let shownKey = "card.shown"
 
     private typealias Card = Activity<FocusActivityAttributes>
+    /// Kinds, states and errors only: never a title.
+    private static let log = Logger(subsystem: "invictus.card", category: "card")
     private let defaults: UserDefaults
     private var work: Task<Void, Never>?
 
@@ -28,8 +31,10 @@ final class LiveCard {
     func settle() async { await work?.value }
 
     private func apply(_ plan: CardPlan) async {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let isAllowed = ActivityAuthorizationInfo().areActivitiesEnabled
         let all = Card.activities
+        LiveCard.log.notice("allowed \(isAllowed), now \(plan.now?.kind.rawValue ?? "-", privacy: .public), due \(plan.due?.kind.rawValue ?? "-", privacy: .public), up \(all.map { "\($0.activityState)" }.joined(separator: " "), privacy: .public)")
+        guard isAllowed else { return }
         let up = all.filter { $0.activityState == .active || $0.activityState == .stale }
         let waiting = all.filter { $0.activityState == .pending }
 
@@ -45,8 +50,11 @@ final class LiveCard {
                 shown.insert(state.id)
             } else if !shown.contains(state.id) {
                 // Swiped away, it stays away until there is something else to show.
-                if (try? Card.request(attributes: FocusActivityAttributes(), content: content(state), pushType: nil)) != nil {
+                do {
+                    _ = try Card.request(attributes: FocusActivityAttributes(), content: content(state), pushType: nil)
                     shown.insert(state.id)
+                } catch {
+                    LiveCard.log.error("not shown: \(String(describing: error), privacy: .public)")
                 }
             }
         }
@@ -56,9 +64,12 @@ final class LiveCard {
             let alert = AlertConfiguration(title: LocalizedStringResource(stringLiteral: locked.title),
                                            body: LocalizedStringResource(stringLiteral: locked.detail ?? "It is time to start."),
                                            sound: .default)
-            if (try? Card.request(attributes: FocusActivityAttributes(), content: content(due), pushType: nil, style: .standard,
-                                  alertConfiguration: alert, start: due.startedAt)) != nil {
+            do {
+                _ = try Card.request(attributes: FocusActivityAttributes(), content: content(due), pushType: nil, style: .standard,
+                                     alertConfiguration: alert, start: due.startedAt)
                 shown.insert(due.id)
+            } catch {
+                LiveCard.log.error("not planned: \(String(describing: error), privacy: .public)")
             }
         }
     }
