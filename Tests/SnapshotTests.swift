@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import SwiftData
 import UIKit
+import WidgetKit
 @testable import Invictus
 
 /// Renders a view as an iPhone screen (393 x 852 points, scale 2), light and dark.
@@ -181,6 +182,93 @@ final class SnapshotTests: XCTestCase {
             assertRendered(Snapshot.write(view, name: name))
         }
         model.rest.stop()
+    }
+
+    // MARK: - The card and the widgets
+
+    private static let study = BlockArea.education.light.hexes, health = BlockArea.free.light.hexes
+
+    private func item(_ id: String, _ title: String, _ place: String, _ symbol: String, _ from: Double, _ to: Double,
+                      _ light: [String], now: Date) -> WidgetSnapshot.Item {
+        WidgetSnapshot.Item(title: title, start: now.addingTimeInterval(from * 60), end: now.addingTimeInterval(to * 60),
+                            areaHex: light[1], firstStep: nil, id: id, place: place, symbol: symbol, light: light)
+    }
+
+    /// The Lock Screen card in each of its states. iOS cuts anything over 160 points.
+    func testLiveCards() throws {
+        let now = Date()
+        var block = CardState(kind: .block, id: "a", blockId: "a", title: "Read the brief and list the deliverables", place: "ABCD0001",
+                              detail: "Open the brief", symbol: "book", light: SnapshotTests.study,
+                              startedAt: now.addingTimeInterval(-720), endsAt: now.addingTimeInterval(1104))
+        var steps = block
+        steps.kind = .steps
+        steps.title = "Brush teeth"; steps.place = "Morning"; steps.detail = "Next: SPF"; steps.symbol = "sun.max"
+        steps.light = SnapshotTests.health; steps.step = 2; steps.steps = 4
+        var hidden = steps
+        hidden.title = "Take the tablets"; hidden.isPrivate = true
+        var rest = block
+        rest.kind = .rest; rest.title = "Set 3 of Cable row"; rest.place = "Gym: Pull"; rest.detail = "50 kg × 10 Reps"
+        rest.symbol = "dumbbell"; rest.light = GymAccent.light(for: "Pull").hexes; rest.endsAt = now.addingTimeInterval(84)
+        var due = block
+        due.kind = .due; due.title = "Afternoon Water"; due.place = "Routine"; due.detail = "Routine · 1 Min"
+        due.symbol = "drop"; due.light = SnapshotTests.health
+        block.isPrivate = false
+        let cards: [(CardState, Bool)] = [(block, false), (block, true), (due, false), (steps, false), (hidden, false), (rest, false), (rest, true)]
+        for (index, card) in cards.enumerated() {
+            let view = LiveCardView(card: card.0, isOver: card.1).frame(width: 371)
+            let host = UIHostingController(rootView: view)
+            XCTAssertLessThanOrEqual(host.sizeThatFits(in: CGSize(width: 371, height: 1000)).height, 160, "card \(index)")
+        }
+        let sheet = VStack(spacing: 14) {
+            ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                LiveCardView(card: card.0, isOver: card.1).frame(width: 371).clipShape(RoundedRectangle(cornerRadius: 26))
+            }
+        }
+        let size = CGSize(width: 393, height: 1150)
+        assertRendered(Snapshot.write(sheet, name: "live-cards", size: size), size: size)
+    }
+
+    func testDayWidgets() throws {
+        let day = DayKey.key(for: Date())
+        let now = try XCTUnwrap(DayKey.date(day: day, hour: 10, minute: 56))
+        let items = [item("a", "Read the brief and list the deliverables", "ABCD0001", "book", -40, 19, SnapshotTests.study, now: now),
+                     item("b", "Afternoon Water", "Routine", "drop", 314, 315, SnapshotTests.health, now: now),
+                     item("c", "Gym: Pull", "Gym", "dumbbell", 394, 454, SnapshotTests.health, now: now),
+                     item("d", "Dinner", "Meal", "fork.knife", 484, 514, SnapshotTests.health, now: now)]
+        var full = WidgetSnapshot.make(items: items, at: now)
+        full.ruler = items.map { WidgetSnapshot.Span(start: $0.start, end: $0.end, hex: $0.areaHex) }
+        var free = WidgetSnapshot.make(items: Array(items.dropFirst()), at: now)
+        free.ruler = full.ruler
+        func face(_ snapshot: WidgetSnapshot?, _ family: WidgetFamily, _ width: CGFloat, _ height: CGFloat) -> some View {
+            DayWidgetView(snapshot: snapshot, date: now, family: family)
+                .padding(16)
+                .frame(width: width, height: height)
+                .background { DayWidgetView.background(snapshot, at: now, family: family) }
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+        }
+        func glance(_ snapshot: WidgetSnapshot, _ family: WidgetFamily, _ width: CGFloat) -> some View {
+            GlanceView(snapshot: snapshot, date: now, family: family).frame(width: width, height: family == .accessoryInline ? 26 : 72)
+        }
+        let sheet = VStack(spacing: 16) {
+            face(full, .systemMedium, 338, 158)
+            face(free, .systemMedium, 338, 158)
+            HStack(spacing: 16) { face(full, .systemSmall, 158, 158); face(free, .systemSmall, 158, 158) }
+            HStack(spacing: 16) {
+                face(WidgetSnapshot.make(items: [], at: now), .systemSmall, 158, 158)
+                face(nil, .systemSmall, 158, 158)
+            }
+            face(full, .systemLarge, 338, 354)
+            VStack(spacing: 8) {
+                glance(full, .accessoryInline, 300)
+                HStack(spacing: 14) { glance(full, .accessoryCircular, 72); glance(full, .accessoryRectangular, 160) }
+                HStack(spacing: 14) { glance(free, .accessoryCircular, 72); glance(free, .accessoryRectangular, 160) }
+            }
+            .foregroundStyle(.white)
+            .padding(12)
+            .background(Color(white: 0.2))
+        }
+        let size = CGSize(width: 393, height: 1400)
+        assertRendered(Snapshot.write(sheet, name: "day-widgets", size: size), size: size)
     }
 
     func testMoney() async throws {

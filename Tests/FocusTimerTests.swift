@@ -4,7 +4,7 @@ import SwiftUI
 @testable import Invictus
 
 /// The focus timer's state (pure) and the controller's queued actions. Nothing is sent: the
-/// queue is never flushed, and no Live Activity or notification is made here.
+/// queue is never flushed, and no notification is made here.
 @MainActor
 final class FocusTimerTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -121,18 +121,6 @@ final class FocusTimerTests: XCTestCase {
                                                       now: start.addingTimeInterval(5 * 3600)), 90)
         // No times: 25 minutes.
         XCTAssertEqual(FocusTimerState.plannedMinutes(blockStart: nil, blockEnd: nil, now: start), 25)
-    }
-
-    func testActivityContentState() {
-        var timer = state(planned: 25)
-        timer.extend(by: 25)
-        let content = timer.activityState
-        XCTAssertEqual(content.endsAt, timer.endsAt)
-        XCTAssertEqual(content.startedAt, start)
-        XCTAssertEqual(content.title, "Module A: read chapter 2")
-        XCTAssertEqual(content.firstStep, "Open the book at page 31")
-        XCTAssertEqual(content.areaHex, "#E3175B")
-        XCTAssertEqual(content.extendedMinutes, 25)
     }
 
     func testEndNotificationText() {

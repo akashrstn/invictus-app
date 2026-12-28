@@ -79,6 +79,7 @@ targets:
         excludes: ["Info.plist", "*.entitlements"]
       # Only the outbox: the rest of Shared/ is the widget's and the Live Activity's.
       - path: Shared/CaptureOutbox.swift
+      - path: Shared/AppGroup.swift
     entitlements:
       path: Share/InvictusShare.entitlements
       properties:

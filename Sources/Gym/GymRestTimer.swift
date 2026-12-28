@@ -10,6 +10,8 @@ struct GymRest: Codable, Equatable {
     var next: String
     var startedAt: Date
     var seconds: Int
+    /// That set, for the card on the Lock Screen (nil in older saves).
+    var set: GymNextSet? = nil
 
     var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(seconds)) }
 
@@ -45,6 +47,9 @@ final class GymRestTimer {
     /// Exercise name -> seconds.
     private var lengths: [String: Int]
 
+    /// The rest began, changed or ended.
+    @ObservationIgnored var onChange: (() -> Void)?
+
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let systemFeatures: Bool
     @ObservationIgnored private let now: () -> Date
@@ -66,10 +71,11 @@ final class GymRestTimer {
     func length(for exercise: String) -> Int { lengths[exercise] ?? GymRestTimer.usual }
 
     /// A set was saved. `next` nil: nothing is left to rest for.
-    func start(exercise: String, setNo: Int, next: String?) {
+    func start(exercise: String, setNo: Int, next: String?, set: GymNextSet? = nil) {
         guard let next else { return stop() }
         clearDelivered()
-        rest = GymRest(exercise: exercise, setNo: setNo, next: next, startedAt: now(), seconds: length(for: exercise))
+        rest = GymRest(exercise: exercise, setNo: setNo, next: next, startedAt: now(),
+                       seconds: length(for: exercise), set: set)
         save()
         scheduleEnd()
     }
@@ -95,9 +101,10 @@ final class GymRestTimer {
     }
 
     /// What follows has changed: he picked the other exercise, or took a set back.
-    func setNext(_ next: String?) {
-        guard var current = rest, let next, current.next != next else { return }
+    func setNext(_ next: String?, set: GymNextSet? = nil) {
+        guard var current = rest, let next, current.next != next || current.set != set else { return }
         current.next = next
+        current.set = set
         rest = current
         save()
         scheduleEnd()
@@ -130,6 +137,7 @@ final class GymRestTimer {
     // MARK: - Pieces
 
     private func save() {
+        onChange?()
         guard let defaults else { return }
         if let rest, let data = try? JSONEncoder().encode(rest) {
             defaults.set(data, forKey: GymRestTimer.restKey)

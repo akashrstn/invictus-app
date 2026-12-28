@@ -1,7 +1,7 @@
 import WidgetKit
 import SwiftUI
 
-/// One moment of the "Now" widget: the snapshot the app last wrote, or nil before it has.
+/// One moment of the widgets: the snapshot the app last wrote, or nil before it has.
 struct NowEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
@@ -12,13 +12,16 @@ struct NowProvider: TimelineProvider {
     /// Invented, for the widget gallery.
     static var sample: WidgetSnapshot {
         let now = Date()
-        return WidgetSnapshot(
-            current: WidgetSnapshot.Item(title: "Module A: Read Chapter 2", start: now.addingTimeInterval(-1200),
-                                         end: now.addingTimeInterval(2400), areaHex: "#3FAFF3",
-                                         firstStep: "Open the book at page 31."),
-            next: WidgetSnapshot.Item(title: "Shift at Example Cafe", start: now.addingTimeInterval(3600),
-                                      end: now.addingTimeInterval(7200), areaHex: "#9698A2", firstStep: nil),
-            writtenAt: now)
+        func item(_ title: String, _ place: String, _ symbol: String, _ from: Double, _ to: Double, _ light: [String]) -> WidgetSnapshot.Item {
+            WidgetSnapshot.Item(title: title, start: now.addingTimeInterval(from * 60), end: now.addingTimeInterval(to * 60),
+                                areaHex: light[1], firstStep: nil, place: place, symbol: symbol, light: light)
+        }
+        let blue = ["#0B2A8F", "#3FAFF3", "#8FF4FF", "#B098FA"], green = ["#03453F", "#08C6AB", "#A5FFE4", "#3FAFF3"]
+        let items = [item("Read Chapter 2", "Study", "book", -20, 40, blue), item("Lunch", "Meal", "fork.knife", 100, 130, green),
+                     item("Gym: Pull", "Gym", "dumbbell", 240, 300, green)]
+        var sample = WidgetSnapshot.make(items: items, at: now)
+        sample.ruler = items.map { WidgetSnapshot.Span(start: $0.start, end: $0.end, hex: $0.areaHex) }
+        return sample
     }
 
     func placeholder(in context: Context) -> NowEntry {
@@ -34,7 +37,9 @@ struct NowProvider: TimelineProvider {
         let now = Date()
         let saved = WidgetSnapshotStore.read()
         // At 04:00 "Tomorrow" stops being true, so the widget redraws then too.
-        let changes = saved.map { $0.changeDates(after: now) + WidgetDay.turns(after: now) } ?? []
+        var changes = saved.map { $0.changeDates(after: now) + WidgetDay.turns(after: now) } ?? []
+        // The large one's ruler has a mark for now, which moves by the quarter hour.
+        if context.family == .systemLarge { changes += (1...48).map { now.addingTimeInterval(TimeInterval($0) * 900) } }
         let moments = [now] + Set(changes).sorted()
         let entries = moments.map { NowEntry(date: $0, snapshot: saved) }
         // The app reloads the timeline after each sync; this is a fallback.
@@ -42,161 +47,52 @@ struct NowProvider: TimelineProvider {
     }
 }
 
-/// "Now": the current block in its area colour counting down, the next one small beside it.
+/// "Now and Next": the block he is in with its tick, and what follows.
 struct NowWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Now", provider: NowProvider()) { entry in
             NowWidgetView(entry: entry)
         }
-        .configurationDisplayName("Now")
-        .description("The block you are in and the next one.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .configurationDisplayName("Now and Next")
+        .description("The block you are in, with its tick, and what comes after it.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
-struct NowWidgetView: View {
+private struct NowWidgetView: View {
     let entry: NowEntry
-
     @Environment(\.widgetFamily) private var family
-    @Environment(\.colorScheme) private var scheme
-
-    private var paper: Color { SharedColor.color(hex: scheme == .dark ? "#1B1918" : "#F9F9F8") }
-    private var ink: Color { SharedColor.color(hex: scheme == .dark ? "#EFEBE6" : "#16161A") }
-    private var muted: Color { SharedColor.color(hex: scheme == .dark ? "#A39B92" : "#64646C") }
 
     var body: some View {
-        content
-            .containerBackground(for: .widget) { paper }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if let snapshot = entry.snapshot {
-            let shown = snapshot.shown(at: entry.date)
-            if family == .systemMedium {
-                HStack(spacing: 10) {
-                    nowCard(shown.now)
-                    nextColumn(shown.next)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    nowCard(shown.now)
-                    if let next = shown.next {
-                        Text("\(dayLabel(next) ?? "Next") \(NowWidgetView.clock(next.start)) \(next.title)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(muted)
-                            .lineLimit(1)
-                    }
-                }
+        DayWidgetView(snapshot: entry.snapshot, date: entry.date, family: family)
+            .containerBackground(for: .widget) {
+                DayWidgetView.background(entry.snapshot, at: entry.date, family: family)
             }
-        } else {
-            Text("Open Invictus to load your day.")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Its own colours are light on near-black, whatever the phone is set to.
+            .environment(\.colorScheme, .dark)
+            .widgetURL(CardLink.timer.url)
+    }
+}
+
+/// The small ones around the clock on the Lock Screen.
+struct GlanceWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Glance", provider: NowProvider()) { entry in
+            GlanceWidgetView(entry: entry)
         }
+        .configurationDisplayName("Now and Next")
+        .description("The time left in this block, or when the next one starts.")
+        .supportedFamilies([.accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
+}
 
-    /// The block on now, filled with its area colour; "Nothing on now" when between blocks. The small
-    /// widget has no other place to say that it does not know today.
-    @ViewBuilder
-    private func nowCard(_ item: WidgetSnapshot.Item?) -> some View {
-        if let item {
-            let textColour = SharedColor.ink(onHex: item.areaHex)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                // A started block that runs over counts up from its end.
-                let isOver = entry.date >= item.end
-                Group {
-                    if isOver {
-                        Text(item.end, style: .timer)
-                    } else {
-                        Text(timerInterval: min(item.start, item.end)...item.end, countsDown: true)
-                    }
-                }
-                .font(.system(size: 24, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                Text(isOver ? "Over Since \(NowWidgetView.clock(item.end))" : "Left, Until \(NowWidgetView.clock(item.end))")
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(textColour)
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(SharedColor.color(hex: item.areaHex)))
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(family == .systemMedium || knowsToday ? "Nothing on Now" : "Open Invictus to see your day.")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ink)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
+private struct GlanceWidgetView: View {
+    let entry: NowEntry
+    @Environment(\.widgetFamily) private var family
 
-    @ViewBuilder
-    private func nextColumn(_ item: WidgetSnapshot.Item?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Next")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(muted)
-            if let item {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(SharedColor.color(hex: item.areaHex))
-                        .frame(width: 8, height: 8)
-                    Text([dayLabel(item), NowWidgetView.clock(item.start)].compactMap { $0 }.joined(separator: " "))
-                        .font(.system(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .foregroundStyle(muted)
-                }
-                Text(item.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .lineLimit(3)
-                if let step = item.firstStep, !step.isEmpty {
-                    Text(step)
-                        .font(.system(size: 12))
-                        .foregroundStyle(muted)
-                        .lineLimit(2)
-                }
-            } else {
-                Text(knowsToday ? "Nothing More Today" : "Open Invictus to see your day.")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ink)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// Nil for a block later today, "Tomorrow", or the weekday for one further off.
-    private func dayLabel(_ item: WidgetSnapshot.Item) -> String? {
-        let days = WidgetDay.days(from: entry.date, to: item.start)
-        if days <= 0 { return nil }
-        return days == 1 ? "Tomorrow" : NowWidgetView.text(WidgetDay.start(of: item.start), format: "EEE")
-    }
-
-    private var knowsToday: Bool { entry.snapshot?.knowsDay(of: entry.date) ?? false }
-
-    /// "08:00" in London time, as the app shows it.
-    static func clock(_ date: Date) -> String {
-        text(date, format: "HH:mm")
-    }
-
-    private static func text(_ date: Date, format: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
-        formatter.dateFormat = format
-        return formatter.string(from: date)
+    var body: some View {
+        GlanceView(snapshot: entry.snapshot, date: entry.date, family: family)
+            .containerBackground(.clear, for: .widget)
+            .widgetURL(CardLink.timer.url)
     }
 }

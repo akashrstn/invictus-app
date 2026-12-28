@@ -95,6 +95,14 @@ struct GymView: View {
         }
         // A tap when the rest ends with the app open; the notification adds its sound, and covers a locked phone.
         .task(id: model.rest.rest?.endsAt) { await restEnds() }
+        // Log Set on the card: straight to that set.
+        .onChange(of: model.gymRequest, initial: true) { _, set in
+            guard let set else { return }
+            model.gymRequest = nil
+            pickedDay = gym.today
+            picked = set.split
+            route = .log(slot: set.slot, setNo: set.setNo)
+        }
         .onChange(of: route) { _, now in
             // The tab bar hides inside an exercise; the + stays (design.md, N10 picks).
             withAnimation(Motion.state(reduceMotion)) { tabBar.isHidden = now != .split }

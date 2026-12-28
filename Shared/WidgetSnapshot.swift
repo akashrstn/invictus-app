@@ -13,6 +13,15 @@ struct WidgetSnapshot: Codable, Equatable {
         var firstStep: String?
         /// He started it, so it stays on now while it runs over (nil in older snapshots).
         var started: Bool? = nil
+        /// What the look and the tick need (nil in older snapshots).
+        var id: String? = nil
+        /// Its module, or what kind of block it is.
+        var place: String? = nil
+        var symbol: String? = nil
+        /// Its area's light: deep, main, light and side.
+        var light: [String]? = nil
+        /// About medication: not named on the Lock Screen.
+        var isPrivate: Bool? = nil
 
         /// The last moment it can be on now.
         var staysUntil: Date {
@@ -29,6 +38,14 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Every block of the day still to come when it was written, so the widget stays right all
     /// day without the app writing again (older snapshots have none: then current and next).
     var later: [Item]? = nil
+    /// Every block of the day it was written on, done ones too, for the ruler.
+    var ruler: [Span]? = nil
+
+    struct Span: Codable, Equatable {
+        var start: Date
+        var end: Date
+        var hex: String
+    }
 
     /// From the day's blocks not yet finished (any order): the one on at `date`, the one next, and all
     /// of them that have not ended.
@@ -51,7 +68,7 @@ struct WidgetSnapshot: Codable, Equatable {
         return items.first { $0 != current && $0.end > date }
     }
 
-    private var all: [Item] {
+    fileprivate var all: [Item] {
         if let later, !later.isEmpty { return later }
         return [current, next].compactMap { $0 }
     }
@@ -70,6 +87,40 @@ struct WidgetSnapshot: Codable, Equatable {
 }
 
 extension WidgetSnapshot {
+    /// A line of what follows: a block, or the free time before one.
+    struct Row: Equatable {
+        var start: Date
+        var end: Date
+        /// Nil: free.
+        var item: Item?
+        var minutes: Int { max(0, Int((end.timeIntervalSince(start) / 60).rounded())) }
+    }
+
+    /// A gap shorter than this is not worth calling free.
+    static let shortestGap: TimeInterval = 15 * 60
+
+    /// What follows on the same day, in order, with the free time between.
+    func following(at date: Date, limit: Int, showsFree: Bool = true) -> [Row] {
+        let current = shown(at: date).now
+        var cursor = max(date, current?.end ?? date)
+        var rows: [Row] = []
+        for item in left(at: date) where item != current {
+            if showsFree, current != nil || !rows.isEmpty, item.start.timeIntervalSince(cursor) >= WidgetSnapshot.shortestGap {
+                rows.append(Row(start: cursor, end: item.start, item: nil))
+            }
+            rows.append(Row(start: item.start, end: item.end, item: item))
+            cursor = max(cursor, item.end)
+        }
+        return Array(rows.prefix(limit))
+    }
+
+    /// The blocks of his day not over yet, the one on now among them.
+    func left(at date: Date) -> [Item] {
+        let day = WidgetDay.start(of: date)
+        return all.filter { $0.end > date || $0 == shown(at: date).now }
+            .filter { WidgetDay.start(of: $0.start) == day }.sorted { $0.start < $1.start }
+    }
+
     /// Whether it says anything about the day `date` is in: written in it, or holding a block of it.
     func knowsDay(of date: Date) -> Bool {
         let day = WidgetDay.start(of: date)
@@ -110,12 +161,10 @@ enum WidgetDay {
 /// App Group (it may not be granted when signing with a free Apple ID) there is no container:
 /// nothing is written, and the widget asks for the app to be opened.
 enum WidgetSnapshotStore {
-    static let appGroup = "group.io.github.akashrstn.invictus"
     static let fileName = "widget-snapshot.json"
 
     static var fileURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
-            .appendingPathComponent(fileName)
+        AppGroup.folder?.appendingPathComponent(fileName)
     }
 
     @discardableResult

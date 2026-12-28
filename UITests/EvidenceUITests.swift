@@ -75,6 +75,42 @@ final class EvidenceUITests: XCTestCase {
         }
     }
 
+    /// The card outside the app: in the island, held open, and on the Lock Screen.
+    func testLiveCard() {
+        let app = launch(clock: "08:20", scheme: "dark", extra: ["-liveCard"])
+        let start = PerfUITests.timerButton(in: app)
+        guard start.waitForExistence(timeout: 10) else { return XCTFail("nothing to start") }
+        start.tap()
+        _ = app.descendants(matching: .any)["timer.screen"].waitForExistence(timeout: 10)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        shot("live-1-island")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("live-2-open")
+        XCUIDevice.shared.press(.home)
+        let lock = NSSelectorFromString("pressLockButton")
+        if XCUIDevice.shared.responds(to: lock) {
+            XCUIDevice.shared.perform(lock)
+            Thread.sleep(forTimeInterval: 2)
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 3)
+            shot("live-3-locked")
+            let done = springboard.buttons["Done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "the card has its button")
+            done.tap()
+            Thread.sleep(forTimeInterval: 5)
+            shot("live-4-done")
+        }
+        app.activate()
+        Thread.sleep(forTimeInterval: 3)
+        shot("live-5-back")
+        XCTAssertFalse(app.descendants(matching: .any)["timer.screen"].exists, "Done on the card ended the block")
+        app.terminate()
+    }
+
     /// Back after some quiet days, in the gap before the gym.
     func testWelcomeBack() {
         for scheme in ["light", "dark"] {

@@ -1,10 +1,9 @@
 import Foundation
 import Observation
-import ActivityKit
 import UserNotifications
 
 extension BlockArea {
-    /// The area colour as "#RRGGBB" for the Live Activity and the widget. The neutral area uses
+    /// The area colour as "#RRGGBB" for the widget. The neutral area uses
     /// the dark muted grey, which reads on the lock screen's dark background.
     var activityHex: String {
         switch self {
@@ -35,8 +34,8 @@ extension BlockArea {
 /// Runs the focus timer: one at a time, saved so a relaunch shows it again.
 /// Start queues `start_timer`, +25 min queues `extend_timer`, Done and Not needed queue
 /// `stop_timer` and then tick (or mark not needed) the block; Replan goes back to Today and
-/// opens the per-block replan sheet. With `systemFeatures` on, it also keeps a Live Activity
-/// (when the person allows them) and one plain local notification at the end.
+/// opens the per-block replan sheet. With `systemFeatures` on, it also sets one plain
+/// local notification at the end. The card on the Lock Screen is LiveCard's.
 @MainActor
 @Observable
 final class FocusTimerController {
@@ -54,7 +53,7 @@ final class FocusTimerController {
         didSet { stopForgotten() }
     }
 
-    /// The timer began, was made longer or ended: the widget shows its time.
+    /// The timer began, was made longer or ended: the card and the widget show its time.
     @ObservationIgnored var onChange: (() -> Void)?
 
     /// A saved timer too old to show again. It is stopped on the server as soon as the queue is
@@ -64,10 +63,9 @@ final class FocusTimerController {
     private let defaults: UserDefaults?
     private let systemFeatures: Bool
     private let now: () -> Date
-    @ObservationIgnored private var activity: Activity<FocusActivityAttributes>?
 
-    /// `defaults` nil keeps nothing between launches. `systemFeatures` false makes no Live
-    /// Activity and no notification (unit tests and fixture mode).
+    /// `defaults` nil keeps nothing between launches. `systemFeatures` false makes no
+    /// notification (unit tests and fixture mode).
     init(defaults: UserDefaults?, systemFeatures: Bool, now: @escaping () -> Date = { AppClock.now() }) {
         self.defaults = defaults
         self.systemFeatures = systemFeatures
@@ -88,16 +86,6 @@ final class FocusTimerController {
         // A timer that ran out while the app was away is kept (Done or Not needed still go to
         // its block) but not shown again on its own.
         isPresented = restored.map { !$0.isOver(at: now()) } ?? false
-
-        if systemFeatures {
-            for running in Activity<FocusActivityAttributes>.activities {
-                if let restored, running.attributes.timerId == restored.id, activity == nil {
-                    activity = running
-                } else {
-                    Task { await running.end(nil, dismissalPolicy: .immediate) }
-                }
-            }
-        }
     }
 
     /// The timer screen is up.
@@ -141,7 +129,6 @@ final class FocusTimerController {
         isPresented = true
         save()
         if over == nil { tellStart(state) }
-        startActivity(state)
         scheduleEnd(state)
     }
 
@@ -161,7 +148,6 @@ final class FocusTimerController {
             actions?.perform(draft: .extendTimer(id: state.id, minutes: min(left, 120)))
             left -= 120
         }
-        updateActivity(state)
         scheduleEnd(state)
     }
 
@@ -197,7 +183,6 @@ final class FocusTimerController {
         if state.isUntold != true {
             actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, state.minutesLeft(at: now()))))
         }
-        startActivity(state)
         scheduleEnd(state)
     }
 
@@ -209,7 +194,6 @@ final class FocusTimerController {
         state.extendedMinutes = extended
         timer = state
         save()
-        updateActivity(state)
         scheduleEnd(state)
     }
 
@@ -267,7 +251,6 @@ final class FocusTimerController {
         save()
         if state.isUntold != true { actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome)) }
         then(state.blockId)
-        endActivity()
         cancelEnd()
     }
 
@@ -279,33 +262,6 @@ final class FocusTimerController {
         } else {
             defaults.removeObject(forKey: FocusTimerController.defaultsKey)
         }
-    }
-
-    // MARK: - Live Activity
-
-    private func content(_ state: FocusTimerState) -> ActivityContent<FocusActivityAttributes.ContentState> {
-        ActivityContent(state: state.activityState, staleDate: state.endsAt.addingTimeInterval(60))
-    }
-
-    private func startActivity(_ state: FocusTimerState) {
-        guard systemFeatures, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        endActivity()
-        activity = try? Activity<FocusActivityAttributes>.request(
-            attributes: FocusActivityAttributes(timerId: state.id),
-            content: content(state),
-            pushType: nil)
-    }
-
-    private func updateActivity(_ state: FocusTimerState) {
-        guard let current = activity else { return }
-        let next = content(state)
-        Task { await current.update(next) }
-    }
-
-    private func endActivity() {
-        guard let current = activity else { return }
-        activity = nil
-        Task { await current.end(nil, dismissalPolicy: .immediate) }
     }
 
     // MARK: - End notification

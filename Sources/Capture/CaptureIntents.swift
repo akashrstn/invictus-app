@@ -4,18 +4,7 @@ import Foundation
 /// One-press capture (N6 task 6): two App Intents for the Action button, Control Centre, Siri and
 /// Shortcuts. "Capture to Invictus" takes typed or spoken text and leaves it in the outbox (the
 /// app sends it next time it is open); "Open Invictus capture" opens the + sheet, for a photo.
-enum CaptureIntentBridge {
-    static let openSheet = Notification.Name("invictus.capture.openSheet")
-
-    /// Set when the open intent ran before the + sheet's screen was on screen (a cold launch).
-    @MainActor static var pendingOpen = false
-
-    /// True once, after the open intent asked for the + sheet.
-    @MainActor static func consumeOpen() -> Bool {
-        defer { pendingOpen = false }
-        return pendingOpen
-    }
-
+extension CaptureIntentBridge {
     /// What the capture intent saves: a thought or task in the outbox. Returns the entry.
     @discardableResult
     static func save(text: String, kind: CaptureIntentKind, outbox: CaptureOutbox = .standard) throws -> OutboxEntry? {
@@ -60,8 +49,7 @@ struct OpenCaptureIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        CaptureIntentBridge.pendingOpen = true
-        NotificationCenter.default.post(name: CaptureIntentBridge.openSheet, object: nil)
+        CaptureIntentBridge.requestOpen()
         return .result()
     }
 }

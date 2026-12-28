@@ -28,10 +28,18 @@ struct LightHue {
 
         var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 
+        /// "#RRGGBB", for the widget.
+        var hex: String {
+            String(format: "#%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
+        }
+
         static let white = Tone(0xFFFFFF)
     }
 
     let deep: Tone, main: Tone, light: Tone, side: Tone
+
+    /// As the widget and the Live Activity take it.
+    var hexes: [String] { [deep, main, light, side].map(\.hex) }
 }
 
 extension LightHue {

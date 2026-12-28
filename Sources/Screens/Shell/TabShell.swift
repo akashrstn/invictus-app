@@ -201,6 +201,10 @@ struct TabShell: View {
             CaptureSheet(start: captureStart)
                 .presentationDragIndicator(.visible)
         }
+        // Log Set on the card. The Gym tab takes the request from there.
+        .onChange(of: model.gymRequest != nil, initial: true) { _, asked in
+            if asked { selection = .gym }
+        }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
         .onReceive(NotificationCenter.default.publisher(for: CaptureIntentBridge.openSheet)) { _ in
             _ = CaptureIntentBridge.consumeOpen()

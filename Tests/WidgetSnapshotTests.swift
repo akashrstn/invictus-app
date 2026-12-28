@@ -120,6 +120,29 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.changeDates(after: at(90)), [at(150), at(180), at(480)])
     }
 
+    func testWhatFollowsHasTheFreeTimeInIt() {
+        let snapshot = WidgetSnapshot.make(items: day, at: at(90))
+        let rows = snapshot.following(at: at(90), limit: 3)
+        XCTAssertEqual(rows.map { $0.item?.title }, [nil, "Shift at Example Cafe"])
+        XCTAssertEqual(rows.first?.minutes, 30)
+        XCTAssertEqual(snapshot.following(at: at(90), limit: 3, showsFree: false).count, 1)
+        // Between blocks the free time is what he is in, so the next block leads.
+        XCTAssertEqual(snapshot.following(at: at(155), limit: 3).map { $0.item?.title }, ["Shift at Example Cafe"])
+        XCTAssertEqual(snapshot.left(at: at(90)).count, 2)
+        XCTAssertEqual(snapshot.left(at: at(155)).count, 1)
+    }
+
+    func testTheRulerHasDoneBlocksButNotThoseOffTheDay() throws {
+        func block(_ id: String, _ from: Int, _ state: String) -> Block {
+            Block(id: id, day: "2027-01-15", startAt: ISOTime.string(from: at(from)), endAt: ISOTime.string(from: at(from + 30)),
+                  title: id, kind: "study", state: state)
+        }
+        let blocks = [block("a", 0, "done"), block("b", 60, "not_needed"), block("c", 120, "planned"), block("d", 3000, "planned")]
+        let spans = WidgetSync.ruler(from: blocks, timer: nil, now: at(90))
+        XCTAssertEqual(spans.map(\.start), [at(0), at(120)])
+        XCTAssertEqual(DayRuler.range(spans, date: at(90)).step * Double(DayRuler.count), 8 * 3600, "a short day is not stretched")
+    }
+
     /// His day runs from 04:00: a block at 00:30 is still tonight's.
     func testTheWidgetsDayTurnsAtFour() throws {
         func at(_ text: String) throws -> Date { try XCTUnwrap(ISOTime.parse(text)) }
