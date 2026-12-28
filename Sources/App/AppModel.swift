@@ -290,7 +290,7 @@ final class AppModel {
     private func refreshCard() {
         guard let card, isPaired else { return }
         let blocks = (try? container.mainContext.fetch(FetchDescriptor<Block>())) ?? []
-        let plan = CardPlan.make(
+        var plan = CardPlan.make(
             blocks: blocks, timer: focus.timer, rest: rest.rest,
             light: { [gym] split in
                 GymAccent.light(for: split, index: gym.payload.splits.firstIndex { $0.name == split } ?? 0).hexes
@@ -303,6 +303,7 @@ final class AppModel {
                     }))
                 }
             })
+        if options.liveCardAlone { plan.due = nil }
         card.show(plan.shifted(by: -AppClock.offset))
     }
 

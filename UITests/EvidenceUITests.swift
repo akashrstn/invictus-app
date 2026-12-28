@@ -76,8 +76,14 @@ final class EvidenceUITests: XCTestCase {
     }
 
     /// The card outside the app: in the island, held open, and on the Lock Screen.
+    /// First without the next block's card waiting in iOS, then with it.
     func testLiveCard() {
-        let app = launch(clock: "08:20", scheme: "dark", extra: ["-liveCard"])
+        liveCard("alone", ["-liveCard", "-liveCardAlone"])
+        liveCard("live", ["-liveCard"])
+    }
+
+    private func liveCard(_ name: String, _ extra: [String]) {
+        let app = launch(clock: "08:20", scheme: "dark", extra: extra)
         let start = PerfUITests.timerButton(in: app)
         guard start.waitForExistence(timeout: 10) else { return XCTFail("nothing to start") }
         start.tap()
@@ -87,10 +93,10 @@ final class EvidenceUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // The first drawing by the widget's own process takes a slow simulator many seconds.
         Thread.sleep(forTimeInterval: 25)
-        shot("live-1-island")
+        shot("\(name)-1-island")
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 4)
-        shot("live-2-open")
+        shot("\(name)-2-open")
         XCUIDevice.shared.press(.home)
         let lock = NSSelectorFromString("pressLockButton")
         if XCUIDevice.shared.responds(to: lock) {
@@ -98,16 +104,19 @@ final class EvidenceUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
-            shot("live-3-locked")
+            shot("\(name)-3-locked")
             let done = springboard.buttons["Done"].firstMatch
-            XCTAssertTrue(done.waitForExistence(timeout: 20), "the card has its button")
-            done.tap()
-            Thread.sleep(forTimeInterval: 5)
-            shot("live-4-done")
+            if done.waitForExistence(timeout: 20) {
+                done.tap()
+                Thread.sleep(forTimeInterval: 5)
+                shot("\(name)-4-done")
+            } else {
+                XCTFail("the card has no button")
+            }
         }
         app.activate()
         Thread.sleep(forTimeInterval: 3)
-        shot("live-5-back")
+        shot("\(name)-5-back")
         XCTAssertFalse(app.descendants(matching: .any)["timer.screen"].exists, "Done on the card ended the block")
         app.terminate()
     }

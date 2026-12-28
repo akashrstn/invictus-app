@@ -127,7 +127,7 @@ run_tests() {
     xcrun simctl spawn "$UDID" log show --start "$BEGAN" --info --style compact --predicate \
       'subsystem == "invictus.card" OR process == "InvictusWidget" OR (process == "chronod" AND (eventMessage CONTAINS[c] "activity" OR eventMessage CONTAINS "invictus" OR messageType == error OR messageType == fault)) OR (process == "SpringBoard" AND messageType == error AND eventMessage CONTAINS "invictus")' > build/live.log 2>&1
     # From the first card on, without the chatter of processes being watched.
-    sed -n '/invictus.card/,$p' build/live.log | grep -vE "runningboard|RunningBoard|apple.xpc|BoardServices|keep-alive|libxpc|pushToken|placeholder|replicat|cfprefsd|CFPrefsD" | clean | cut -c12-330 | head -n 420
+    sed -n '/invictus.card/,$p' build/live.log | grep -E "^[0-9-]+ [0-9:.]+ +(Df|E |F |I |A )" | grep -vE "ExtensionManager|Sending activity changes|Adding descriptor for changed [a-z]+ extension|runningboard|RunningBoard|apple.xpc|BoardServices|keep-alive|libxpc|pushToken|placeholder|replicat|cfprefsd|CFPrefsD" | clean | cut -c12-420 | head -n 420
     ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
     echo "::endgroup::"
   fi
