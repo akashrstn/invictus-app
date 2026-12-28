@@ -136,7 +136,7 @@ struct DayWidgetView: View {
                 if knowsToday { Text(left.isEmpty ? "All Done" : "\(left.count) Left").foregroundStyle(CardInk.muted) }
             }
             .font(.system(size: 14, weight: .semibold))
-            DayRuler(spans: snapshot.ruler ?? [], date: date)
+            WidgetRuler(spans: snapshot.ruler ?? [], date: date)
             if let now { currentCard(now) }
             if rows.isEmpty && now == nil {
                 title(knowsToday ? "Nothing More Today" : "Open Invictus to see your day.", size: 16)
@@ -231,7 +231,7 @@ struct WidgetTick: View {
 }
 
 /// The day as a row of ticks, his blocks standing up in their colours and now in white.
-struct DayRuler: View {
+struct WidgetRuler: View {
     let spans: [WidgetSnapshot.Span]
     let date: Date
     static let count = 56
@@ -244,9 +244,9 @@ struct DayRuler: View {
     }
 
     var body: some View {
-        let range = DayRuler.range(spans, date: date)
+        let range = WidgetRuler.range(spans, date: date)
         HStack(spacing: 0) {
-            ForEach(0..<DayRuler.count, id: \.self) { index in
+            ForEach(0..<WidgetRuler.count, id: \.self) { index in
                 let start = range.from.addingTimeInterval(range.step * TimeInterval(index)), end = start.addingTimeInterval(range.step)
                 let isNow = start <= date && date < end
                 let span = spans.first { $0.start < end && $0.end > start }

@@ -140,7 +140,7 @@ final class WidgetSnapshotTests: XCTestCase {
         let blocks = [block("a", 0, "done"), block("b", 60, "not_needed"), block("c", 120, "planned"), block("d", 3000, "planned")]
         let spans = WidgetSync.ruler(from: blocks, timer: nil, now: at(90))
         XCTAssertEqual(spans.map(\.start), [at(0), at(120)])
-        XCTAssertEqual(DayRuler.range(spans, date: at(90)).step * Double(DayRuler.count), 8 * 3600, "a short day is not stretched")
+        XCTAssertEqual(WidgetRuler.range(spans, date: at(90)).step * Double(WidgetRuler.count), 8 * 3600, "a short day is not stretched")
     }
 
     /// His day runs from 04:00: a block at 00:30 is still tonight's.
