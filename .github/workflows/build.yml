@@ -11,12 +11,16 @@ on:
         description: "Debug run: one test (e.g. InvictusUITests/FocusTimerUITests); skips the other tests and the archive"
         required: false
         default: ""
+      mac:
+        description: "Another pool of Macs for this run (macos-26), when the usual one has none free"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.only }}
+  group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.mac }}
   cancel-in-progress: true
 
 env:
@@ -66,7 +70,7 @@ jobs:
   build:
     needs: privacy
     if: needs.privacy.outputs.tested == ''
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -111,7 +115,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.privacy.outputs.shards) }}
     name: ${{ matrix.name }}
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 90
     steps: &test-steps
       - uses: actions/checkout@v4
@@ -155,7 +159,7 @@ jobs:
   screenshots:
     needs: [privacy, build]
     if: inputs.only == ''
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
     continue-on-error: true
     timeout-minutes: 90
     steps: *test-steps
@@ -164,7 +168,7 @@ jobs:
   archive:
     needs: privacy
     if: inputs.only == ''
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
