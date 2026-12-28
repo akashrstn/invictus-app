@@ -151,8 +151,11 @@ struct NightChunk: Codable, Equatable, Identifiable {
     let first: String
     /// The block kind it becomes (study, life, ...), which gives its area colour.
     let kind: String
+    /// The planner's board ("adventures"), which colours it first; nil from an older server.
+    let boardId: String?
 
-    init(id: String, board: String, code: String, title: String, min: Int, first: String, kind: String) {
+    init(id: String, board: String, code: String, title: String, min: Int, first: String, kind: String,
+         boardId: String? = nil) {
         self.id = id
         self.board = board
         self.code = code
@@ -160,9 +163,10 @@ struct NightChunk: Codable, Equatable, Identifiable {
         self.min = min
         self.first = first
         self.kind = kind
+        self.boardId = boardId
     }
 
-    enum CodingKeys: String, CodingKey { case id, board, code, title, min, first, kind }
+    enum CodingKeys: String, CodingKey { case id, board, code, title, min, first, kind, boardId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -173,10 +177,11 @@ struct NightChunk: Codable, Equatable, Identifiable {
         min = (try? c.decodeIfPresent(Int.self, forKey: .min)) ?? 0
         first = (try? c.decodeIfPresent(String.self, forKey: .first)) ?? ""
         kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "study"
+        boardId = try? c.decodeIfPresent(String.self, forKey: .boardId)
     }
 
     var area: BlockArea {
-        let area = Block.areaFor(kind: kind, linkType: nil)
+        let area = Block.areaFor(kind: kind, linkType: nil, board: boardId)
         return area == .neutral ? .education : area
     }
 }

@@ -201,6 +201,15 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(area("health", "recipe"), .free)
         XCTAssertEqual(area("health", "split"), .free)
         XCTAssertEqual(area("something new"), .neutral)
+        // A card's block goes by its board first (Akash, 23 Dec 2026), as on the laptop.
+        func board(_ board: String?, _ kind: String) -> BlockArea {
+            Block(id: "x", day: "2027-01-12", startAt: "", endAt: "", title: "t", kind: kind, board: board).area
+        }
+        XCTAssertEqual(board("adventures", "life"), .adventures)
+        XCTAssertEqual(board("applications", "study"), .applications)
+        XCTAssertEqual(board("education", "life"), .education)
+        XCTAssertEqual(board("routines", "health"), .free)
+        XCTAssertEqual(board(nil, "life"), .interests)
     }
 
     func testDayKeyRunsFromFourToFour() throws {

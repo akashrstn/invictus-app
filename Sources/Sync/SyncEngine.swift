@@ -122,6 +122,7 @@ final class SyncEngine {
     @ObservationIgnored private var pendingFull = false
     @ObservationIgnored private var checkedPlannerTasks = false
     @ObservationIgnored private var checkedDayTimes = false
+    @ObservationIgnored private var checkedBoards = false
     // Each payload as it was last written to SyncState: an equal one is not encoded again.
     @ObservationIgnored private var nightWritten = Written<NightPayload>()
     @ObservationIgnored private var gymWritten = Written<GymPayload>()
@@ -151,6 +152,12 @@ final class SyncEngine {
                 response = try await api.sync(since: 0)
                 checkedDayTimes = true
             }
+            if response.full != true, !checkedBoards, try hasBlockWithoutBoard() {
+                // Blocks kept from before the server sent each card's board: a change-only answer never
+                // names them again, so it asks for everything once.
+                response = try await api.sync(since: 0)
+            }
+            checkedBoards = true
             try apply(response)
             checkedPlannerTasks = true
             isOffline = false
@@ -525,6 +532,10 @@ final class SyncEngine {
         }
     }
 
+    private func hasBlockWithoutBoard() throws -> Bool {
+        try context.fetchCount(FetchDescriptor<Block>(predicate: #Predicate { $0.chunkId != nil && $0.board == nil })) > 0
+    }
+
     private static func fill(_ item: Block, from row: BlockRow) {
         set(item, \.planId, row.planId ?? item.planId)
         set(item, \.day, row.day ?? item.day)
@@ -538,6 +549,7 @@ final class SyncEngine {
         set(item, \.state, row.state ?? item.state)
         set(item, \.firstStep, row.firstStep)
         set(item, \.changedAt, row.changedAt)
+        set(item, \.board, row.board)
     }
 
     /// Writes a value only when it differs from the one the row holds.

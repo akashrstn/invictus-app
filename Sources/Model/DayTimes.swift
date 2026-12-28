@@ -60,6 +60,19 @@ struct DayTimes: Equatable {
         return DayKey.date(day: onNextDate ? DayKey.key(day, addingDays: 1) : day, hour: at / 60, minute: at % 60)
     }
 
+    /// The date a bedtime falls on from midnight: "Early Tuesday" for 00:30 at the end of Monday
+    /// (Akash, 28 Dec 2026). Nil on the day's own date. `short` for "Tue".
+    static func earlyName(day: String, sleep: String?, wake: String?, short: Bool = false) -> String? {
+        guard let at = minutes(sleep),
+              at < 4 * 60 || (minutes(wake).map { at <= $0 } ?? false) else { return nil }
+        let name = TodayView.weekday(dayKey: DayKey.key(day, addingDays: 1))
+        return short ? String(name.prefix(3)) : "Early \(name)"
+    }
+
+    func earlyName(_ day: String, short: Bool = false) -> String? {
+        DayTimes.earlyName(day: day, sleep: sleep(day), wake: wake(day), short: short)
+    }
+
     /// Why a pair cannot be saved, or nil. A day runs from 04:00 to 04:00: waking before that would fall
     /// at the end of it, and the server refuses a bedtime that is not after waking and by 04:00.
     static func problem(wake: String?, sleep: String?) -> String? {
@@ -110,6 +123,12 @@ struct DayTimes: Equatable {
         sleepMinutes(after: day).map {
             "\(DayTimes.lengthText($0)) of Sleep \(day == DayKey.key(for: now) ? "Tonight" : "That Night")"
         }
+    }
+
+    /// Under the bedtime wheel: which date it is once past midnight, and the sleep it leaves.
+    func bedLine(_ day: String, now: Date) -> String? {
+        let parts = [earlyName(day), sleepLine(after: day, now: now)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     /// Only the "8 h" of it.

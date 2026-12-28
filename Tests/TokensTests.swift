@@ -107,6 +107,7 @@ final class TokensTests: XCTestCase {
         let pairs: [(String, String, String)] = [
             ("on education", H.onEducation, H.education), ("on faith", H.onFaith, H.faith),
             ("on interests", H.onInterests, H.interests), ("on free", H.onFree, H.free),
+            ("on adventures", H.onAdventures, H.adventures), ("on applications", H.onApplications, H.applications),
             ("light ink", H.lightInk, H.lightPaper), ("light muted on card", H.lightMuted, H.lightPaper3),
             ("light ink on neutral", H.lightInk, H.lightNeutral), ("light button", H.lightButtonInk, H.lightButton),
             ("dark ink", H.darkInk, H.darkPaper), ("dark muted on card", H.darkMuted, H.darkPaper3),

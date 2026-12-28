@@ -499,7 +499,7 @@ struct NightView: View {
                 NightPlan.Past(id: block.id, title: block.title, state: block.state, kind: block.kind,
                                hasChunk: block.chunkId != nil,
                                comesBack: block.linkType == "recipe" || NightPlan.isRoutine(block, routines),
-                               minutes: block.minutes)
+                               minutes: block.minutes, board: block.board)
             }
     }
 

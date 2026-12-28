@@ -54,6 +54,20 @@ final class DayTimesTests: XCTestCase {
         XCTAssertNil(DayTimes.wakeDate(day: day, wake: nil))
     }
 
+    /// Akash, 28 Dec 2026: a bedtime past midnight is no longer the day he is planning.
+    func testABedtimePastMidnightNamesItsOwnDate() {
+        // 12 January 2027 is a Tuesday.
+        XCTAssertEqual(times([day: .init(sleep: "01:00")]).earlyName(day), "Early Wednesday")
+        XCTAssertEqual(times([day: .init(sleep: "01:00")]).earlyName(day, short: true), "Wed")
+        XCTAssertEqual(times([day: .init(sleep: "05:00")]).earlyName(day), "Early Wednesday")
+        XCTAssertNil(times([day: .init(sleep: "23:30")]).earlyName(day))
+        XCTAssertEqual(times().earlyName(day), "Early Wednesday", "00:00 is already the next date")
+        XCTAssertNil(DayTimes().earlyName(day))
+        let late = times([day: .init(sleep: "01:00")])
+        XCTAssertEqual(late.bedLine(day, now: at(day, 21)), "Early Wednesday, 7 Hr of Sleep Tonight")
+        XCTAssertEqual(times([day: .init(sleep: "23:00")]).bedLine(day, now: at(day, 21)), "9 Hr of Sleep Tonight")
+    }
+
     func testTimesThatCannotBeSaved() {
         XCTAssertNil(DayTimes.problem(wake: "08:00", sleep: "00:00"))
         XCTAssertNil(DayTimes.problem(wake: "04:00", sleep: nil))

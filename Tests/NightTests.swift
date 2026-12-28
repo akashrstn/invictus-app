@@ -107,7 +107,7 @@ final class NightTests: XCTestCase {
         let json = """
         {"marker": 4, "night": {"day": "2027-01-13",
           "review": {"done": [{"id": 7, "title": "Porridge"}, {"title": "no id"}], "carried": "oops"},
-          "chunks": [{"id": "c1", "title": "Good", "min": 30}, {"title": "no id"}, 5],
+          "chunks": [{"id": "c1", "title": "Good", "min": 30, "board_id": "adventures"}, {"title": "no id"}, 5],
           "meals": ["Lentil soup", 3],
           "plan": {"state": "refused", "reasons": ["Too much on", 2]}}}
         """
@@ -117,6 +117,8 @@ final class NightTests: XCTestCase {
         XCTAssertEqual(night.review.carried, [])
         XCTAssertEqual(night.chunks.map(\.id), ["c1"])
         XCTAssertEqual(night.chunks.first?.kind, "study")
+        XCTAssertEqual(night.chunks.first?.area, .adventures, "its board colours it, not its kind")
+        XCTAssertEqual(NightPayload.fromCache(night.cacheData()).chunks.first?.boardId, "adventures")
         XCTAssertEqual(night.meals, ["Lentil soup"])
         XCTAssertEqual(night.gymSplits, [])
         XCTAssertTrue(night.plan.isRefused)

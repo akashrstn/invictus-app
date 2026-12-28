@@ -126,7 +126,8 @@ struct NightTimes: View {
 
     static func awake(_ book: DayTimes, day: String) -> String? {
         guard let up = book.wakeDate(day), let bed = book.sleepDate(day), bed > up else { return nil }
-        return "\(DayTimes.lengthText(Int(bed.timeIntervalSince(up) / 60))) Awake"
+        let awake = "\(DayTimes.lengthText(Int(bed.timeIntervalSince(up) / 60))) Awake"
+        return book.earlyName(day).map { "\(awake), Asleep \($0)" } ?? awake
     }
 
     private func set(_ field: ActionDraft.DayTimeField, to time: String, book: DayTimes) -> Bool {
@@ -139,7 +140,8 @@ struct NightTimes: View {
         problem = nil
         // Back on the time it already has: nothing to save.
         if time == (field == .wake ? book.wake(day) : book.sleep(day)) { return true }
-        model.setDayTimes([field: time], day: day, line: "\(field.title) Set to \(time)")
+        let early = field == .sleep ? DayTimes.earlyName(day: day, sleep: sleep, wake: wake) : nil
+        model.setDayTimes([field: time], day: day, line: "\(field.title) Set to \(time)" + (early.map { ", \($0)" } ?? ""))
         return true
     }
 }
@@ -251,7 +253,7 @@ struct LeftOverDeck: View {
     }
 
     private func face(_ item: NightPlan.Past, palette: Tokens.Palette) -> some View {
-        let area = Block.areaFor(kind: item.kind, linkType: nil)
+        let area = Block.areaFor(kind: item.kind, linkType: nil, board: item.board)
         return HStack(spacing: Tokens.Space.s3) {
             AreaTile(symbol: Block.symbol(title: item.title, kind: item.kind, linkType: nil), area: area,
                      onFill: area != .neutral)

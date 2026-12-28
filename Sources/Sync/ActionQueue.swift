@@ -51,6 +51,7 @@ struct ActionDraft {
                            startsCard: Bool = false) -> ActionDraft {
         var item: [String: Any] = ["chunk": chunk.id, "block_id": blockId, "start_at": ISOTime.string(from: start),
                                    "minutes": minutes, "title": chunk.title, "kind": chunk.kind, "first": chunk.first]
+        if let board = chunk.boardId { item["board"] = board }
         if startsCard { item["start"] = true }
         return ActionDraft(type: "place_chunks", data: ["day": day, "items": [item]])
     }
@@ -706,7 +707,8 @@ final class ActionQueue {
             made = Block(id: id, day: day, startAt: startAt,
                          endAt: ISOTime.string(from: start.addingTimeInterval(TimeInterval(minutes) * 60)),
                          title: item["title"] as? String ?? "", kind: item["kind"] as? String ?? "life",
-                         chunkId: item["chunk"] as? String, firstStep: first.isEmpty ? nil : first)
+                         chunkId: item["chunk"] as? String, firstStep: first.isEmpty ? nil : first,
+                         board: item["board"] as? String)
         }
         context.insert(made)
     }
@@ -724,7 +726,8 @@ final class ActionQueue {
         guard made == nil, let day = data["shown_day"] as? String, let start = data["shown_start"] as? String,
               let end = data["shown_end"] as? String else { return }
         context.insert(Block(id: newId, day: day, startAt: start, endAt: end, title: row.title, kind: row.kind,
-                             chunkId: row.chunkId, linkType: row.linkType, link: row.link, firstStep: row.firstStep))
+                             chunkId: row.chunkId, linkType: row.linkType, link: row.link, firstStep: row.firstStep,
+                             board: row.board))
     }
 
     private func hideCarried(_ action: QueuedAction, refused: Bool) throws {

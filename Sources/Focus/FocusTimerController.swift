@@ -12,6 +12,8 @@ extension BlockArea {
         case .faith: return Tokens.Hex.faith
         case .interests: return Tokens.Hex.interests
         case .free: return Tokens.Hex.free
+        case .adventures: return Tokens.Hex.adventures
+        case .applications: return Tokens.Hex.applications
         case .neutral: return Tokens.Hex.darkMuted
         }
     }
@@ -23,6 +25,8 @@ extension BlockArea {
         case .faith: return "Faith"
         case .interests: return "Interests"
         case .free: return "Free time" // not a label
+        case .adventures: return "Adventures"
+        case .applications: return "Applications"
         case .neutral: return "Fixed"
         }
     }

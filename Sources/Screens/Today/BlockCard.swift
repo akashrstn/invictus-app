@@ -8,6 +8,8 @@ extension BlockArea {
         case .faith: return Tokens.Area.faith
         case .interests: return Tokens.Area.interests
         case .free: return Tokens.Area.free
+        case .adventures: return Tokens.Area.adventures
+        case .applications: return Tokens.Area.applications
         case .neutral: return palette.neutral
         }
     }
@@ -19,6 +21,8 @@ extension BlockArea {
         case .faith: return Tokens.Area.onFaith
         case .interests: return Tokens.Area.onInterests
         case .free: return Tokens.Area.onFree
+        case .adventures: return Tokens.Area.onAdventures
+        case .applications: return Tokens.Area.onApplications
         case .neutral: return palette.ink
         }
     }
@@ -76,7 +80,10 @@ struct BlockCard: View {
         case "recipe": return "Meal"
         case "routine": return "Routine"
         case "split": return "Gym"
-        default: return BlockCard.kindWord(block.kind)
+        default:
+            // These boards have a colour of their own, so the word says which it is.
+            if block.area == .adventures || block.area == .applications { return block.area.title }
+            return BlockCard.kindWord(block.kind)
         }
     }
 

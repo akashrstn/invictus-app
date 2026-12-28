@@ -48,6 +48,8 @@ extension BlockArea {
         case .faith: return LightHue(deep: .init(0x3B1B8C), main: .init(0xA585FA), light: .init(0xE6D6FF), side: .init(0x726EFF))
         case .interests: return LightHue(deep: .init(0x043F55), main: .init(0x0CA3A9), light: .init(0x7DF5DC), side: .init(0x3FAFF3))
         case .free: return LightHue(deep: .init(0x03453F), main: .init(0x08C6AB), light: .init(0xA5FFE4), side: .init(0x3FAFF3))
+        case .adventures: return LightHue(deep: .init(0x24148F), main: .init(0x726EFF), light: .init(0xC3B4FF), side: .init(0x3FAFF3))
+        case .applications: return LightHue(deep: .init(0x3B1B8C), main: .init(0xA585FA), light: .init(0xE6D6FF), side: .init(0x726EFF))
         case .neutral: return LightHue(deep: .init(0x262A3A), main: .init(0x8089A8), light: .init(0xD5DAEA), side: .init(0x9A93C8))
         }
     }

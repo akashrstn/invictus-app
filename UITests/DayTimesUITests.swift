@@ -34,7 +34,7 @@ final class DayTimesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["times.wake"].waitForExistence(timeout: 20))
         waitFor("value == '08:00'", app.buttons["times.wake"])
         let sleep = app.buttons["times.sleep"]
-        waitFor("value == '00:00'", sleep)
+        waitFor("value BEGINSWITH '00:00, Early '", sleep)
 
         // Yes also saved tonight's bedtime: only a saved time has a way back to the usual one.
         TodayUITests.scrollTo(sleep, in: app)

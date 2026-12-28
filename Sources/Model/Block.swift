@@ -3,7 +3,7 @@ import SwiftData
 
 /// The area a block is drawn in. The colours live in the design tokens; this is only the mapping.
 enum BlockArea: String, CaseIterable {
-    case education, faith, interests, free, neutral
+    case education, faith, interests, free, adventures, applications, neutral
 }
 
 /// A row of the server's `blocks` table, cached as it arrives. Times stay as the server's text.
@@ -25,10 +25,13 @@ final class Block {
     var state: String
     var firstStep: String?
     var changedAt: String?
+    /// The board of its card ("adventures"); nil without a card, or from an older server.
+    var board: String?
 
     init(id: String, planId: String = "", day: String, startAt: String, endAt: String, title: String,
          kind: String, chunkId: String? = nil, linkType: String = "none", link: String? = nil,
-         state: String = "planned", firstStep: String? = nil, changedAt: String? = nil) {
+         state: String = "planned", firstStep: String? = nil, changedAt: String? = nil,
+         board: String? = nil) {
         self.id = id
         self.planId = planId
         self.day = day
@@ -42,6 +45,7 @@ final class Block {
         self.state = state
         self.firstStep = firstStep
         self.changedAt = changedAt
+        self.board = board
     }
 }
 
@@ -64,9 +68,17 @@ extension Block {
 
     /// Kind to area, as decided for N3. A meal (a block linked to a recipe) keeps its kind's
     /// colour like any other block: grey read to Akash as "the colour is gone" (6 Dec 2026).
-    var area: BlockArea { Block.areaFor(kind: kind, linkType: linkType) }
+    var area: BlockArea { Block.areaFor(kind: kind, linkType: linkType, board: board) }
 
-    static func areaFor(kind: String, linkType: String?) -> BlockArea {
+    /// A card's block has its board's colour, as on the laptop (Akash, 23 Dec 2026); the rest go by kind.
+    static func areaFor(kind: String, linkType: String?, board: String? = nil) -> BlockArea {
+        switch board {
+        case "education": return .education
+        case "interests": return .interests
+        case "adventures": return .adventures
+        case "applications": return .applications
+        default: break
+        }
         switch kind {
         case "study": return .education
         case "life": return .interests

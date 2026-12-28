@@ -151,7 +151,7 @@ extension SyncEngine {
         let length = known.map { $0.min > 0 ? min($0.min, back.minutes) : back.minutes } ?? back.minutes
         // The kind is only its colour until the server's own row comes.
         let chunk = NightChunk(id: item.chunkId, board: "", code: "", title: item.title, min: length,
-                               first: item.firstStep ?? "", kind: known?.kind ?? "study")
+                               first: item.firstStep ?? "", kind: known?.kind ?? "study", boardId: known?.boardId)
         let id = UUID().uuidString.lowercased()
         perform(.placeChunk(chunk, blockId: id, day: DayKey.key(for: now), start: back.start, minutes: length, startsCard: true))
         return id

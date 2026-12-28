@@ -101,6 +101,8 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(FreeRestSheet(rest: rest) { _ in }, name: "free-rest"))
         let ideas = [NightChunk(id: "guitar-02", board: "Guitar", code: "GTR", title: "Guitar: second chord shape", min: 45,
                                 first: "Tune the guitar", kind: "life"),
+                     NightChunk(id: "hill-01", board: "Adventures", code: "", title: "Pick a hill walk", min: 30, first: "", kind: "life",
+                                boardId: "adventures"),
                      NightChunk(id: "book-01", board: "Reading", code: "", title: "The next chapter", min: 0, first: "", kind: "life")]
         let card = RestCard(next: (title: "Free evening", start: moment.addingTimeInterval(3 * 3600)), returning: 1) {}
             .padding(Tokens.Space.s4)

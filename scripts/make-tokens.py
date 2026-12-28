@@ -80,7 +80,7 @@ def plain(tokens, path):
     return number(resolve(tokens, path))
 
 
-AREAS = ["education", "faith", "interests", "free"]
+AREAS = ["education", "faith", "interests", "free", "adventures", "applications"]
 PALETTE = [  # Swift name, token key
     ("paper", "paper"), ("paper2", "paper-2"), ("paper3", "paper-3"), ("ink", "ink"),
     ("muted", "muted"), ("neutral", "neutral"), ("button", "button"), ("buttonInk", "button-ink"),
