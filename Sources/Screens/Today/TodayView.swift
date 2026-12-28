@@ -245,7 +245,7 @@ struct TodayView: View {
                              returning: returning.count) { bringBack(freed) }
                         .transition(.opacity)
                     let ideas = RestOfDay.ideas(model.engine?.night.chunks ?? [], blocks: blocks, day: dayKey)
-                    if !ideas.isEmpty, let free = FreeTime.now(today, now: now, until: dayEnd(dayKey) ?? now) {
+                    if FeelLikeItList.isShown, !ideas.isEmpty, let free = FreeTime.now(today, now: now, until: dayEnd(dayKey) ?? now) {
                         FeelLikeItList(ideas: ideas, free: free) { enjoy($0) }
                             .transition(.opacity)
                     }

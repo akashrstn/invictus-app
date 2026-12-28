@@ -306,6 +306,8 @@ struct FreeTime: Equatable {
 /// "When You Feel Like It": up to three things he enjoys, each one tap from starting. Nothing is
 /// planned, nothing buzzes, and leaving them all alone misses nothing.
 struct FeelLikeItList: View {
+    /// Paused on 28 Dec 2026, until how the app offers things is settled. Today shows no list while this is false.
+    static let isShown = false
     static let most = 3
 
     let ideas: [NightChunk]
