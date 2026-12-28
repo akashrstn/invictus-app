@@ -141,20 +141,26 @@ private struct WheelFace: View, Animatable {
         let _ = { shown.position = position }()
         let palette = Tokens.Palette.for(scheme)
         let middle = Int(position.rounded())
+        let first = max(0, middle - 3)
+        let rows = Array(first..<max(first, min(values.count, middle + 4)))
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(palette.neutral)
                 .frame(height: StepWheel.row)
                 .padding(.horizontal, Tokens.Space.s2)
-            ForEach(Array(max(0, middle - 3)..<max(max(0, middle - 3), min(values.count, middle + 4))), id: \.self) { index in
-                let away = Double(index) - position
+            // Every sum with its type written out: Xcode 26.6 gave up on them in one expression.
+            ForEach(rows, id: \.self) { index in
+                let away: Double = Double(index) - position
+                let isPicked: Bool = abs(away) < 0.5
+                let strength: Double = isPicked ? 1 : max(0, 0.62 - (abs(away) - 0.5) * 0.2)
+                let drop: Double = 96 * sin(away * 21 * Double.pi / 180)
                 Text(values[index])
-                    .font(.system(size: 20, weight: abs(away) < 0.5 ? .semibold : .regular).monospacedDigit())
+                    .font(.system(size: 20, weight: isPicked ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(palette.ink)
-                    .opacity(abs(away) < 0.5 ? 1 : max(0, 0.62 - (abs(away) - 0.5) * 0.2))
+                    .opacity(strength)
                     // Rows lie on a drum: they tip away and close up towards its edge.
                     .rotation3DEffect(.degrees(-away * 21), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
-                    .offset(y: 96 * sin(away * 21 * .pi / 180))
+                    .offset(y: drop)
             }
         }
         .onChange(of: middle) { if ticks { Haptics.play(.drop) } }
