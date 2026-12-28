@@ -114,7 +114,7 @@ struct DayWidgetView: View {
             Capsule().fill(row.item == nil ? CardInk.faint : CardInk.colour(row.item?.light, .main)).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(CardTime.clock(row.start)).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(CardInk.muted)
-                Text(row.item?.title ?? "Free").font(.system(size: 14, weight: .semibold)).foregroundStyle(CardInk.ink).lineLimit(1)
+                Text(row.item?.title ?? "Free").font(.system(size: 14, weight: .semibold)).foregroundStyle(CardInk.ink).lineLimit(1).minimumScaleFactor(0.85)
                 if row.item == nil {
                     Text(CardTime.length(row.minutes)).font(.system(size: 12, weight: .medium)).foregroundStyle(CardInk.muted)
                 }
