@@ -94,7 +94,8 @@ struct DayRuler: View {
                 .accessibilityLabel(left == 1 ? "1 block left" : "\(left) blocks left")
                 .accessibilityIdentifier("today.summary")
             Spacer(minLength: 0)
-            time(.sleep, "Sleep", book.sleep(day) ?? (book.isSupported ? nil : TimelineLayout.clock(to)), tappable: tappable, palette: palette)
+            time(.sleep, "Sleep", book.sleep(day) ?? (book.isSupported ? nil : TimelineLayout.clock(to)), date: book.earlyName(day),
+                 shortDate: book.earlyName(day, short: true), tappable: tappable, palette: palette)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -102,9 +103,11 @@ struct DayRuler: View {
     }
 
     @ViewBuilder
-    private func time(_ field: ActionDraft.DayTimeField, _ word: String, _ time: String?, tappable: Bool,
+    private func time(_ field: ActionDraft.DayTimeField, _ word: String, _ time: String?, date: String? = nil, shortDate: String? = nil, tappable: Bool,
                       palette: Tokens.Palette) -> some View {
-        let label = Text("\(word) \(Text(time ?? "Not Set").foregroundStyle(palette.ink).fontWeight(.medium))")
+        // "Sleep 00:30 Tue": from midnight it is no longer the day on the page.
+        let after = shortDate.map { " \($0)" } ?? ""
+        let label = Text("\(word) \(Text(time ?? "Not Set").foregroundStyle(palette.ink).fontWeight(.medium))\(after)")
             .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
             .foregroundStyle(palette.muted)
         if tappable {
@@ -114,7 +117,7 @@ struct DayRuler: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            .modifier(TimeControlLabels(field: field, time: time))
+            .modifier(TimeControlLabels(field: field, time: time, date: date))
             // The touch area is taller than the words; the row is not.
             .padding(.vertical, -12)
         } else {
