@@ -335,6 +335,7 @@ struct BlockRow: Decodable {
     let firstStep: String?
     let changedAt: String?
     let board: String?
+    let lane: String?
 }
 
 struct SmallTaskRow: Decodable {

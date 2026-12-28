@@ -76,6 +76,7 @@ struct BlockCard: View {
     /// What kind of block it is, or the module it is for.
     private var kindText: String {
         if let code = TimelineLayout.splitModuleCode(block.title).code { return code }
+        if let place = block.place { return place }
         switch block.linkType {
         case "recipe": return "Meal"
         case "routine": return "Routine"
@@ -97,7 +98,7 @@ struct BlockCard: View {
         }
     }
 
-    private var titleWords: String { TimelineLayout.splitModuleCode(block.title).rest }
+    private var titleWords: String { TimelineLayout.splitModuleCode(block.titleWithoutKind).rest }
     private var isDone: Bool { block.state == Block.stateDone }
     private var undoTitle: String { isDone ? "Not Done" : "Needed After All" }
     /// Its time has gone and he never started it.

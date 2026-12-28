@@ -1000,7 +1000,7 @@ final class SyncTests: XCTestCase {
                                   "start_at": "2027-01-12T08:00:00Z", "end_at": "2027-01-12T09:30:00Z",
                                   "title": "Module A: read chapter 2", "kind": "study", "link_type": "none",
                                   "state": "planned", "first_step": "Open the book", "changed_at": "x",
-                                  "board": "education"}],
+                                  "board": "education", "lane": "DEMO0001 Module A"}],
                      "settings": [{"key": "wake_time", "value": 7, "changed_at": "x"}],
                      "deadline_ticks": [{"deadline_key": "module-a-cw1", "ticked_at": "2027-01-12T08:00:00Z"}],
                      "stuck": [{"id": 3, "what": "fixture"}]},
@@ -1013,6 +1013,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(response.marker, 12)
         XCTAssertEqual(response.changed?.blocks?.first?.firstStep, "Open the book")
         XCTAssertEqual(response.changed?.blocks?.first?.board, "education")
+        XCTAssertEqual(response.changed?.blocks?.first?.lane, "DEMO0001 Module A")
         XCTAssertEqual(response.changed?.settings?.first?.value?.text, "7")
         XCTAssertEqual(response.changed?.deadlineTicks?.first?.isTicked, true)
 

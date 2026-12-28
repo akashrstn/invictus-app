@@ -133,6 +133,8 @@ enum NightPlan {
         var minutes = 0
         /// Its card's board, for the colour.
         var board: String? = nil
+        /// The module it is from (Block.place).
+        var place: String? = nil
 
         /// The server moves only a planned block to the next day.
         var canCarry: Bool { state == "planned" && !comesBack }

@@ -1470,7 +1470,11 @@ final class FixtureServer: @unchecked Sendable {
                 "title": seedBlock.title, "kind": seedBlock.kind, "link_type": seedBlock.linkType,
                 "state": keepStates[seedBlock.title] ?? (away ? "planned" : seedBlock.state),
             ]
-            if let chunkId = seedBlock.chunkId { block["chunk_id"] = chunkId }
+            if let chunkId = seedBlock.chunkId {
+                block["chunk_id"] = chunkId
+                block["board"] = "education"
+                block["lane"] = "Module A"
+            }
             if let link = seedBlock.link { block["link"] = link }
             if let firstStep = seedBlock.firstStep { block["first_step"] = firstStep }
             put(block, in: "blocks")

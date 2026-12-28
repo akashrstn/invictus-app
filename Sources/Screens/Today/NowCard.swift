@@ -248,6 +248,12 @@ struct NowCard: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("now.title")
                 .modifier(SwipesAsActions())
+            if let place = block.lane {
+                Text(place)
+                    .scaledFont(16, weight: .medium, relativeTo: .callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("now.place")
+            }
             if let step = block.firstStep, !step.isEmpty {
                 Text(step)
                     .scaledFont(16, relativeTo: .callout)

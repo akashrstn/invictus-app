@@ -727,7 +727,7 @@ final class ActionQueue {
               let end = data["shown_end"] as? String else { return }
         context.insert(Block(id: newId, day: day, startAt: start, endAt: end, title: row.title, kind: row.kind,
                              chunkId: row.chunkId, linkType: row.linkType, link: row.link, firstStep: row.firstStep,
-                             board: row.board))
+                             board: row.board, lane: row.lane))
     }
 
     private func hideCarried(_ action: QueuedAction, refused: Bool) throws {

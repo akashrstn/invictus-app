@@ -263,7 +263,7 @@ struct LeftOverDeck: View {
                     .foregroundStyle(area.ink(palette))
                     .lineLimit(3)
                 if item.minutes > 0 {
-                    Text("\(BlockCard.kindWord(item.kind)) · \(TimelineLayout.durationText(minutes: item.minutes))")
+                    Text("\(item.place ?? BlockCard.kindWord(item.kind)) · \(TimelineLayout.durationText(minutes: item.minutes))")
                         .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
                         .foregroundStyle(area == .neutral ? palette.muted : area.ink(palette))
                 }

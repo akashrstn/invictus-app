@@ -152,8 +152,8 @@ final class SyncEngine {
                 response = try await api.sync(since: 0)
                 checkedDayTimes = true
             }
-            if response.full != true, !checkedBoards, try hasBlockWithoutBoard() {
-                // Blocks kept from before the server sent each card's board: a change-only answer never
+            if response.full != true, !checkedBoards, try hasBlockWithoutPlace() {
+                // Blocks kept from before the server sent each card's board and module: a change-only answer never
                 // names them again, so it asks for everything once.
                 response = try await api.sync(since: 0)
             }
@@ -532,8 +532,8 @@ final class SyncEngine {
         }
     }
 
-    private func hasBlockWithoutBoard() throws -> Bool {
-        try context.fetchCount(FetchDescriptor<Block>(predicate: #Predicate { $0.chunkId != nil && $0.board == nil })) > 0
+    private func hasBlockWithoutPlace() throws -> Bool {
+        try context.fetchCount(FetchDescriptor<Block>(predicate: #Predicate { $0.chunkId != nil && ($0.board == nil || $0.lane == nil) })) > 0
     }
 
     private static func fill(_ item: Block, from row: BlockRow) {
@@ -550,6 +550,7 @@ final class SyncEngine {
         set(item, \.firstStep, row.firstStep)
         set(item, \.changedAt, row.changedAt)
         set(item, \.board, row.board)
+        set(item, \.lane, row.lane)
     }
 
     /// Writes a value only when it differs from the one the row holds.
