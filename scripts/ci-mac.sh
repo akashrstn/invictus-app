@@ -121,6 +121,7 @@ run_tests() {
     fi
     break
   done
+  [ "$st" = 0 ] && exit 0
   # The Live Activity is drawn by other processes, so why it stayed empty is only in the system's log.
   if [[ "$1" == *EvidenceUITests* ]]; then
     echo "::group::Live Activity in the system log"
@@ -131,7 +132,6 @@ run_tests() {
     ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i invictus
     echo "::endgroup::"
   fi
-  [ "$st" = 0 ] && exit 0
   grep -n -B45 -A100 "screen missing" build/test.log | clean | head -n 190
   xcrun xcresulttool get test-results summary --path "build/Tests-$try.xcresult" 2>&1 | clean | head -n 120
   context build/test.log

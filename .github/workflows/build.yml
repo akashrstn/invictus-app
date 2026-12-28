@@ -12,7 +12,7 @@ on:
         required: false
         default: ""
       mac:
-        description: "Another pool of Macs for this run (macos-26), when the usual one has none free"
+        description: "Another pool of Macs for this run (macos-15-intel), when the usual one has none free"
         required: false
         default: ""
 
@@ -65,12 +65,13 @@ jobs:
 
   # Built once here, then tested on several Macs at the same time. GitHub gives this account at most
   # five Macs at once, over all its repositories.
-  # The repository variable MAC_RUNNER moves every job to another pool (macos-26) without a code
-  # change. On 24 Dec 2026 GitHub had no Apple silicon Macs free, so Intel is the default.
+  # The repository variable MAC_RUNNER moves every job to another pool (macos-15-intel) without a code
+  # change, and the input `mac` moves one manual run. On 28 Dec 2026 both pools were short of Macs, the
+  # Apple silicon one built in 3 minutes instead of 7, and only its simulator draws Live Activities.
   build:
     needs: privacy
     if: needs.privacy.outputs.tested == ''
-    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -115,7 +116,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.privacy.outputs.shards) }}
     name: ${{ matrix.name }}
-    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 90
     steps: &test-steps
       - uses: actions/checkout@v4
@@ -159,7 +160,7 @@ jobs:
   screenshots:
     needs: [privacy, build]
     if: inputs.only == ''
-    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-26' }}
     continue-on-error: true
     timeout-minutes: 90
     steps: *test-steps
@@ -168,7 +169,7 @@ jobs:
   archive:
     needs: privacy
     if: inputs.only == ''
-    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

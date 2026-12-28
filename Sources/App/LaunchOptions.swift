@@ -25,8 +25,6 @@ struct LaunchOptions: Equatable {
     var scheme: String?
     /// `-liveCard`: fixture mode puts the card on the Lock Screen too. Off, or it would lie over the tests' buttons.
     var liveCard: Bool
-    /// `-liveCardAlone`: with it, the next block's card is not planned ahead.
-    var liveCardAlone: Bool
 
     init(arguments: [String], environment: [String: String]) {
         fixtureServer = arguments.contains("-fixtureServer")
@@ -45,7 +43,6 @@ struct LaunchOptions: Equatable {
         fixtureClock = LaunchOptions.value(after: "-fixtureClock", in: arguments)
         scheme = LaunchOptions.value(after: "-scheme", in: arguments)
         liveCard = arguments.contains("-liveCard")
-        liveCardAlone = arguments.contains("-liveCardAlone")
     }
 
     /// The argument that follows a flag, if any.
