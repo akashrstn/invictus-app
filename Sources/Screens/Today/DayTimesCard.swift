@@ -61,6 +61,8 @@ struct DayTimesCard: View {
                 TimeTile(field: .wake, time: book.wake(day)) { editing = .wake }
                 TimeTile(field: .sleep, time: book.sleep(day), date: book.earlyName(day)) { editing = .sleep }
             }
+            // Both as tall as the taller: a bedtime past midnight has a line more.
+            .fixedSize(horizontal: false, vertical: true)
             if let line = book.sleepLine(for: day, now: now) {
                 Text(line)
                     .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
@@ -159,7 +161,7 @@ private struct TimeTile: View {
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                 .fill(palette.ink.opacity(Tokens.Alpha.wash)))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))

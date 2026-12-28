@@ -93,7 +93,7 @@ struct NightTimes: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            .modifier(TimeControlLabels(field: field, time: time))
+            .modifier(TimeControlLabels(field: field, time: time, date: field == .sleep ? book.earlyName(day) : nil))
             if isOpen {
                 StepWheel(title: field.title, values: values, index: index, id: "times.\(field.key).wheel") { set(field, to: values[$0], book: book) }
                     .padding(.bottom, Tokens.Space.s2)
