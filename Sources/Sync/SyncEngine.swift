@@ -533,7 +533,9 @@ final class SyncEngine {
     }
 
     private func hasBlockWithoutPlace() throws -> Bool {
-        try context.fetchCount(FetchDescriptor<Block>(predicate: #Predicate { $0.chunkId != nil && ($0.board == nil || $0.lane == nil) })) > 0
+        // The two came to the server together, and every card has a board, so the board tells for both.
+        let waiting = FetchDescriptor<Block>(predicate: #Predicate<Block> { $0.chunkId != nil && $0.board == nil })
+        return try context.fetchCount(waiting) > 0
     }
 
     private static func fill(_ item: Block, from row: BlockRow) {
