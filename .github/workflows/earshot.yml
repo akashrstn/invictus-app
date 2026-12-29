@@ -40,7 +40,7 @@ jobs:
             -destination "generic/platform=iOS" -archivePath build/Earshot.xcarchive -derivedDataPath build/DD \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > build.log 2>&1 \
-            || { grep -E "error:" build.log | sort -u | head -40; tail -n 20 build.log; exit 1; }
+            || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
       - name: Package ipa
         if: github.job == 'build'
         run: |
