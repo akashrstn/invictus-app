@@ -183,6 +183,7 @@ final class PlannerRowsTests: XCTestCase {
 
     // MARK: Against the server
 
+    @MainActor
     private struct Rig {
         let server: FixtureServer
         let container: ModelContainer
@@ -191,7 +192,6 @@ final class PlannerRowsTests: XCTestCase {
         var rows: PlannerRows { engine.queue.planner.rows }
         var today: String { server.todayKey }
 
-        @MainActor
         func send(_ drafts: ActionDraft...) async throws -> [QueuedAction] {
             let sent = try drafts.map { try queue.enqueue($0) }
             await engine.syncNow()
