@@ -19,6 +19,9 @@ struct TodayView: View {
     @Query private var lockRows: [LockCache]
 
     @State private var showingYou = false
+    /// The page You opens on: Special Days from a birthday's card.
+    @State private var youStart: PlanRoute?
+    @State private var changingDeadline: DeadlineDraft?
     @State private var showingSearch = false
     @Environment(\.lockBanner) private var lockBanner
     @State private var showingSmallTasks = false
@@ -97,10 +100,10 @@ struct TodayView: View {
 
     private var currentNow: Date { fixedNow ?? AppClock.now() }
 
-    /// One of the sheets is up, with the undo messages under it. Not Plan tomorrow, which shows them itself.
+    /// One of the sheets is up, with the undo messages under it. Not Plan tomorrow or You, which show them themselves.
     private var isCovered: Bool {
         let choosing = showingReplan || rescheduleId != nil || ranOver != nil || slot != nil || freeing != nil
-        return choosing || showingYou || showingSmallTasks || showingReview || routineBlockId != nil
+        return choosing || showingSmallTasks || showingReview || routineBlockId != nil || changingDeadline != nil
     }
 
     var body: some View {
@@ -114,8 +117,13 @@ struct TodayView: View {
             }
         }
         .background(palette.paper.ignoresSafeArea())
-        .sheet(isPresented: $showingYou) {
-            YouView(onClose: { showingYou = false })
+        .sheet(isPresented: $showingYou, onDismiss: { youStart = nil }) {
+            YouView(start: youStart, onClose: { showingYou = false })
+                .environment(model)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $changingDeadline) { draft in
+            DeadlineForm(draft: draft, rows: model.planner?.rows ?? PlannerRows())
                 .environment(model)
                 .presentationDragIndicator(.visible)
         }
@@ -203,8 +211,6 @@ struct TodayView: View {
                                                nextIsPlanned: nextPlanned)
         let offersNight = TodayView.offersNight(dayKey: dayKey, clockDay: clockDay, nextPlanned: nextPlanned) && !isGettingFirstDay
         let nightFirst = showsNightEntry(now: now)
-        // By the clock: opening tomorrow early makes nothing overdue.
-        let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
         let footer = taskFooter
         // The day he freed is calm until something that stayed is on.
         let freed = FreedDay(text: freedDay).flatMap { $0.day == dayKey && !summary.isCurrentLead ? $0 : nil }
@@ -231,6 +237,7 @@ struct TodayView: View {
                 header(dayKey: dayKey, clockDay: clockDay, warning: model.signatureClock?.isWarning(now: now) ?? false,
                        offersNight: offersNight)
                 status
+                wishes(clockDay)
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
                 }
@@ -313,11 +320,7 @@ struct TodayView: View {
                 if toSort > 0 {
                     ReviewRow(count: toSort) { showingReview = true }
                 }
-                if !due.isEmpty {
-                    DueSection(deadlines: due, today: clockDay) { deadline in
-                        model.engine?.perform(deadline.ticked ? .untickDeadline(deadline.key) : .tickDeadline(deadline.key))
-                    }
-                }
+                dueSection(clockDay)
                 if !nightFirst && offersNight {
                     NightEntryRow { showingNight = true }
                 }
@@ -351,6 +354,40 @@ struct TodayView: View {
             if let onNowBlock {
                 NowPillOverlay(sight: sight, block: onNowBlock,
                                end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
+            }
+        }
+    }
+
+    /// A birthday on the day by the clock: one card each, until he swipes it off.
+    @ViewBuilder
+    private func wishes(_ clockDay: String) -> some View {
+        ForEach(model.planner?.rows.toWish(on: clockDay) ?? []) { special in
+            WishCard(special: special, onOpen: {
+                youStart = .specialDays
+                showingYou = true
+            }, onDone: {
+                Haptics.play(.done)
+                withAnimation(Motion.state(reduceMotion)) { model.wish(special) }
+            })
+            .transition(.opacity)
+        }
+    }
+
+    /// By the clock: opening tomorrow early makes nothing overdue.
+    @ViewBuilder
+    private func dueSection(_ clockDay: String) -> some View {
+        if let planner = model.planner {
+            let due = TimelineLayout.dueSoon(planner.rows.deadlines.values.compactMap(PlannerDue.init), today: clockDay)
+            if !due.isEmpty {
+                DueSection(deadlines: due, today: clockDay, onChange: { changingDeadline = DeadlineDraft($0.deadline) },
+                           onDelete: { model.delete($0.deadline) }, onTick: { model.toggle($0.deadline) })
+            }
+        } else {
+            let due = TimelineLayout.dueSoon(deadlines, today: clockDay)
+            if !due.isEmpty {
+                DueSection(deadlines: due, today: clockDay, onTick: { deadline in
+                    model.engine?.perform(deadline.ticked ? .untickDeadline(deadline.key) : .tickDeadline(deadline.key))
+                })
             }
         }
     }
@@ -991,6 +1028,8 @@ struct TodayView: View {
     private func bannerText(dayKey: String) -> String? {
         let key = "banner." + dayKey
         if let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty { return value }
+        // A birthday has its own card, and stays gone once he has swiped it off.
+        if dayKey == DayKey.key(for: currentNow), model.planner?.rows.events(on: dayKey).contains(where: \.isSpecial) == true { return nil }
         // The engine already holds the decoded night feed; no JSON decode on every render.
         let night = model.engine?.night ?? .empty
         return TodayView.specialBanner(night: night, dayKey: dayKey)

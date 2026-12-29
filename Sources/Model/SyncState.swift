@@ -35,6 +35,9 @@ final class SyncState {
     var weekJSON: Data?
     /// The last `restart` object from the server (RestartPayload's cache form); nil when there is none.
     var restartJSON: Data?
+    /// The planner's boards, cards, steps, events and deadlines (PlannerRows); nil while the server
+    /// does not send them. Optional for older stores.
+    var plannerJSON: Data?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

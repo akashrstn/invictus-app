@@ -43,6 +43,8 @@ struct TabShell: View {
     /// The + is open into its menu.
     @State private var showingAdd = false
     @State private var captureStart: CaptureStart?
+    @State private var newEvent: EventDraft?
+    @State private var newDeadline: DeadlineDraft?
     @AccessibilityFocusState private var menuFocused: Bool
     /// The 22:00 lock's current screen (Sources/Lock).
     @State private var lock = LockState()
@@ -121,11 +123,18 @@ struct TabShell: View {
                         .accessibilityHidden(true)
                         .transition(.opacity)
                         .zIndex(5)
-                    AddMenu { start in
+                    AddMenu(plans: model.planner != nil, choose: { start in
                         closeAdd()
                         captureStart = start
                         showingCapture = true
-                    }
+                    }, plan: { kind in
+                        closeAdd()
+                        let today = DayKey.key(for: AppClock.now())
+                        switch kind {
+                        case .event: newEvent = EventDraft(day: today)
+                        case .deadline: newDeadline = DeadlineDraft(day: today)
+                        }
+                    })
                     .accessibilityAction(.escape) { closeAdd() }
                     .accessibilityFocused($menuFocused)
                     .onAppear { menuFocused = true }
@@ -192,13 +201,23 @@ struct TabShell: View {
             withAnimation(Motion.state(reduceMotion)) { tabBar.isUnderTimer = showing }
         }
         .environment(tabBar)
-        .onChange(of: showingCapture) { _, up in model.undo.cover("capture", up) }
+        .onChange(of: showingCapture || newEvent != nil || newDeadline != nil) { _, up in model.undo.cover("capture", up) }
         .onDisappear { model.undo.cover("capture", false) }
         .onChange(of: selection == .gym && !model.focus.isShowing, initial: true) { _, dark in
             if model.showsDarkTab != dark { model.showsDarkTab = dark }
         }
         .sheet(isPresented: $showingCapture, onDismiss: { captureStart = nil }) {
             CaptureSheet(start: captureStart)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $newEvent) { draft in
+            EventForm(draft: draft)
+                .environment(model)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $newDeadline) { draft in
+            DeadlineForm(draft: draft, rows: model.planner?.rows ?? PlannerRows())
+                .environment(model)
                 .presentationDragIndicator(.visible)
         }
         // Log Set on the card. The Gym tab takes the request from there.
@@ -340,31 +359,29 @@ struct FloatingTabBar: View {
 
 /// What the + opens into: one row for each thing it can add. It grows out of the button.
 struct AddMenu: View {
+    enum Plan: String, CaseIterable, Identifiable {
+        case event, deadline
+        var id: String { rawValue }
+        var title: String { self == .event ? "Event or Birthday" : "Deadline" }
+        var symbol: String { self == .event ? "calendar" : "flag" }
+    }
+
+    /// The server takes events and deadlines from the phone.
+    var plans = false
     let choose: (CaptureStart) -> Void
+    var plan: (Plan) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(CaptureStart.allCases) { start in
-                Button { choose(start) } label: {
-                    HStack(spacing: Tokens.Space.s3) {
-                        Image(systemName: start.symbol)
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(palette.muted)
-                            .frame(width: 26)
-                            .accessibilityHidden(true)
-                        Text(start.title)
-                            .scaledFont(Tokens.Text.md, weight: .medium)
-                            .foregroundStyle(palette.ink)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .contentShape(Rectangle())
+                row(start.title, start.symbol, id: start.rawValue, palette) { choose(start) }
+            }
+            if plans {
+                ForEach(Plan.allCases) { kind in
+                    row(kind.title, kind.symbol, id: kind.rawValue, palette) { plan(kind) }
                 }
-                .buttonStyle(PressableStyle())
-                .accessibilityIdentifier("plus.\(start.rawValue)")
             }
         }
         .padding(.vertical, Tokens.Space.s2)
@@ -374,6 +391,28 @@ struct AddMenu: View {
         .shadow(color: Color.black.opacity(0.3), radius: 30, x: 0, y: 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plus.menu")
+    }
+
+    private func row(_ title: String, _ symbol: String, id: String, _ palette: Tokens.Palette,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Tokens.Space.s3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(palette.muted)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .scaledFont(Tokens.Text.md, weight: .medium)
+                    .foregroundStyle(palette.ink)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Tokens.Space.s4)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("plus.\(id)")
     }
 }
 

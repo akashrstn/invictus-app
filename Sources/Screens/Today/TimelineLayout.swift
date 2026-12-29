@@ -219,7 +219,7 @@ struct TimelineLayout {
     // MARK: - Due
 
     /// Deadlines due from today to `days` days ahead, soonest first. Ticked ones stay, shown ticked.
-    static func dueSoon(_ deadlines: [Deadline], today: String, days: Int = TimelineLayout.dueDays) -> [Deadline] {
+    static func dueSoon<Row: DueRow>(_ deadlines: [Row], today: String, days: Int = TimelineLayout.dueDays) -> [Row] {
         let last = DayKey.key(today, addingDays: days)
         return deadlines
             // One he has not ticked stays when its day passes; a ticked one goes.

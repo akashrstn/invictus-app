@@ -17,6 +17,7 @@ struct SmallTasksView: View {
     @State private var selectedList: PlannerTaskList
     /// Ticked on this screen: they stay on the list, faded and struck through, until it closes.
     @State private var tickedHere: Set<String> = []
+    @State private var changing: PlannerTask?
     @FocusState private var titleFocused: Bool
 
     /// A fixed moment for snapshots; nil follows the clock.
@@ -73,6 +74,11 @@ struct SmallTasksView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.paper.ignoresSafeArea())
+        .sheet(item: $changing) { task in
+            TaskForm(task)
+                .environment(model)
+                .presentationDragIndicator(.visible)
+        }
     }
 
     // MARK: - Add
@@ -199,7 +205,8 @@ struct SmallTasksView: View {
     private func plannerRow(_ task: PlannerTask) -> some View {
         row(title: task.title, area: selectedList == .todo ? task.area : nil,
             identifier: "task.\(task.id)", done: task.doneAt != nil, canUntick: true,
-            flagged: false, deleteTitle: "Delete", onTick: {
+            flagged: false, due: task.doneAt == nil ? task.dueDay.map { "Due " + PlannerWords.near($0, today: today) } : nil,
+            deleteTitle: "Delete", onChange: { changing = task }, onTick: {
                 Haptics.play(task.doneAt == nil ? .done : .undo)
                 withAnimation(animation) {
                     let draft: ActionDraft = task.doneAt == nil ? .tickTask(task.id) : .untickTask(task.id)
@@ -213,7 +220,8 @@ struct SmallTasksView: View {
     }
 
     private func row(title: String, area: String?, identifier: String, done: Bool, canUntick: Bool,
-                     flagged: Bool, deleteTitle: String, onTick: @escaping () -> Void,
+                     flagged: Bool, due: String? = nil, deleteTitle: String, onChange: (() -> Void)? = nil,
+                     onTick: @escaping () -> Void,
                      onDelete: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
             Button(action: onTick) {
@@ -235,9 +243,15 @@ struct SmallTasksView: View {
                     .foregroundStyle(done ? palette.muted : palette.ink)
                     .strikethrough(done, color: palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if let area {
+                if area != nil || due != nil {
                     HStack(spacing: Tokens.Space.s2) {
-                        AreaTag(area: area)
+                        if let area { AreaTag(area: area) }
+                        if let due {
+                            Text(due)
+                                .scaledFont(Tokens.Text.sm, digits: true)
+                                .foregroundStyle(palette.muted)
+                                .accessibilityIdentifier(identifier + ".due")
+                        }
                         if flagged {
                             WarningChip(text: "5 Days")
                                 .accessibilityElement(children: .combine)
@@ -249,14 +263,14 @@ struct SmallTasksView: View {
             }
             .padding(.vertical, Tokens.Space.s3)
             Spacer(minLength: 0)
-            moreMenu(title: title, identifier: identifier, deleteTitle: deleteTitle, onDelete: onDelete)
+            moreMenu(title: title, identifier: identifier, deleteTitle: deleteTitle, onChange: onChange, onDelete: onDelete)
         }
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
         .transition(.opacity)
     }
 
     @ViewBuilder
-    private func moreMenu(title: String, identifier: String, deleteTitle: String,
+    private func moreMenu(title: String, identifier: String, deleteTitle: String, onChange: (() -> Void)?,
                           onDelete: @escaping () -> Void) -> some View {
         let icon = Image(systemName: "ellipsis")
             .scaledFont(Tokens.Text.md, weight: .semibold)
@@ -268,6 +282,7 @@ struct SmallTasksView: View {
                 .padding(.trailing, Tokens.Space.s2)
         } else {
             Menu {
+                if let onChange { Button("Change", action: onChange) }
                 Button(deleteTitle, role: .destructive, action: onDelete)
             } label: {
                 icon

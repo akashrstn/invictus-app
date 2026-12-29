@@ -240,6 +240,12 @@ enum SwipeRule {
     }
 }
 
+/// What a swipe either way means on a card that only has the one: it goes, and these are its words.
+struct SwipeAway {
+    let title: String
+    let symbol: String
+}
+
 /// A card he can swipe: right to reschedule, left for not needed. What it will do shows behind it
 /// as it moves and fills in once letting go would do it.
 struct SwipeCard<Content: View>: View {
@@ -247,6 +253,8 @@ struct SwipeCard<Content: View>: View {
     let onRight: (() -> Void)?
     let onLeft: (() -> Void)?
     let radius: CGFloat
+    /// Set: both ways do the same, in these words, and the card goes off whichever way he swipes it.
+    let away: SwipeAway?
     let content: Content
 
     @Environment(\.colorScheme) private var scheme
@@ -259,10 +267,11 @@ struct SwipeCard<Content: View>: View {
     @State private var width: CGFloat = 400
 
     init(onRight: (() -> Void)?, onLeft: (() -> Void)?, radius: CGFloat = Tokens.Radius.card,
-         @ViewBuilder content: () -> Content) {
+         away: SwipeAway? = nil, @ViewBuilder content: () -> Content) {
         self.onRight = onRight
         self.onLeft = onLeft
         self.radius = radius
+        self.away = away
         self.content = content()
     }
 
@@ -271,7 +280,7 @@ struct SwipeCard<Content: View>: View {
             content
         } else {
             content
-                .environment(\.cardSwipes, CardSwipes(reschedule: onRight, remove: onLeft))
+                .environment(\.cardSwipes, away == nil ? CardSwipes(reschedule: onRight, remove: onLeft) : CardSwipes())
                 .offset(x: offset)
                 .opacity(faded ? 0 : 1)
                 .background { behind }
@@ -285,10 +294,10 @@ struct SwipeCard<Content: View>: View {
         let right = offset >= 0
         return HStack(spacing: Tokens.Space.s2) {
             if !right { Spacer(minLength: 0) }
-            Image(systemName: right ? "calendar.badge.clock" : "xmark")
+            Image(systemName: away?.symbol ?? (right ? "calendar.badge.clock" : "xmark"))
                 .font(.system(size: 17, weight: .semibold))
                 .scaleEffect(armed ? 1.12 : 0.9)
-            Text(right ? "Reschedule" : "Not Needed")
+            Text(away?.title ?? (right ? "Reschedule" : "Not Needed"))
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .lineLimit(1)
                 .opacity(armed ? 1 : 0)
@@ -315,12 +324,13 @@ struct SwipeCard<Content: View>: View {
 
     private func ended(_ distance: CGFloat, _ speed: CGFloat) {
         let outcome = SwipeRule.outcome(distance: distance, speed: speed, right: onRight != nil, left: onLeft != nil)
-        switch outcome {
-        case .left:
-            withAnimation(Motion.settle(reduceMotion, speed: -speed, distance: width + 40 - abs(offset))) {
-                if reduceMotion { faded = true } else { offset = -width - 40 }
+        let leaves = outcome == .left || (outcome == .right && away != nil)
+        if leaves {
+            let side: CGFloat = outcome == .left ? -1 : 1
+            withAnimation(Motion.settle(reduceMotion, speed: side * speed, distance: width + 40 - abs(offset))) {
+                if reduceMotion { faded = true } else { offset = side * (width + 40) }
             } completion: {
-                onLeft?()
+                if outcome == .left { onLeft?() } else { onRight?() }
                 // Out of sight until the row has faded. If the row stays, the card comes back.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(400))
@@ -331,7 +341,7 @@ struct SwipeCard<Content: View>: View {
                     }
                 }
             }
-        case .right, .none:
+        } else {
             withAnimation(Motion.settle(reduceMotion)) {
                 offset = 0
                 armed = false

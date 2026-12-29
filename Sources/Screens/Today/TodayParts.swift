@@ -557,12 +557,16 @@ struct ReviewRow: View {
 }
 
 /// "Due": deadlines in the next 3 days, each with a round tick.
-struct DueSection: View {
-    let deadlines: [Deadline]
+struct DueSection<Row: DueRow>: View {
+    let deadlines: [Row]
     let today: String
-    var onTick: (Deadline) -> Void = { _ in }
+    /// With the planner's own deadlines each row can also be changed or deleted.
+    var onChange: ((Row) -> Void)?
+    var onDelete: ((Row) -> Void)?
+    var onTick: (Row) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSnapshot) private var isSnapshot
 
     var body: some View {
         let palette = Tokens.Palette.for(scheme)
@@ -573,56 +577,64 @@ struct DueSection: View {
                 .padding(.leading, Tokens.Space.s1)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.due")
-            rows(palette)
+            VStack(spacing: 0) {
+                ForEach(deadlines, id: \.key) { deadline in
+                    if deadline.key != deadlines.first?.key {
+                        RowDivider(leading: Tokens.Space.s4 + 22 + Tokens.Space.s3)
+                    }
+                    HStack(spacing: 0) {
+                        row(deadline, palette)
+                        if !isSnapshot, onChange != nil || onDelete != nil { menu(deadline, palette) }
+                    }
+                }
+            }
+            .card(RowCorners.outer, fill: palette.paper3)
         }
     }
 
-    private func rows(_ palette: Tokens.Palette) -> some View {
-        VStack(spacing: 0) {
-            ForEach(deadlines, id: \.key) { deadline in
-                if deadline.key != deadlines.first?.key {
-                    RowDivider(leading: Tokens.Space.s4 + 22 + Tokens.Space.s3)
-                }
-                Button { onTick(deadline) } label: {
-                    HStack(spacing: Tokens.Space.s3) {
-                        ZStack {
-                            Circle()
-                                .stroke(palette.ink, lineWidth: 2)
-                            if deadline.ticked {
-                                Circle()
-                                    .fill(palette.ink)
-                                Image(systemName: "checkmark")
-                                    .scaledFont(11, weight: .semibold)
-                                    .foregroundStyle(palette.paper)
-                            }
-                        }
-                        .frame(width: 22, height: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(deadline.title)
-                                .scaledFont(Tokens.Text.md, weight: .semibold)
-                                .foregroundStyle(palette.ink)
-                            if deadline.due < today && !deadline.ticked {
-                                WarningChip(text: TimelineLayout.dueLabel(deadline.due, today: today))
-                            } else {
-                                Text(TimelineLayout.dueLabel(deadline.due, today: today))
-                                    .scaledFont(Tokens.Text.sm)
-                                    .foregroundStyle(palette.muted)
-                            }
-                        }
-                        Spacer(minLength: 0)
+    private func row(_ deadline: Row, _ palette: Tokens.Palette) -> some View {
+        Button { onTick(deadline) } label: {
+            HStack(spacing: Tokens.Space.s3) {
+                RoundTick(done: deadline.ticked)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(deadline.title)
+                        .scaledFont(Tokens.Text.md, weight: .semibold)
+                        .foregroundStyle(palette.ink)
+                    if deadline.due < today && !deadline.ticked {
+                        WarningChip(text: TimelineLayout.dueLabel(deadline.due, today: today))
+                    } else {
+                        Text(TimelineLayout.dueLabel(deadline.due, today: today))
+                            .scaledFont(Tokens.Text.sm)
+                            .foregroundStyle(palette.muted)
                     }
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.vertical, Tokens.Space.s3)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("deadline.\(deadline.key)")
-                .accessibilityValue(deadline.ticked ? "ticked" : "not ticked")
+                Spacer(minLength: 0)
             }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.vertical, Tokens.Space.s3)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.target, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .card(RowCorners.outer, fill: palette.paper3)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("deadline.\(deadline.key)")
+        .accessibilityValue(deadline.ticked ? "ticked" : "not ticked")
+    }
+
+    private func menu(_ deadline: Row, _ palette: Tokens.Palette) -> some View {
+        Menu {
+            if let onChange { Button("Change") { onChange(deadline) } }
+            if let onDelete { Button("Delete", role: .destructive) { onDelete(deadline) } }
+        } label: {
+            Image(systemName: "ellipsis")
+                .scaledFont(Tokens.Text.md, weight: .semibold)
+                .foregroundStyle(palette.muted)
+                .frame(width: Tokens.Size.target, height: Tokens.Size.target)
+                .contentShape(Rectangle())
+        }
+        .padding(.trailing, Tokens.Space.s2)
+        .accessibilityLabel("More for \(deadline.title)")
+        .accessibilityIdentifier("deadline.\(deadline.key).menu")
     }
 }
 
