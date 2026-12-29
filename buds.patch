@@ -1,0 +1,254 @@
+diff --git a/ios/Earshot/App/EarshotIntents.swift b/ios/Earshot/App/EarshotIntents.swift
+index 8b02c1b..2825783 100644
+--- a/ios/Earshot/App/EarshotIntents.swift
++++ b/ios/Earshot/App/EarshotIntents.swift
+@@ -47,11 +47,11 @@ struct EarshotRuleQuery: EntityQuery {
+ }
+ 
+ enum EarshotListeningDestination: String, AppEnum, Codable {
+-    case quiet, aware, cycle
++    case quiet, aware, cycle, phoneOnly
+     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Listening destination"
+-    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [.quiet: "Quiet", .aware: "Aware", .cycle: "Cycle configured modes"]
++    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [.quiet: "Quiet", .aware: "Aware", .cycle: "Cycle configured modes", .phoneOnly: "Back to this phone"]
+     var requestPayload: EarshotCommandPayload {
+-        switch self { case .quiet: return .listeningRole(.quiet); case .aware: return .listeningRole(.aware); case .cycle: return .cycleModes }
++        switch self { case .quiet: return .listeningRole(.quiet); case .aware: return .listeningRole(.aware); case .cycle: return .cycleModes; case .phoneOnly: return .phoneOnly }
+     }
+ }
+ 
+diff --git a/ios/Earshot/Models/AppModels.swift b/ios/Earshot/Models/AppModels.swift
+index f162b2c..6699518 100644
+--- a/ios/Earshot/Models/AppModels.swift
++++ b/ios/Earshot/Models/AppModels.swift
+@@ -63,7 +63,7 @@ struct AutomationRule: Identifiable, Codable, Equatable {
+ }
+ 
+ enum EarshotVisualStyle: String, Codable, CaseIterable, Identifiable {
+-    case field = "Field", system = "System colours"
++    case invictus = "Invictus", field = "Field", system = "System colours"
+     var id: String { rawValue }
+ }
+ 
+@@ -82,7 +82,7 @@ struct SavedAppState: Codable {
+     var touchControls = true
+     var autoOff = 20
+     var theme = "System"
+-    var visualStyle = EarshotVisualStyle.field
++    var visualStyle = EarshotVisualStyle.invictus
+     var proEnabled = false
+     var presetID = "flat"
+     var customPresets: [EQPreset] = []
+@@ -118,7 +118,7 @@ struct SavedAppState: Codable {
+         touchControls = try values.decodeIfPresent(Bool.self, forKey: .touchControls) ?? touchControls
+         autoOff = try values.decodeIfPresent(Int.self, forKey: .autoOff) ?? autoOff
+         theme = try values.decodeIfPresent(String.self, forKey: .theme) ?? theme
+-        visualStyle = (try? values.decode(EarshotVisualStyle.self, forKey: .visualStyle)) ?? .field
++        visualStyle = (try? values.decode(EarshotVisualStyle.self, forKey: .visualStyle)) ?? .invictus
+         proEnabled = try values.decodeIfPresent(Bool.self, forKey: .proEnabled) ?? proEnabled
+         presetID = try values.decodeIfPresent(String.self, forKey: .presetID) ?? presetID
+         if let decoded = try values.decodeIfPresent([RecoverableRecord<EQPreset>].self, forKey: .customPresets) {
+diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
+index 4a00a72..4360805 100644
+--- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
++++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
+@@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
+         } catch { message = error.localizedDescription }
+     }
+ 
++    /// Multipoint fix: the earbuds can stay on a laptop after it goes quiet. Disconnect every
++    /// other connected source (the laptop) and keep this phone, which the earbuds mark as local.
++    func keepOnlyThisPhone() async throws -> String {
++        guard connected, !profile.unsupported else { throw RuleExecutionError.failed("Connect to the earbuds first.") }
++        guard sourceCommandSupport.contains(.disconnect) else { throw RuleExecutionError.failed("These earbuds have not reported that they can disconnect a device.") }
++        if !saved.demo { send(BoseCommands.get(BmapAddress(4, 4))); try await Task.sleep(for: .milliseconds(600)) }
++        guard pairedSources.contains(where: { $0.isLocal }) else { throw RuleExecutionError.failed("The earbuds did not say which device is this phone, so nothing was disconnected.") }
++        let others = pairedSources.filter { $0.connected && !$0.isLocal }
++        guard !others.isEmpty else { return "Only this phone is connected." }
++        for source in others {
++            if saved.demo {
++                if let i = pairedSources.firstIndex(where: { $0.address == source.address }) { pairedSources[i].connected = false }
++            } else {
++                send(try BoseCommands.source(action: .disconnect, address: source.address))
++            }
++        }
++        if saved.demo { return "Disconnected \(others.map(\.name).joined(separator: ", ")) in demo only." }
++        let addresses = Set(others.map(\.address))
++        for _ in 0..<16 {
++            try await Task.sleep(for: .milliseconds(500))
++            send(BoseCommands.get(BmapAddress(4, 4)))
++            if !pairedSources.contains(where: { addresses.contains($0.address) && $0.connected }) {
++                return "Disconnected \(others.map(\.name).joined(separator: ", ")). This phone has the earbuds."
++            }
++        }
++        throw RuleExecutionError.failed("The earbuds did not confirm the disconnect. Try again, or disconnect the other device from its own settings.")
++    }
++
+     /// Called only after the dedicated experimental-write confirmation.
+     func updateLatency(_ value: Int) {
+         guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
+diff --git a/ios/Earshot/Models/AppStore+Integration.swift b/ios/Earshot/Models/AppStore+Integration.swift
+index e99aca5..21276f0 100644
+--- a/ios/Earshot/Models/AppStore+Integration.swift
++++ b/ios/Earshot/Models/AppStore+Integration.swift
+@@ -66,6 +66,7 @@ import WidgetKit
+         case "quiet": payload = .listeningRole(.quiet)
+         case "aware": payload = .listeningRole(.aware)
+         case "cycle": payload = .cycleModes
++        case "phone": payload = .phoneOnly
+         case "rule": payload = .runRule(id: url.lastPathComponent)
+         case "preset": payload = .localPreset(id: url.lastPathComponent)
+         default: return // A widget's home link simply opens the native app.
+@@ -160,6 +161,8 @@ import WidgetKit
+             return await companion.perform(.cycleEQ)
+         case .voiceMemo:
+             return await companion.perform(.voiceMemo)
++        case .phoneOnly:
++            return try await keepOnlyThisPhone()
+         case .localPreset(let id):
+             guard presets.contains(where: { $0.id == id }) else { throw RuleExecutionError.failed("That local EQ preset was removed. Update the Shortcut.") }
+             saved.proEnabled = true; choosePreset(id)
+diff --git a/ios/Earshot/Resources/Info.plist b/ios/Earshot/Resources/Info.plist
+index 8b208c7..19f7f5e 100644
+--- a/ios/Earshot/Resources/Info.plist
++++ b/ios/Earshot/Resources/Info.plist
+@@ -5,7 +5,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Earshot</string>
++	<string>Buds</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(EXECUTABLE_NAME)</string>
+ 	<key>CFBundleIdentifier</key>
+diff --git a/ios/Earshot/UI/FieldTheme.swift b/ios/Earshot/UI/FieldTheme.swift
+index cf09dd3..9199166 100644
+--- a/ios/Earshot/UI/FieldTheme.swift
++++ b/ios/Earshot/UI/FieldTheme.swift
+@@ -17,6 +17,12 @@ struct EarshotPalette {
+         if style == .system {
+             return .init(background: Color(uiColor: .systemGroupedBackground), card: Color(uiColor: .secondarySystemGroupedBackground), text: .primary, muted: .secondary, accent: .blue, filledText: .white, hairline: Color(uiColor: .separator), dots: .clear, isField: false)
+         }
++        if style == .invictus {
++            // The Invictus app's own colours (near-black paper, indigo accent).
++            return dark
++                ? .init(background: hex(0x08090B), card: hex(0x131418), text: hex(0xF3F3F6), muted: hex(0x9698A2), accent: hex(0x726EFF), filledText: .white, hairline: hex(0x26272E), dots: .clear, isField: false)
++                : .init(background: hex(0xF3F3F7), card: .white, text: hex(0x101114), muted: hex(0x5C5F6B), accent: hex(0x5A62F8), filledText: .white, hairline: hex(0xD5DAEA), dots: .clear, isField: false)
++        }
+         if dark {
+             return .init(background: hex(0x0F130E), card: hex(0x171D15), text: hex(0xE4E9D6), muted: hex(0x9AA58A), accent: hex(0xFF7A2E), filledText: hex(0x1C2316), hairline: hex(0x2E382A), dots: hex(0xE4E9D6).opacity(0.08), isField: true)
+         }
+diff --git a/ios/EarshotTests/CompanionTests.swift b/ios/EarshotTests/CompanionTests.swift
+index 124f46b..bd52710 100644
+--- a/ios/EarshotTests/CompanionTests.swift
++++ b/ios/EarshotTests/CompanionTests.swift
+@@ -240,7 +240,7 @@ final class CompanionTests: XCTestCase {
+     func testFieldThemeMigrationRetainsLightDarkAndUnrelatedSettings() throws {
+         let old = try JSONDecoder().decode(SavedAppState.self, from: Data(#"{"theme":"Dark","sidetone":3,"boost":4}"#.utf8))
+         XCTAssertEqual(old.theme, "Dark")
+-        XCTAssertEqual(old.visualStyle, .field)
++        XCTAssertEqual(old.visualStyle, .invictus)
+         XCTAssertEqual(old.sidetone, 3)
+         XCTAssertEqual(old.boost, 4)
+         var updated = old
+@@ -253,7 +253,7 @@ final class CompanionTests: XCTestCase {
+ 
+     func testUnknownFutureVisualStyleFallsBackWithoutResettingPreferences() throws {
+         let state = try JSONDecoder().decode(SavedAppState.self, from: Data(#"{"visualStyle":"future","theme":"Light","eq":[1,2,3]}"#.utf8))
+-        XCTAssertEqual(state.visualStyle, .field)
++        XCTAssertEqual(state.visualStyle, .invictus)
+         XCTAssertEqual(state.theme, "Light")
+         XCTAssertEqual(state.eq, [1, 2, 3])
+     }
+diff --git a/ios/EarshotTests/ListeningControlIntentTests.swift b/ios/EarshotTests/ListeningControlIntentTests.swift
+index ea2b0a4..300139b 100644
+--- a/ios/EarshotTests/ListeningControlIntentTests.swift
++++ b/ios/EarshotTests/ListeningControlIntentTests.swift
+@@ -28,6 +28,15 @@ final class ListeningControlIntentTests: XCTestCase {
+         XCTAssertTrue(try queue.consumePending().commands.isEmpty)
+     }
+ 
++    func testBackToPhoneControlQueuesThePhoneOnlyRequest() throws {
++        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("EarshotControlTests-\(UUID().uuidString)", isDirectory: true)
++        defer { try? FileManager.default.removeItem(at: directory) }
++        let queue = EarshotCommandQueue(directory: directory)
++        let decoded = try JSONDecoder().decode(EarshotListeningDestination.self, from: JSONEncoder().encode(EarshotListeningDestination.phoneOnly))
++        try queue.enqueue(requireOpenIntent(OpenEarshotListeningIntent(target: decoded)).target.requestPayload)
++        XCTAssertEqual(try queue.consumePending().commands.map(\.payload), [.phoneOnly])
++    }
++
+     // Compile-time conformance is part of the public control-opening contract.
+     private func requireOpenIntent<T: OpenIntent>(_ intent: T) -> T { intent }
+ }
+diff --git a/ios/EarshotWidget/EarshotControls.swift b/ios/EarshotWidget/EarshotControls.swift
+index 45cb906..3cad755 100644
+--- a/ios/EarshotWidget/EarshotControls.swift
++++ b/ios/EarshotWidget/EarshotControls.swift
+@@ -37,3 +37,14 @@ struct EarshotCycleControl: ControlWidget {
+         .description("Open Earshot and advance through the configured cycle using current headphone reports. Configure modes in Earshot Settings.")
+     }
+ }
++
++@available(iOS 18.0, *)
++struct EarshotPhoneOnlyControl: ControlWidget {
++    var body: some ControlWidgetConfiguration {
++        StaticControlConfiguration(kind: "EarshotPhoneOnlyControl") {
++            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .phoneOnly)) { Label("Back to phone", systemImage: "iphone.gen3") }
++        }
++        .displayName("Back to phone")
++        .description("Disconnect the laptop or other devices from the earbuds, so this phone has them.")
++    }
++}
+diff --git a/ios/EarshotWidget/EarshotWidget.swift b/ios/EarshotWidget/EarshotWidget.swift
+index 8dc0509..0f64169 100644
+--- a/ios/EarshotWidget/EarshotWidget.swift
++++ b/ios/EarshotWidget/EarshotWidget.swift
+@@ -182,6 +182,7 @@ struct EarshotWidget: Widget {
+             EarshotQuietControl()
+             EarshotAwareControl()
+             EarshotCycleControl()
++            EarshotPhoneOnlyControl()
+         }
+     }
+ }
+diff --git a/ios/EarshotWidget/Info.plist b/ios/EarshotWidget/Info.plist
+index 72cadee..e2238ea 100644
+--- a/ios/EarshotWidget/Info.plist
++++ b/ios/EarshotWidget/Info.plist
+@@ -3,7 +3,7 @@
+ <plist version="1.0">
+ <dict>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Earshot</string>
++	<string>Buds</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(EXECUTABLE_NAME)</string>
+ 	<key>CFBundleIdentifier</key>
+diff --git a/ios/Shared/EarshotIntegration.swift b/ios/Shared/EarshotIntegration.swift
+index 2af38e0..fcf1942 100644
+--- a/ios/Shared/EarshotIntegration.swift
++++ b/ios/Shared/EarshotIntegration.swift
+@@ -15,12 +15,14 @@ enum EarshotCommandPayload: Codable, Equatable, Sendable {
+     case hardwareEQ(bass: Double, mid: Double, treble: Double)
+     case localPreset(id: String)
+     case runRule(id: String)
++    /// Disconnect every other device from the earbuds, so this phone has them alone.
++    case phoneOnly
+ 
+     func validate() throws {
+         switch self {
+         case .listeningMode(let index):
+             guard (0...254).contains(index) else { throw EarshotIntegrationError.invalidCommand }
+-        case .listeningRole, .cycleModes, .cycleLocalEQ, .voiceMemo: break
++        case .listeningRole, .cycleModes, .cycleLocalEQ, .voiceMemo, .phoneOnly: break
+         case .noiseLevel(let level):
+             guard level.isFinite, (0...10).contains(level) else { throw EarshotIntegrationError.invalidCommand }
+         case .hardwareEQ(let bass, let mid, let treble):
+@@ -37,6 +39,7 @@ enum EarshotCommandPayload: Codable, Equatable, Sendable {
+         case .hardwareEQ: return "hardwareEQ"
+         case .localPreset: return "localPreset"
+         case .runRule: return nil // Separate rule invocations retain their order.
++        case .phoneOnly: return "phoneOnly"
+         case .cycleModes, .cycleLocalEQ, .voiceMemo: return nil // Preserve every user action.
+         }
+     }

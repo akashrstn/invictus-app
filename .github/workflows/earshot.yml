@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: earshot
-  cancel-in-progress: true
+  group: earshot-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   UPSTREAM: e1609320cc4a2872b124b5cd62b2e35491523e87
@@ -18,8 +18,14 @@ env:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, buds]
     runs-on: macos-15-intel
     timeout-minutes: 40
+    env:
+      VARIANT: ${{ matrix.variant }}
     steps: &setup
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -30,6 +36,8 @@ jobs:
       - name: Patch and Xcode
         run: |
           git -C src apply ../earshot.patch
+          # "plain" is upstream Earshot with only the SideStore fixes; "buds" adds our own changes.
+          if [ "${VARIANT:-buds}" = buds ]; then git -C src apply ../buds.patch; fi
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
           xcodebuild -version
       - name: Archive (unsigned)
@@ -54,12 +62,13 @@ jobs:
           codesign --verify --deep "$app"
           for p in "$app" "$ext"; do plutil -p "$p/Info.plist" | grep -E "CFBundleIdentifier|ShortVersion|MinimumOS"; done
           lipo -archs "$app/Earshot"; test -f "$app/LICENSE.txt"
-          zip -qry Earshot.ipa Payload && ls -l Earshot.ipa && shasum -a 256 Earshot.ipa
+          name=Buds.ipa; [ "$VARIANT" = plain ] && name=Earshot-plain.ipa
+          zip -qry "$name" Payload && ls -l "$name" && shasum -a 256 "$name"
       - uses: actions/upload-artifact@v4
         if: github.job == 'build'
         with:
-          name: ipa
-          path: Earshot.ipa
+          name: ipa-${{ matrix.variant }}
+          path: '*.ipa'
           if-no-files-found: error
       - name: Unit tests
         if: github.job == 'test'
@@ -89,12 +98,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: ipa
+          pattern: ipa-*
+          merge-multiple: true
       - name: Publish as a pre-release, so Invictus stays the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 make-source.py "$VERSION" Earshot.ipa "$GITHUB_REPOSITORY" > source.json
-          gh release create "earshot-$VERSION" Earshot.ipa source.json --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Earshot $VERSION (test build)" --notes-file README.md
+          ls -l *.ipa
+          python3 make-source.py "$VERSION" Buds.ipa "$GITHUB_REPOSITORY" > source.json
+          gh release create "earshot-$VERSION" Buds.ipa Earshot-plain.ipa source.json --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Buds $VERSION (test build, with plain Earshot fallback)" --notes-file README.md
           gh release list --limit 5
