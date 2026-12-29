@@ -231,7 +231,7 @@ index 196444c..4fb14b5 100644
                      guard self.bluetooth.isConnected, self.bluetooth.connectedDeviceID == deviceID, !self.saved.demo else { throw RuleExecutionError.failed("The headphone control link changed.") }
                      let failureVersion = self.commandFailureVersion
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..a9bd90b 100644
+index 4a00a72..0a09a88 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -269,7 +269,7 @@ index 4a00a72..a9bd90b 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
-@@ -191,3 +219,90 @@ struct HomeDevicePresentation: Equatable {
+@@ -191,3 +219,116 @@ struct HomeDevicePresentation: Equatable {
          }
      }
  }
@@ -355,6 +355,32 @@ index 4a00a72..a9bd90b 100644
 +    }
 +}
 +
++extension AppStore {
++    /// UI tests only: puts demo mode into one named state so every screen state can be photographed.
++    func applyDemoScenario(_ arguments: [String]) {
++        guard saved.demo, arguments.contains("--uitesting"),
++              let arg = arguments.first(where: { $0.hasPrefix("--demo-state=") }) else { return }
++        let work = ListeningMode(id: 3, name: "Work", builtIn: false, favorite: false, configured: true, noise: .init(level: 6, spatial: 1))
++        switch String(arg.dropFirst("--demo-state=".count)) {
++        case "low-battery":
++            battery = 15; batteries = ["Left": 15, "Right": 18, "Case": 40]; batteryMinutes = 35
++        case "one-earbud":
++            battery = 82; batteries = ["Left": 82]
++        case "saving":
++            pendingModeSave = PendingModeSave(id: 3, name: "Work")
++        case "saved":
++            if let i = saved.modes.firstIndex(where: { $0.id == 3 }) { saved.modes[i] = work }
++            message = "Saved \u{201C}Work\u{201D} on your earbuds."
++        case "switching":
++            switchingMode = 1
++        case "failed":
++            commandFailureVersion += 1
++            message = "The earbuds didn't switch to Aware. They are still in Quiet. Try again, or check they're connected."
++        default: break
++        }
++    }
++}
++
 +struct PendingModeSave: Equatable {
 +    let id: Int
 +    let name: String
@@ -420,7 +446,7 @@ index e99aca5..65c8f12 100644
              case .noiseLevel(let level):
                  var noise = saved.noise; noise.level = level.rounded()
 diff --git a/ios/Earshot/Models/AppStore.swift b/ios/Earshot/Models/AppStore.swift
-index b2052eb..dcc9945 100644
+index b2052eb..62055e4 100644
 --- a/ios/Earshot/Models/AppStore.swift
 +++ b/ios/Earshot/Models/AppStore.swift
 @@ -77,6 +77,9 @@ import Combine
@@ -433,7 +459,12 @@ index b2052eb..dcc9945 100644
      private var pendingWrites: Set<BmapAddress> = []
      private var eqRanges: [UInt8: ClosedRange<Int>] = [:]
      private var subscribed = false
-@@ -271,7 +274,7 @@ import Combine
+@@ -267,11 +270,12 @@ import Combine
+         pairedSources = [BosePairedSource(address: Data([0x10, 0, 0, 0, 0, 1]), name: "Demo iPhone", connected: true, isLocal: true), BosePairedSource(address: Data([0x10, 0, 0, 0, 0, 2]), name: "Demo laptop", connected: false)]
+         buttonShortcut = BoseButtonShortcut(button: 0x80, event: 9, action: 19, supported: [1, 14, 16, 19])
+         shortcutButtons = buttonShortcut.map { [$0] } ?? []
++        applyDemoScenario(ProcessInfo.processInfo.arguments)
+     }
      func selectMode(_ index: Int) {
          guard connected, (0...254).contains(index), let mode = saved.modes.first(where: { $0.id == index && $0.configured }) else { return }
          if saved.demo { saved.currentMode = index; saved.noise = mode.noise }
@@ -442,7 +473,7 @@ index b2052eb..dcc9945 100644
      }
      func changeNoise(_ noise: NoiseState) {
          guard connected, noise.level.isFinite, (0...10).contains(noise.level), (0...2).contains(noise.spatial) else { return }
-@@ -294,7 +297,7 @@ import Combine
+@@ -294,7 +298,7 @@ import Combine
          if saved.demo { saved.eq[index] = value }
          else if supports(1, 7), !profile.unsupported {
              let range = eqRanges[UInt8(index)] ?? -10...10
@@ -451,7 +482,7 @@ index b2052eb..dcc9945 100644
          }
      }
      func setSetting(_ key: String, value: Bool, function: UInt8) {
-@@ -337,8 +340,20 @@ import Combine
+@@ -337,8 +341,20 @@ import Combine
          if saved.demo {
              if let i = saved.modes.firstIndex(where: { $0.id == mode.id }) { saved.modes[i] = mode; saved.modes[i].configured = true }
          } else if canEditMode(mode.id), let raw = liveModes[mode.id] {
@@ -474,7 +505,7 @@ index b2052eb..dcc9945 100644
          }
      }
      func resetMode(_ id: Int) {
-@@ -499,7 +514,10 @@ import Combine
+@@ -499,7 +515,10 @@ import Combine
              }
          case (31, 3):
              if let index = data.first, index == 255 || Int(index) < (modesCapabilities?.totalModes ?? 255) {
@@ -485,7 +516,7 @@ index b2052eb..dcc9945 100644
                  if !supports(31, 10), let mode = liveModes[Int(index)] { saved.noise = noiseState(mode.settings) }
              } else if wasWrite { send(BoseCommands.get(BmapAddress(31, 3))) }
          case (31, 6):
-@@ -511,6 +529,7 @@ import Combine
+@@ -511,6 +530,7 @@ import Combine
                  let display = ListeningMode(id: id, name: mode.displayName, builtIn: !editable,
                      favorite: favorites.contains(id), configured: !mode.isEmpty, noise: noiseState(mode.settings))
                  saved.modes.removeAll { $0.id == id }; saved.modes.append(display); saved.modes.sort { $0.id < $1.id }
@@ -493,7 +524,7 @@ index b2052eb..dcc9945 100644
                  if id == saved.currentMode, !supports(31, 10) { saved.noise = display.noise }
                  // Some firmware answers a detail GET with the same compact
                  // record. Never turn that reply (or an unsolicited repeat) into
-@@ -646,6 +665,12 @@ import Combine
+@@ -646,6 +666,12 @@ import Combine
      private func notifyBattery() {
          guard !saved.demo, let battery, saved.batteryAlert > 0 else { return }
          let identity = bluetooth.connectedDeviceID?.uuidString ?? "current-headphones"
@@ -506,7 +537,7 @@ index b2052eb..dcc9945 100644
          Task { await notifications.reportBattery(deviceID: identity, name: liveDeviceName, percent: battery, threshold: saved.batteryAlert, isCharging: charging) }
      }
      private func startBatteryFallback() {
-@@ -726,6 +751,6 @@ import Combine
+@@ -726,6 +752,6 @@ import Combine
      private func runConnectionRules() {
          for rule in saved.rules where rule.enabled && rule.trigger == "On connection" { runRule(rule, source: .connection) }
      }
@@ -10998,10 +11029,10 @@ index cf09dd3..aca4edb 100644
  }
  extension View {
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..d62c058 100644
+index d4cbfa7..c8436cd 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
-@@ -5,95 +5,141 @@ struct HomeView: View {
+@@ -5,95 +5,149 @@ struct HomeView: View {
      @Environment(\.earshotPalette) private var palette
      @State private var switchingHeadphones = false
      private var devicePresentation: HomeDevicePresentation { store.homeDevicePresentation }
@@ -11112,7 +11143,7 @@ index d4cbfa7..d62c058 100644
 +            VStack(alignment: .leading, spacing: 3) {
 +                Button { switchingHeadphones = true } label: {
 +                    HStack(spacing: 6) {
-+                        Text(!store.connected && devicePresentation.primaryName == "Headphones" ? "Your earbuds" : devicePresentation.primaryName).font(.title2.weight(.bold)).lineLimit(1).accessibilityIdentifier("homePrimaryDeviceName")
++                        Text(!store.connected && devicePresentation.primaryName == "Headphones" ? "Your earbuds" : devicePresentation.primaryName).font(.title2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("homePrimaryDeviceName")
 +                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
                      }
 +                }.buttonStyle(.plain).accessibilityIdentifier("headphoneSwitcher")
@@ -11131,26 +11162,42 @@ index d4cbfa7..d62c058 100644
 +private struct BatteryRow: View {
 +    @EnvironmentObject var store: AppStore
 +    @Environment(\.earshotPalette) private var palette
-+    private var items: [(String, Int)] {
-+        let order = store.profile.earbuds ? ["Left", "Right", "Case"] : []
-+        let known = order.compactMap { key in store.batteries[key].map { (key, $0) } }
-+        if !known.isEmpty { return known }
++    /// Earbuds always show Left, Right and Case, so a missing one reads as missing rather than vanishing.
++    private var items: [(String, Int?)] {
++        if store.profile.earbuds, !store.batteries.isEmpty { return ["Left", "Right", "Case"].map { ($0, store.batteries[$0]) } }
 +        return store.battery.map { [("Battery", $0)] } ?? []
 +    }
++    private var low: Bool { items.contains { ($0.1 ?? 100) <= 20 && $0.0 != "Case" } }
 +    var body: some View {
 +        Panel {
 +            HStack(spacing: 0) {
 +                ForEach(items, id: \.0) { item in
 +                    VStack(spacing: 6) {
-+                        Image(systemName: item.0 == "Case" ? "case.fill" : item.1 <= 20 ? "battery.25percent" : item.1 <= 60 ? "battery.50percent" : "battery.100percent")
-+                            .font(.title3).foregroundStyle(item.1 <= 20 ? Color.red : palette.accent).accessibilityHidden(true)
-+                        Text("\(item.1)%").font(.title3.weight(.semibold)).monospacedDigit()
++                        Image(systemName: item.0 == "Case" ? "case.fill" : item.1 == nil ? "minus.circle" : item.1! <= 20 ? "battery.25percent" : item.1! <= 60 ? "battery.50percent" : "battery.100percent")
++                            .font(.title3).foregroundStyle(item.1 == nil ? Color.secondary : item.1! <= 20 ? Color.red : palette.accent).accessibilityHidden(true)
++                        Text(item.1.map { "\($0)%" } ?? "\u{2014}").font(.title3.weight(.semibold)).monospacedDigit()
++                            .foregroundStyle(item.1 == nil ? Color.secondary : item.1! <= 20 ? Color.red : palette.text)
 +                        Text(item.0).font(.caption).foregroundStyle(.secondary)
 +                    }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
-+                }
++                    .accessibilityLabel(item.1.map { "\(item.0), \($0) percent" } ?? (item.0 == "Case" ? "Case, not reported. It shows when an earbud is in the case." : "\(item.0) earbud, not connected"))
+                 }
+-                if store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
 +                if items.isEmpty { Text("Battery not reported yet").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
-+            }
-+            if let time = store.remainingTimeDescription { Text("About \(time) of listening left").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
+             }
+-            Panel {
+-                HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
++            if store.profile.earbuds, !store.batteries.isEmpty, store.batteries["Left"] == nil || store.batteries["Right"] == nil {
++                Text("Only one earbud is connected.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
++            } else if low {
++                Text("Low battery. Put them in the case soon.").font(.caption.weight(.semibold)).foregroundStyle(Color.red).frame(maxWidth: .infinity)
++            } else if let time = store.remainingTimeDescription {
++                Text("About \(time) of listening left").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+             }
+-            Text("Built on the original Earshot · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
+-        }.navigationTitle("earshot").navigationBarTitleDisplayMode(.inline)
+-            .toolbar { if store.saved.demo { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
+-            .refreshable { store.refresh() }
+-            .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
 +        }
 +    }
 +}
@@ -11176,21 +11223,13 @@ index d4cbfa7..d62c058 100644
 +                        .foregroundStyle(selected ? palette.filledText : palette.text)
 +                        .background(selected ? palette.accent : palette.hairline.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 +                    }.buttonStyle(.plain).accessibilityIdentifier("mode.\(mode.id)").accessibilityAddTraits(selected ? .isSelected : [])
-                 }
--                if store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
-             }
--            Panel {
--                HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
++                }
++            }
 +            HStack {
 +                Text(store.switchingMode != nil ? "Switching\u{2026}" : "Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
 +                Spacer()
 +                NavigationLink { ModesView() } label: { Label("New mode", systemImage: "plus.circle") }.font(.footnote.weight(.semibold)).accessibilityIdentifier("homeCreateMode")
-             }
--            Text("Built on the original Earshot · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
--        }.navigationTitle("earshot").navigationBarTitleDisplayMode(.inline)
--            .toolbar { if store.saved.demo { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
--            .refreshable { store.refresh() }
--            .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
++            }
 +        }
 +    }
 +    private func icon(_ mode: ListeningMode) -> String {
@@ -11219,7 +11258,7 @@ index d4cbfa7..d62c058 100644
      }
  }
  
-@@ -144,3 +190,54 @@ private struct HomeHeadphoneSwitcher: View {
+@@ -144,3 +198,54 @@ private struct HomeHeadphoneSwitcher: View {
          .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
      }
  }
@@ -11782,10 +11821,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..6d705a3 100644
+index 728afa8..83b57d2 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,36 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,95 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -11811,6 +11850,65 @@ index 728afa8..6d705a3 100644
 +        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
 +        sleep(2); shot("7-after-welcome")
 +        selectTab("Home"); sleep(2); shot("8-home-not-connected")
++    }
++
++    // Buds: one launch per state, so each state is photographed exactly as the user would see it.
++    private func launchState(_ state: String) {
++        app.launchArguments = ["--uitesting", "--demo-profile=buds1", "--demo-state=\(state)"]
++        app.launch()
++        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
++        XCTAssertTrue(app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10))
++    }
++    func testBudsStateSaving() { launchState("saving"); selectTab("Modes"); sleep(1); shot("11-modes-saving") }
++    func testBudsStateSaved() { launchState("saved"); sleep(1); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode") }
++    func testBudsStateSwitching() { launchState("switching"); sleep(1); shot("14-home-switching") }
++    func testBudsStateFailed() { launchState("failed"); sleep(1); shot("15-home-failed") }
++    func testBudsStateLowBattery() { launchState("low-battery"); sleep(1); shot("16-home-low-battery") }
++    func testBudsStateOneEarbud() { launchState("one-earbud"); sleep(1); shot("17-home-one-earbud") }
++
++    /// Buds: the real widget on the Home Screen and the real Control Centre buttons, added the way a person would.
++    func testBudsSystemSurfaces() {
++        continueAfterFailure = true
++        app.launchArguments = ["--uitesting", "--demo-profile=buds1"]
++        app.launch()
++        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
++        _ = app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10)
++        sleep(2)
++        XCUIDevice.shared.press(.home)
++        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
++        let icon = sb.icons["Buds"].firstMatch
++        if icon.waitForExistence(timeout: 10) {
++            icon.press(forDuration: 1.2)
++            let medium = sb.buttons["Medium-sized widget"]
++            if medium.waitForExistence(timeout: 5) { medium.tap() } else { shot("18x-icon-menu") }
++            sleep(1)
++            let done = sb.buttons["Done"]; if done.exists, done.isHittable { done.tap() }
++        }
++        sleep(3); shot("18-widget-home-screen")
++        if let tile = sb.icons.matching(identifier: "Buds").allElementsBoundByIndex.first(where: { ($0.value as? String) == "Widget" && !$0.frame.isEmpty }) {
++            let a = XCTAttachment(screenshot: tile.screenshot()); a.name = "19-widget-tile"; a.lifetime = .keepAlways; add(a)
++        }
++        let frame = sb.frame, origin = sb.coordinate(withNormalizedOffset: .zero)
++        origin.withOffset(CGVector(dx: frame.width * 0.98, dy: max(2, frame.height * 0.01)))
++            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: frame.width * 0.98, dy: frame.height * 0.60)), withVelocity: .slow, thenHoldForDuration: 0.15)
++        sleep(2)
++        for name in ["Buds Quiet", "Buds Aware", "Buds Immersion"] {
++            if sb.icons[name].exists { continue }
++            if sb.buttons["Add Controls"].exists { sb.buttons["Add Controls"].tap() }
++            let add = sb.buttons["Add a Control"]
++            guard add.waitForExistence(timeout: 5) else { shot("20x-no-add-\(name)"); break }
++            add.tap()
++            let item = sb.icons[name]
++            if !item.waitForExistence(timeout: 5) {
++                let search = sb.searchFields.firstMatch
++                if search.waitForExistence(timeout: 3) { search.tap(); search.typeText("Buds") }
++            }
++            if item.waitForExistence(timeout: 5) { item.tap() } else { shot("20x-gallery-\(name)"); break }
++            sleep(1)
++        }
++        let folder = sb.otherElements["cc-root-folder-view"]
++        if sb.buttons["Add a Control"].exists, folder.exists { folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap() }
++        sleep(2); shot("20-control-centre")
 +    }
 +
 +    private func shot(_ name: String) {
