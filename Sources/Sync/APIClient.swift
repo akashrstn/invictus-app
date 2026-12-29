@@ -40,11 +40,11 @@ final class APIClient {
         _ = try await perform(request)
     }
 
-    /// GET /app/v1/sync?since=<marker>&caps=tasks1. `database` is the id the last answer carried: when
+    /// GET /app/v1/sync?since=<marker>&caps=tasks1,plan1. `database` is the id the last answer carried: when
     /// the server's data has been restored from a backup since, the id differs and it sends everything.
     func sync(since: Int, database: String? = nil) async throws -> SyncResponse {
         var query = [URLQueryItem(name: "since", value: String(since)),
-                     URLQueryItem(name: "caps", value: "tasks1")]
+                     URLQueryItem(name: "caps", value: "tasks1,plan1")]
         if let database { query.append(URLQueryItem(name: "db", value: database)) }
         let request = try makeRequest("GET", path: "sync", query: query)
         let data = try await perform(request)
@@ -100,6 +100,12 @@ final class APIClient {
         let request = try makeRequest("GET", path: "audit", query: query)
         let data = try await perform(request)
         return try decode(AuditPage.self, from: data)
+    }
+
+    /// GET /app/v1/planner/deleted: what he deleted in the last 60 days, newest first. Online only.
+    func deletedItems() async throws -> [DeletedItem] {
+        let request = try makeRequest("GET", path: "planner/deleted")
+        return try DeletedItem.list(from: try await perform(request))
     }
 
     // MARK: - Plumbing
@@ -190,6 +196,33 @@ struct ActionPayload: Equatable {
     }
 }
 
+/// Something he deleted, with the action that brings it back.
+struct DeletedItem: Identifiable {
+    /// tasks | chunks | steps | events | deadlines | lanes
+    let table: String
+    let rowId: String
+    let title: String
+    /// Its day for an event or a deadline, else words about where it was.
+    let detail: String
+    let deletedAt: String
+    let restore: ActionDraft
+
+    var id: String { table + "|" + rowId }
+
+    /// Read by hand: `restore.data` is whatever that action needs.
+    static func list(from data: Data) throws -> [DeletedItem] {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let items = object["items"] as? [[String: Any]] else { throw APIError.unreadable }
+        return items.compactMap { item in
+            guard let table = item["table"] as? String, let id = item["id"] as? String, let title = item["title"] as? String,
+                  let restore = item["restore"] as? [String: Any], let type = restore["type"] as? String,
+                  let fields = restore["data"] as? [String: Any] else { return nil }
+            return DeletedItem(table: table, rowId: id, title: title, detail: item["detail"] as? String ?? "",
+                               deletedAt: item["deleted_at"] as? String ?? "", restore: ActionDraft(type: type, data: fields))
+        }
+    }
+}
+
 struct ActionsResponse: Decodable {
     let results: [ActionResult]
 }
@@ -209,6 +242,9 @@ struct ActionResult: Decodable, Equatable {
     var undoable: Bool? = nil
     /// N7: filed at the "do quietly" level, so no toast.
     var quiet: Bool? = nil
+    /// The version the planner's row is at now, and that of the event made for one day of another.
+    var version: Int? = nil
+    var newVersion: Int? = nil
 }
 
 struct UploadResponse: Decodable {
@@ -284,6 +320,13 @@ struct SyncTables: Decodable {
     let daySettings: [DaySettingRow]?
     /// Focus timers: only the one running here is of use, for time given to it on the laptop.
     let timerSessions: [TimerRow]?
+    /// The planner's own tables (cap `plan1`). Missing on an older server.
+    let boards: SoftList<PlannerRows.Board>?
+    let lanes: SoftList<PlannerRows.Lane>?
+    let chunks: SoftList<PlannerRows.Card>?
+    let steps: SoftList<PlannerRows.Step>?
+    let events: SoftList<PlannerRows.Event>?
+    let deadlines: SoftList<PlannerRows.Deadline>?
 }
 
 /// Ids of rows that no longer exist, by table.
@@ -295,6 +338,12 @@ struct SyncGone: Decodable {
     let settings: [LooseText]?
     let deadlineTicks: [LooseText]?
     let daySettings: [LooseText]?
+    let boards: [LooseText]?
+    let lanes: [LooseText]?
+    let chunks: [LooseText]?
+    let steps: [LooseText]?
+    let events: [LooseText]?
+    let deadlines: [LooseText]?
 }
 
 struct PlannerTaskRow: Decodable {
