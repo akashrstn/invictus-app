@@ -8,6 +8,8 @@ struct FocusTimerActions {
     var done: () -> Void = {}
     var notNeeded: () -> Void = {}
     var close: () -> Void = {}
+    /// A moving picture fills the screen, or the dial does.
+    var showFilm: (Bool) -> Void = { _ in }
 }
 
 /// Inside a block: its name, a dial with the time left, and the light of its area rising from the
@@ -105,6 +107,7 @@ struct FocusTimerView: View {
         }
         // Left the app in the middle: the block is done all the same.
         .onChange(of: phase) { _, new in if new != .active { leaveSummit() } }
+        .onChange(of: isFilm, initial: true) { _, film in actions.showFilm(film) }
         .background(palette.paper.ignoresSafeArea())
         .environment(\.colorScheme, isFilm ? .dark : scheme)
     }

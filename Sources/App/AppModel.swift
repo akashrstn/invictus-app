@@ -62,6 +62,8 @@ final class AppModel {
 
     /// The tab in front is Gym, which is dark in both appearances. Set by TabShell.
     var showsDarkTab = false
+    /// The running timer is a moving picture: dark in both appearances too, or the clock at the top is black on it.
+    var showsFilm = false
 
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).

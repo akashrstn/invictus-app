@@ -172,6 +172,8 @@ final class FocusTimerTests: XCTestCase {
             }
             print("scene \(last)")
             XCTAssertTrue(last.contains("\"drawn\":true"), "\(kind.rawValue) drew nothing: \(last)")
+            // It fades in over 0.6 s.
+            try await Task.sleep(for: .seconds(1))
             if let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !folder.isEmpty,
                let image = try? await page.takeSnapshot(configuration: nil), let data = image.pngData() {
                 try? data.write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("scene-\(kind.rawValue).png"))

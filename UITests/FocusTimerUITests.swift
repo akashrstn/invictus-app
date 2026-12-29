@@ -101,10 +101,11 @@ final class FocusTimerUITests: XCTestCase {
     /// it to the dial and back.
     func testMovingPicture() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "15:16"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
-        _ = startTimer(on: "Rice and beans", in: app)
+        let start = PerfUITests.timerButton(in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
 
         let clock = app.descendants(matching: .any)["timer.clock"]
         XCTAssertTrue(clock.waitForExistence(timeout: 20))
