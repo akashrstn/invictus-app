@@ -148,7 +148,7 @@ private struct HomeEntryView: View {
     }
 }
 
-private func fixed(_ kind: String, _ widget: HomeWidget, _ place: HomePlace? = nil, _ name: String, _ about: String) -> some WidgetConfiguration {
+private func fixed(_ kind: String, _ widget: HomeWidget, _ name: String, _ about: String, place: HomePlace? = nil) -> some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: HomeProvider(widget: widget, place: place)) { HomeEntryView(entry: $0) }
         .configurationDisplayName(name).description(about)
         .supportedFamilies([widget.isWide ? .systemMedium : .systemSmall]).contentMarginsDisabled()
@@ -219,15 +219,15 @@ struct LearnWidget: Widget {
 }
 
 struct HomeTopWidget: Widget {
-    var body: some WidgetConfiguration { fixed("HomeTop", .next, .top, "Home, Top", "The one thing to start. After 19:00, the evening.") }
+    var body: some WidgetConfiguration { fixed("HomeTop", .next, "Home, Top", "The one thing to start. After 19:00, the evening.", place: .top) }
 }
 
 struct HomeLeftWidget: Widget {
-    var body: some WidgetConfiguration { fixed("HomeLeft", .free, .left, "Home, Left", "When you are free. After 19:00, tomorrow.") }
+    var body: some WidgetConfiguration { fixed("HomeLeft", .free, "Home, Left", "When you are free. After 19:00, tomorrow.", place: .left) }
 }
 
 struct HomeRightWidget: Widget {
-    var body: some WidgetConfiguration { fixed("HomeRight", .meal, .right, "Home, Right", "Your next meal, then what you did today.") }
+    var body: some WidgetConfiguration { fixed("HomeRight", .meal, "Home, Right", "Your next meal, then what you did today.", place: .right) }
 }
 
 struct HomeBottomWidget: Widget {

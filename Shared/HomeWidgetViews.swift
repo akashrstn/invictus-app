@@ -200,7 +200,7 @@ struct HomeWidgetView: View {
     private func leave(_ snapshot: WidgetSnapshot, travel: Int, _ size: CGSize) -> some View {
         if let next = snapshot.leaving(at: date, travel: travel) {
             let wait = HomeWidgetView.minutes(from: date, to: next.by), hot = wait <= 10
-let ink = p.onSolid, big = p.onSolid, hole = p.hole(hot ? WidgetInk.green : WidgetInk.board(next.item.area))
+            let ink = p.onSolid, big = p.onSolid, hole = p.hole(hot ? WidgetInk.green : WidgetInk.board(next.item.area))
             board(size) { context in
                 context.moved(20, 108).house(ink, hole: hole)
                 context.moved(306, 108).pin(ink, hole: hole)
@@ -235,7 +235,8 @@ let ink = p.onSolid, big = p.onSolid, hole = p.hole(hot ? WidgetInk.green : Widg
         return board(size) { context in
             context.dot(282, 56, 42, p.solid(WidgetInk.lavender, veil: 0.5).opacity(0.3))
             context.dot(282, 56, 28, p.solid(WidgetInk.lavender))
-            let hills = p.isTinted ? Array(repeating: Color.white.opacity(0.08), count: 4) : [scheme == .dark ? WidgetInk.indigo : "#A9A7FF", WidgetInk.sky, WidgetInk.teal, "#0A4A50"].map { SharedColor.color(hex: $0) }
+            let slopes: [String] = [scheme == .dark ? WidgetInk.indigo : "#A9A7FF", WidgetInk.sky, WidgetInk.teal, "#0A4A50"]
+            let hills: [Color] = slopes.map { p.isTinted ? .white.opacity(0.08) : SharedColor.color(hex: $0) }
             for (hill, colour) in zip(["M0 104C50 92 96 98 140 86S214 62 250 70 322 84 364 64V170H0z", "M0 116C60 110 110 116 170 102S268 80 364 98V170H0z",
                                        "M0 128C70 116 140 134 210 122S310 102 364 116V170H0z", "M0 140C80 130 170 146 240 138S320 132 364 138V170H0z"], hills) {
                 context.fill(hill, colour)
@@ -467,8 +468,10 @@ let ink = p.onSolid, big = p.onSolid, hole = p.hole(hot ? WidgetInk.green : Widg
         return board(size) { context in
             context.fill("M170 34L132 52l8 24-22 20 10 26-14 22 12 26h44z", p.solid("#8F8CFF", veil: 0.12))
             context.fill("M170 60l-18 12 6 22-16 20 8 24-8 32h28z", p.solid(WidgetInk.lavender, veil: 0.12))
+            let veil = Color.white.opacity(0.6)
+            let holds: [Color] = p.isTinted ? [veil, veil, veil] : [WidgetInk.black, .white, SharedColor.color(hex: WidgetInk.green)]
             for (x, y, colour) in [(134.0, 62.0, 0), (126, 97, 1), (134, 126, 2), (156, 86, 0), (154, 132, 1)] {
-                context.moved(x, y).fill("M-6 3l3-8 8-1 3 7-5 5z", p.isTinted ? .white.opacity(0.6) : colour == 0 ? WidgetInk.black : colour == 1 ? .white : SharedColor.color(hex: WidgetInk.green))
+                context.moved(x, y).fill("M-6 3l3-8 8-1 3 7-5 5z", holds[colour])
             }
         } words: { board in
             board.text("Something New", 16, 29, 14, ink, width: 138)

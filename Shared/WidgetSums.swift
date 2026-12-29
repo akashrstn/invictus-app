@@ -26,7 +26,7 @@ extension WidgetSnapshot {
 
         /// The sum done for him: how many a day, and how early he is then.
         func pace(from date: Date) -> String {
-            let days = days(from: date)
+            let days = self.days(from: date)
             if left == 0 { return "Every card is done." }
             if days <= 0 { return "It is today. Do what matters most." }
             if left > days { return "\(Int((Double(left) / Double(days)).rounded(.up))) a day gets you there in time." }
