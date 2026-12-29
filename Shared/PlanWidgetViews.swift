@@ -81,7 +81,10 @@ struct PlanWidgetView: View {
         case .battery: WidgetPicture.view("widget-battery").overlay(WidgetPicture.sideShade).overlay(LinearGradient(colors: [.clear, WidgetPicture.night.opacity(0.9)], startPoint: UnitPoint(x: 0.5, y: 0.45), endPoint: .bottom))
         case .leave: WidgetPicture.view("widget-leave").overlay(LinearGradient(colors: [WidgetPicture.night.opacity(0.75), WidgetPicture.night.opacity(0.1)], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0.5)))
             .overlay(LinearGradient(colors: [.clear, WidgetPicture.night.opacity(0.85)], startPoint: .center, endPoint: .bottom))
+            // The time in the corner stands on snow.
+            .overlay(LinearGradient(colors: [WidgetPicture.night.opacity(0.7), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.4)))
         case .path: WidgetPicture.view("widget-path").overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom))
+            .overlay(EllipticalGradient(colors: [WidgetPicture.night.opacity(0.8), .clear], center: .bottomTrailing, startRadiusFraction: 0, endRadiusFraction: 0.5))
         case .reading: light("#7A0F86", "#3A0A63", "#0D0524", at: UnitPoint(x: 0, y: 0.5))
         }
     }
@@ -126,7 +129,7 @@ struct PlanWidgetView: View {
             }
             .frame(height: 30)
             Spacer(minLength: 6)
-            words(isEvening ? "The evening is yours." : left == 0 ? "That was enough for today." : share > 0.7 ? "Do the hard one now." : "About \(left) minutes left.", size: 12)
+            words(isEvening ? "The evening is yours." : left == 0 ? "Enough for today." : share > 0.7 ? "Do the hard one now." : "About \(left) minutes left.", size: 12)
                 .opacity(0.9)
         }
         .accessibilityElement(children: .combine)

@@ -87,7 +87,7 @@ struct VividWidgetView: View {
                 case .bloom: bloom(snapshot)
                 }
             } else {
-                words("Open Invictus to load your day.", size: 15)
+                words("Open Invictus to load your day.", size: 15, lines: 3)
             }
         }
         .foregroundStyle(.white)

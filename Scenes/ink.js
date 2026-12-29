@@ -1,5 +1,5 @@
 /* Draws like inked animation: flat tones, a brushed edge between light and dark, hatching, and an outline that swells and thins. */
-const GLSL_NOISE=`float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+const GLSL_NOISE=`/* whole numbers, so that every graphics chip draws the same clouds and rock */highp float h1(highp vec2 p){highp uvec2 q=uvec2(ivec2(floor(p*64.+.5)));highp uint h=q.x*1597334677u^q.y*3812015801u;h^=h>>15;h*=2246822519u;h^=h>>13;h*=3266489917u;h^=h>>16;return float(h>>8)*5.9604645e-8;}
 float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ns(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
 `;
