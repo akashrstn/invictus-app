@@ -1,0 +1,15 @@
+/* Tide, Drops and Wind-Up: the same swordsman and the same ink, one colour family each. */
+const CALM=(()=>{const{add,nrm,mix,cl,sm}=V,P=SAGA.PAL,hand=(t,a=.014)=>[a*(Math.sin(t*.61)+.6*Math.sin(t*1.13+1)),a*(Math.sin(t*.53+3)+.5*Math.sin(t*1.31+.4)),0];
+/* the sea is high at the start and drains away from under his rock */
+const JADE=[.08,.86,.84];
+const tide=(p,t,n,asp)=>{const tall=asp<1,e=p*p*(3-2*p),lv=mix(-.30,-2.35,.5*p+.5*e),c=n%2,wave=mix(1.25,.75,e);return{shift:-.30,pal:P.sea,T:t,key:'tide'+n,eye:add(c?[-4.4,1.5,-7.2]:[1.5,.35+.4*(1-e),6.9],hand(t,.02)),at:c?[tall?.1:-1.9,tall?-.15:.25,0]:[tall?0:1.7,tall?-.05:.25,0],fov:tall?.88:.62,pose:{...(c?POSE.stand:POSE.throne),wind:[1.9,.9,c?1.2:-.9],spread:5},ground:[{kind:4,ext:5.5,lvl:lv,fog:60},{kind:2,ext:70,org:[0,lv,0],lvl:lv,sl:wave,fog:44}],moon:c?[.42,.30,1]:asp<1?[-.52,.66,-1]:[-.30,.42,-1],mr:.17,eyes:c?0:.9,L:c?[.5,.5,.6]:[-.5,.6,.4],dash:.75,ddir:[-.9,-.12],fx:p>=1?undefined:undefined}};
+/* black still water. A drop falls each minute, and every drop leaves a light that stays */
+const G=2.39996,spot=(i,tall)=>{const r=1.1+.46*Math.sqrt(i+1),a=i*G+.6;return[Math.cos(a)*r*(tall?.50:1.25),Math.sin(a)*r+.5]};
+const drops=(p,t,n,asp,q)=>{const tall=asp<1,rings=[],fx=[];/* q: whole drops, how many so far, seconds since the last one began */const many=q.all,done=q.done,at=i=>spot(i*(many>60?60/many:1),tall);
+  const fall=.62;for(let k=0;k<3;k++){const i=done-1-k,age=q.u-fall+k*q.per;if(i>=0&&age>0&&age<7){const s=at(i);rings.push(s[0],s[1],age,1)}}while(rings.length<24)rings.push(0,0,0,0);
+  if(done>0&&q.u<fall){const s=at(done-1),y=5.2*(1-(q.u/fall)**2);fx.push({k:4,C:[s[0],y,s[1]],X:[.035,0,0],Y:[0,.42,0],al:1})}
+  const lit=done-(q.u<fall?1:0);for(let i=0;i<Math.min(lit,240);i++){const s=at(i),b=.075*(1+.18*Math.sin(t*1.6+i*2.1))*(i===lit-1&&q.u<2?1+1.2*Math.exp(-(q.u-fall)*3):1),y=.07+.02*Math.sin(t*1.1+i)+(p>=1?Math.max(0,q.end-i*.03)*.35%6:0);fx.push({k:4,C:[s[0],y,s[1]],X:[b,0,0],Y:[0,b*1.35,0],al:1})}
+  const c=n%2;return{pal:P.petal,T:t,key:'drops'+n,eye:add(c?[-3.4,1.05,4.6]:[.5,1.9,6.4],hand(t)),at:c?[tall?0:1.4,.62,0]:[tall?0:1.6,tall?.95:.75,0],fov:tall?.86:.60,pose:{...POSE.kneel,wind:[.35,.25,-.4]},mirror:{kind:3,ext:60,org:[0,0,0],al:.80,fog:50,rings},moon:[.36,.46,-1],mr:.15,eyes:p>=1?1.1:0,dash:.35,dsp:.04,fx:()=>fx}};
+/* a coil of light wound round him from the sword down; it unwinds turn by turn */
+const wind=(p,t,n,asp,o)=>{const tall=asp<1,tw=.6+8.6*(1-p),tick=o.tick,c=n%2,k=sm(0,.05,1-p);const spin=-t*.35-tick*.5;return{shift:-.10,pal:P.coil,T:t,key:'wind'+n,eye:add(c?[2.5,.55,4.4]:[.35,.42,5.0],hand(t)),at:[tall?0:(c?1.1:1.5),tall?1.28:1.12,0],fov:tall?.92:.64,pose:{...POSE.raise,wind:[.5,1.9,-.7],spread:6},ground:{ext:44,fog:22},moon:[-.34,.55,-1],mr:.14,eyes:1,glow:1,burst:.55,bc:[0,.15],dash:.8,ddir:[.1,.8],dsp:.10,fx:(R)=>{const g=R.grip,tip=R.tip;const l=[];if(p<1)l.push({k:5,hi:JADE,C:[0,0,0],X:[tip[0],0,tip[2]],Y:[mix(.115,.075,p),0,0],A:[tw,.10,tip[1]-.18,spin],al:1});l.push({k:1,hi:JADE,C:[tip[0],tip[1]-.1,tip[2]],X:[.30,0,0],Y:[0,.30,0],al:.35,over:1});return l}}};
+return{tide,drops,wind}})();

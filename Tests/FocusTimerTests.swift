@@ -187,9 +187,9 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(TimerScene.picked(for: .education, in: defaults), .tide)
         XCTAssertEqual(TimerScene.picked(for: .applications, in: defaults), .wind)
         XCTAssertNil(SceneFiles.file(for: try XCTUnwrap(URL(string: "invictus-scene://app/../Info.plist"))))
-        let film = try XCTUnwrap(SceneFiles.file(for: try XCTUnwrap(URL(string: "invictus-scene://app/film.js"))))
+        let film = try XCTUnwrap(SceneFiles.file(for: try XCTUnwrap(URL(string: "invictus-scene://app/shots.js"))))
         XCTAssertTrue(FileManager.default.fileExists(atPath: film.path))
-        XCTAssertEqual(SceneFiles.type(of: "s1.webp"), "image/webp")
+        XCTAssertEqual(SceneFiles.type(of: "mh.webp"), "image/webp")
     }
 
     // MARK: - Controller

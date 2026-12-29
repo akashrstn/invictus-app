@@ -55,6 +55,10 @@ enum TimerScene: String, CaseIterable, Identifiable {
 struct TimerSceneView: View {
     let scene: TimerScene
     let state: FocusTimerState
+    /// Steps ticked so far: one more, and the swordsman strikes.
+    var steps = 0
+    /// Done was pressed: the summit.
+    var isFinishing = false
 
     @Environment(\.isSnapshot) private var isSnapshot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -67,7 +71,7 @@ struct TimerSceneView: View {
                 Color.clear.overlay { Image(uiImage: poster).resizable().scaledToFill() }.clipped()
             }
             if !isSnapshot {
-                ScenePage(scene: scene, start: state.startedAt, end: state.endsAt, calm: reduceMotion)
+                ScenePage(scene: scene, start: state.startedAt, end: state.endsAt, calm: reduceMotion, steps: steps, isFinishing: isFinishing)
                     // Another picture is another page: the old one's memory goes with it.
                     .id(scene)
             }
@@ -82,6 +86,8 @@ private struct ScenePage: UIViewRepresentable {
     let start: Date
     let end: Date
     let calm: Bool
+    let steps: Int
+    let isFinishing: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -100,7 +106,7 @@ private struct ScenePage: UIViewRepresentable {
     }
 
     /// The page keeps its own time from these, so the app does nothing each second.
-    private var call: String { SceneFiles.call(scene, from: start, to: end, calm: calm) }
+    private var call: String { SceneFiles.call(scene, from: start, to: end, calm: calm, steps: steps, isFinishing: isFinishing) }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var call = ""
@@ -167,9 +173,9 @@ final class SceneFiles: NSObject, WKURLSchemeHandler {
         return page
     }
 
-    nonisolated static func call(_ scene: TimerScene, from start: Date, to end: Date, calm: Bool) -> String {
+    nonisolated static func call(_ scene: TimerScene, from start: Date, to end: Date, calm: Bool, steps: Int = 0, isFinishing: Bool = false) -> String {
         let from = Int(start.timeIntervalSince1970 * 1000), to = Int(end.timeIntervalSince1970 * 1000)
-        return "Scene.set({kind:'\(scene.rawValue)',start:\(from),end:\(to),shift:\(Int(AppClock.offset * 1000)),calm:\(calm)})"
+        return "Scene.set({kind:'\(scene.rawValue)',start:\(from),end:\(to),shift:\(Int(AppClock.offset * 1000)),calm:\(calm),steps:\(steps),finish:\(isFinishing)})"
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {

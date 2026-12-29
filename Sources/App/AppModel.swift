@@ -263,6 +263,11 @@ final class AppModel {
         if info.doneStep == step || routines.tickedCount(info, day: block.day) == info.steps.count { finishBlock(id) }
     }
 
+    func tickedSteps(of id: String?) -> Int {
+        guard let block = id.flatMap(cachedBlock), let info = routines.payload.steps(for: block) else { return 0 }
+        return routines.tickedCount(info, day: block.day)
+    }
+
     /// A tap on the card or a widget, not on a button.
     func open(_ url: URL) {
         switch CardLink(url) {

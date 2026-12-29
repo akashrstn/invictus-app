@@ -22,20 +22,27 @@ struct FocusTimerView: View {
     var actions = FocusTimerActions()
     /// A fixed moment for snapshots; nil follows the clock, once a second.
     var fixedNow: Date? = nil
+    /// Steps of this block ticked so far.
+    var steps: Int
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Done, as on the Now card: the light fills the page, then the tick draws.
     @State private var flood: Double = 0
     @State private var tick: CGFloat = 0
     @State private var scene: TimerScene
+    /// Trail ends on the summit before the timer closes.
+    @State private var isOnSummit = false
+    @State private var hasLeftSummit = false
 
     init(state: FocusTimerState, actions: FocusTimerActions = FocusTimerActions(), fixedNow: Date? = nil,
-         scene: TimerScene? = nil) {
+         steps: Int = 0, scene: TimerScene? = nil) {
         self.state = state
         self.actions = actions
         self.fixedNow = fixedNow
+        self.steps = steps
         _scene = State(initialValue: scene ?? TimerScene.picked(for: BlockArea(rawValue: state.area) ?? .neutral))
     }
 
@@ -70,8 +77,8 @@ struct FocusTimerView: View {
                 // Room for the floating +, which stays while the tab bar hides.
                 .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s4 * 2)
         }
-        .opacity(1 - flood)
-        .allowsHitTesting(flood == 0)
+        .opacity(isOnSummit ? 0 : 1 - flood)
+        .allowsHitTesting(flood == 0 && !isOnSummit)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             TickShape()
@@ -87,8 +94,17 @@ struct FocusTimerView: View {
                 .ignoresSafeArea()
         }
         .background {
-            if isFilm { TimerSceneView(scene: scene, state: state).ignoresSafeArea() }
+            if isFilm { TimerSceneView(scene: scene, state: state, steps: steps, isFinishing: isOnSummit).ignoresSafeArea() }
         }
+        .overlay {
+            // A tap goes on without waiting for the end of it.
+            if isOnSummit {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform: leaveSummit)
+                    .accessibilityLabel("Close the Timer").accessibilityAddTraits(.isButton)
+            }
+        }
+        // Left the app in the middle: the block is done all the same.
+        .onChange(of: phase) { _, new in if new != .active { leaveSummit() } }
         .background(palette.paper.ignoresSafeArea())
         .environment(\.colorScheme, isFilm ? .dark : scheme)
     }
@@ -108,6 +124,18 @@ struct FocusTimerView: View {
             actions.done()
             return
         }
+        if scene == .trail {
+            guard !isOnSummit else { return }
+            withAnimation(.easeOut(duration: 0.2)) { isOnSummit = true }
+            Task { @MainActor in
+                // His eyes, then the words, which land here.
+                try? await Task.sleep(for: .milliseconds(1100))
+                if isOnSummit { Haptics.play(.done) }
+                try? await Task.sleep(for: .milliseconds(2300))
+                leaveSummit()
+            }
+            return
+        }
         withAnimation(.easeOut(duration: 0.26)) { flood = 1 }
         withAnimation(.timingCurve(0.65, 0, 0.35, 1, duration: 0.24).delay(0.18)) { tick = 1 }
         Task { @MainActor in
@@ -121,6 +149,18 @@ struct FocusTimerView: View {
                 flood = 0
                 tick = 0
             }
+        }
+    }
+
+    private func leaveSummit() {
+        guard isOnSummit, !hasLeftSummit else { return }
+        hasLeftSummit = true
+        actions.done()
+        // Still here a moment later (the change was turned down): ready to be used again.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            isOnSummit = false
+            hasLeftSummit = false
         }
     }
 

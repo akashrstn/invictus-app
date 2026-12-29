@@ -77,9 +77,10 @@ struct PlanWidgetView: View {
     @ViewBuilder
     static func background(_ kind: PlanWidget) -> some View {
         switch kind {
-        case .week: light("#0047C2", "#052063", "#030A24", at: UnitPoint(x: 0, y: 1))
-        case .battery: light("#5A12C9", "#24065E", "#0C0322", at: UnitPoint(x: 1, y: 0))
-        case .leave: light("#0A4BFF", "#0725A8", "#04061A", at: UnitPoint(x: 0.22, y: 0.38))
+        case .week: WidgetPicture.view("widget-week").overlay(LinearGradient(colors: [WidgetPicture.night.opacity(0.6), WidgetPicture.night.opacity(0.25)], startPoint: .leading, endPoint: .trailing))
+        case .battery: WidgetPicture.view("widget-battery").overlay(WidgetPicture.sideShade).overlay(LinearGradient(colors: [.clear, WidgetPicture.night.opacity(0.9)], startPoint: UnitPoint(x: 0.5, y: 0.45), endPoint: .bottom))
+        case .leave: WidgetPicture.view("widget-leave").overlay(LinearGradient(colors: [WidgetPicture.night.opacity(0.75), WidgetPicture.night.opacity(0.1)], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0.5)))
+            .overlay(LinearGradient(colors: [.clear, WidgetPicture.night.opacity(0.85)], startPoint: .center, endPoint: .bottom))
         case .path: WidgetPicture.view("widget-path").overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom))
         case .reading: light("#7A0F86", "#3A0A63", "#0D0524", at: UnitPoint(x: 0, y: 0.5))
         }
@@ -99,7 +100,7 @@ struct PlanWidgetView: View {
             words("Focus This Week", size: 13).opacity(0.85)
             big(CardTime.length(days.reduce(0, +)), size: 26)
             Spacer(minLength: 6)
-            WeekBars(minutes: days, today: today, colours: ["#3DE8FF", "#2B4DFF"])
+            WeekBars(minutes: days, today: today, colours: ["#8FF6EE", "#6A4BFF"])
         }
         .accessibilityElement(children: .combine)
     }
@@ -108,7 +109,7 @@ struct PlanWidgetView: View {
         let left = max(0, hours * 60 - snapshot.focusToday(at: date)), share = Double(left) / Double(hours * 60)
         // His evening starts at 19:00: nothing here asks for work after that.
         let hour = WidgetDay.calendar.component(.hour, from: date), isEvening = hour >= 19 || hour < 4
-        let colours = share > 0.3 ? ["#4DF3FF", "#6E5BFF"] : ["#FF6BD0", "#B02BFF"]
+        let colours = share > 0.3 ? ["#A64BFF", "#5CF0DC"] : ["#FF5CB0", "#B02BFF"]
         return VStack(alignment: .leading, spacing: 0) {
             words("Focus Battery", size: 13).opacity(0.85)
             big("\(Int((share * 100).rounded()))%", size: 38)
@@ -142,13 +143,13 @@ struct PlanWidgetView: View {
                 if let next, next.by > date {
                     Text(timerInterval: date...next.by, countsDown: true)
                         .font(.system(size: 14, weight: .semibold)).monospacedDigit().multilineTextAlignment(.trailing)
-                        .foregroundStyle(SharedColor.color(hex: "#7DF0FF"))
+                        .foregroundStyle(SharedColor.color(hex: "#7DF5E4"))
                 } else if next != nil {
                     words("Go Now", size: 14).foregroundStyle(SharedColor.color(hex: "#FF7FC4"))
                 }
             }
             big(next.map { CardTime.clock($0.by) } ?? "Nowhere to Be", size: next == nil ? 30 : 50)
-                .shadow(color: SharedColor.color(hex: "#58DCFF").opacity(0.7), radius: 12)
+                .shadow(color: SharedColor.color(hex: "#35E0C8").opacity(0.55), radius: 12)
             Spacer(minLength: 4)
             if let next {
                 HStack(spacing: 8) {
@@ -157,7 +158,7 @@ struct PlanWidgetView: View {
                         words("\(travel) Min", size: 13)
                     }
                     .padding(.horizontal, 12).frame(height: 28)
-                    .background(Capsule().fill(LinearGradient(colors: [SharedColor.color(hex: "#19B8FF"), SharedColor.color(hex: "#7A5CFF")], startPoint: .leading, endPoint: .trailing)))
+                    .background(Capsule().fill(LinearGradient(colors: [SharedColor.color(hex: "#2FCFBE"), SharedColor.color(hex: "#7A5CFF")], startPoint: .leading, endPoint: .trailing)))
                     words(next.item.title, size: 14)
                     Spacer(minLength: 4)
                     words(CardTime.clock(next.item.start), size: 14).opacity(0.8)
@@ -254,7 +255,22 @@ struct PlanWidgetView: View {
     }
 }
 
-/// Seven bars, Monday first.
+/// A bar with the point of a sword.
+private struct Blade: Shape {
+    func path(in rect: CGRect) -> Path {
+        let half = min(5, rect.width / 2), tip = min(9, rect.height * 0.6)
+        return Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX + half, y: rect.minY + tip))
+            path.addLine(to: CGPoint(x: rect.midX + half, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX - half, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX - half, y: rect.minY + tip))
+            path.closeSubpath()
+        }
+    }
+}
+
+/// Seven blades, Monday first.
 private struct WeekBars: View {
     let minutes: [Int]
     let today: Int
@@ -268,7 +284,7 @@ private struct WeekBars: View {
                     GeometryReader { space in
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            Blade()
                                 .fill(minutes[index] == 0 ? AnyShapeStyle(Color.white.opacity(0.14))
                                       : AnyShapeStyle(LinearGradient(colors: colours.map { SharedColor.color(hex: $0) }, startPoint: .top, endPoint: .bottom)))
                                 .frame(height: max(4, space.size.height * Double(minutes[index]) / top))
@@ -302,8 +318,8 @@ private struct PathDots: View {
     let done: Int
     let total: Int
     /// Along the picture, as parts of its width and height.
-    private static let way: [(Double, Double)] = [(0.06, 0.92), (0.17, 0.88), (0.253, 0.82), (0.286, 0.743), (0.27, 0.665), (0.23, 0.592), (0.253, 0.526),
-                                                  (0.319, 0.482), (0.385, 0.435), (0.434, 0.382), (0.484, 0.332), (0.56, 0.293), (0.643, 0.272), (0.725, 0.243)]
+    private static let way: [(Double, Double)] = [(0.077, 0.974), (0.176, 0.932), (0.269, 0.864), (0.346, 0.785), (0.412, 0.712), (0.484, 0.665), (0.547, 0.613),
+                                                  (0.580, 0.539), (0.569, 0.466), (0.582, 0.393), (0.607, 0.319), (0.632, 0.241), (0.646, 0.157), (0.643, 0.079)]
 
     static func point(_ share: Double) -> (Double, Double) {
         let x = min(1, max(0, share)) * Double(way.count - 1), index = min(way.count - 2, Int(x)), f = x - Double(index)
@@ -333,10 +349,20 @@ private struct PathDots: View {
                     context.fill(dot(8.5), with: .color(pink))
                     context.stroke(dot(8.5), with: .color(.white), lineWidth: 2.2)
                 } else {
-                    context.fill(dot(5.2), with: .color(SharedColor.color(hex: "#101B52").opacity(0.42)))
+                    context.fill(dot(5.2), with: .color(SharedColor.color(hex: "#12052E").opacity(0.42)))
                     context.stroke(dot(5.2), with: .color(.white), lineWidth: 1.6)
                 }
             }
+            // The summit he is heading for.
+            let top = CGPoint(x: 0.643 * size.width, y: 0.068 * size.height)
+            var star = Path()
+            for index in 0..<8 {
+                let angle = Double(index) * .pi / 4, reach = index % 2 == 1 ? 3.6 : index % 4 == 0 ? 17.0 : 11.0
+                let corner = CGPoint(x: top.x + reach * sin(angle), y: top.y - reach * cos(angle))
+                if index == 0 { star.move(to: corner) } else { star.addLine(to: corner) }
+            }
+            star.closeSubpath()
+            context.fill(star, with: .color(.white))
         }
         .padding(-16) // over the picture's whole width
     }
@@ -347,7 +373,7 @@ private struct BookCover: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(LinearGradient(colors: [SharedColor.color(hex: "#FF4FB8"), SharedColor.color(hex: "#7A2BFF"), SharedColor.color(hex: "#1B3BFF")], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .fill(LinearGradient(colors: [SharedColor.color(hex: "#FF4FB8"), SharedColor.color(hex: "#7A2BFF"), SharedColor.color(hex: "#5A1FE0")], startPoint: .topLeading, endPoint: .bottomTrailing))
             .overlay(alignment: .leading) { LinearGradient(colors: [.black.opacity(0.35), .white.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing).frame(width: 12) }
             .overlay(alignment: .bottomLeading) {
                 Text(title).font(.system(size: 13, weight: .bold)).lineLimit(4).minimumScaleFactor(0.7).padding(.leading, 14).padding([.trailing, .bottom], 7)

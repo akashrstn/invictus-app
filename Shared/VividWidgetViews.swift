@@ -11,6 +11,13 @@ enum WidgetPicture {
     /// The flower's stages, closed bud to fully open.
     static let blooms = 8
 
+    static let night = SharedColor.color(hex: "#05030F")
+
+    /// Keeps the words on the left easy to read beside the figure on the right.
+    static var sideShade: some View {
+        LinearGradient(colors: [night.opacity(0.8), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.66, y: 0.5))
+    }
+
     static func bloom(done: Int, of total: Int) -> String {
         guard total > 0 else { return "widget-bloom-0" }
         return "widget-bloom-\(Int((Double(min(done, total)) / Double(total) * Double(blooms - 1)).rounded(.down)))"
@@ -97,7 +104,7 @@ struct VividWidgetView: View {
                                    center: UnitPoint(x: 0.6, y: 1.15), startRadiusFraction: 0, endRadiusFraction: 1.1)
             }
         case .freeAt:
-            WidgetPicture.view("widget-tide").overlay(shade)
+            WidgetPicture.view("widget-tide").overlay(WidgetPicture.sideShade)
         case .nextUp:
             WidgetPicture.view("widget-spring").overlay(shade)
         case .bloom:
@@ -107,7 +114,7 @@ struct VividWidgetView: View {
 
     /// Keeps the words at the top easy to read on any picture.
     private static var shade: some View {
-        LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6))
+        LinearGradient(colors: [WidgetPicture.night.opacity(0.75), .clear], startPoint: .topLeading, endPoint: UnitPoint(x: 0.62, y: 0.7))
     }
 
     // MARK: - The four
@@ -119,7 +126,7 @@ struct VividWidgetView: View {
                 words("Today", size: 15)
                 Spacer(minLength: 8)
                 words(minutes == 0 ? "All Done" : "\(CardTime.length(minutes)) Left", size: 15)
-                    .foregroundStyle(SharedColor.color(hex: "#5FE9FF"))
+                    .foregroundStyle(SharedColor.color(hex: "#7DF5E4"))
             }
             if parts.isEmpty {
                 Spacer(minLength: 0)
@@ -141,8 +148,10 @@ struct VividWidgetView: View {
         return VStack(alignment: .leading, spacing: 3) {
             Text(free.map { "Free at \(CardTime.clock($0.time))" } ?? (snapshot.knowsDay(of: date) ? "Free Now" : "Open Invictus"))
                 .font(.system(size: 28, weight: .bold)).tracking(-0.8).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            // Two lines, so that the figure on the right stays clear.
             words(free.map { $0.blocks == 1 ? "One block to go, then the time is yours." : "\($0.blocks) blocks to go, then the time is yours." }
-                  ?? (snapshot.knowsDay(of: date) ? "The rest of today is yours." : "It has not seen today yet."), size: 14)
+                  ?? (snapshot.knowsDay(of: date) ? "The rest of today is yours." : "It has not seen today yet."), size: 14, lines: 2)
+                .frame(maxWidth: 180, alignment: .leading)
         }
         .shadow(color: .black.opacity(0.35), radius: 6)
     }

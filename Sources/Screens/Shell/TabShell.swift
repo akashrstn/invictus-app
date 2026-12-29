@@ -61,7 +61,7 @@ struct TabShell: View {
                 .accessibilityHidden(model.focus.isShowing || showingAdd)
 
             if model.focus.isShowing, let timer = model.focus.timer {
-                FocusTimerView(state: timer, actions: focusActions)
+                FocusTimerView(state: timer, actions: focusActions, steps: model.tickedSteps(of: timer.blockId))
                     .accessibilityHidden(showingAdd)
                     // It moves as one: without this a button on its own spring trails behind the rest.
                     .geometryGroup()
