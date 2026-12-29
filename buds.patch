@@ -138,6 +138,67 @@ index cf09dd3..9199166 100644
          if dark {
              return .init(background: hex(0x0F130E), card: hex(0x171D15), text: hex(0xE4E9D6), muted: hex(0x9AA58A), accent: hex(0xFF7A2E), filledText: hex(0x1C2316), hairline: hex(0x2E382A), dots: hex(0xE4E9D6).opacity(0.08), isField: true)
          }
+diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
+index d4cbfa7..a2163e0 100644
+--- a/ios/Earshot/UI/HomeView.swift
++++ b/ios/Earshot/UI/HomeView.swift
+@@ -86,11 +86,12 @@ struct HomeView: View {
+                 }
+                 if store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
+             }
++            if store.connected && !store.profile.unsupported { EarbudsQuickPanel() }
+             Panel {
+                 HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
+             }
+             Text("Built on the original Earshot · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
+-        }.navigationTitle("earshot").navigationBarTitleDisplayMode(.inline)
++        }.navigationTitle("Buds").navigationBarTitleDisplayMode(.inline)
+             .toolbar { if store.saved.demo { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
+             .refreshable { store.refresh() }
+             .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
+@@ -144,3 +145,42 @@ private struct HomeHeadphoneSwitcher: View {
+         .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
+     }
+ }
++
++/// Buds: the two fixes asked for most, on the first screen. Touch on/off, and taking the
++/// earbuds back from the laptop when they stay on it after it goes quiet.
++private struct EarbudsQuickPanel: View {
++    @EnvironmentObject var store: AppStore
++    @State private var working = false
++    @State private var result: String?
++    private var others: [BosePairedSource] { store.pairedSources.filter { $0.connected && !$0.isLocal } }
++
++    var body: some View {
++        Panel(title: "Your earbuds") {
++            if store.supports(1, 34) {
++                Toggle(isOn: Binding(get: { store.saved.touchControls }, set: { store.setSetting("touchControls", value: $0, function: 34) })) {
++                    VStack(alignment: .leading, spacing: 2) {
++                        Text("Touch controls").font(.body.weight(.medium))
++                        Text(store.saved.touchControls ? "Taps and swipes work" : "Off: pushing them in won't pause").font(.caption).foregroundStyle(.secondary)
++                    }
++                }.accessibilityIdentifier("homeTouchControls")
++            }
++            if !others.isEmpty {
++                VStack(alignment: .leading, spacing: 10) {
++                    Label("Also connected: \(others.map(\.name).joined(separator: ", "))", systemImage: "laptopcomputer").font(.subheadline)
++                    Button {
++                        working = true; result = nil
++                        Task { @MainActor in
++                            do { result = try await store.keepOnlyThisPhone() } catch { result = error.localizedDescription }
++                            working = false
++                        }
++                    } label: {
++                        Label(working ? "Taking them back…" : "Back to phone", systemImage: "iphone.gen3").frame(maxWidth: .infinity)
++                    }.earshotProminentButton().disabled(working).accessibilityIdentifier("homeBackToPhone")
++                }
++            } else if store.supports(1, 10) {
++                Text("Only this phone is connected.").font(.caption).foregroundStyle(.secondary)
++            }
++            if let result { Text(result).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("homeBackToPhoneResult") }
++        }
++    }
++}
 diff --git a/ios/EarshotTests/CompanionTests.swift b/ios/EarshotTests/CompanionTests.swift
 index 124f46b..bd52710 100644
 --- a/ios/EarshotTests/CompanionTests.swift
