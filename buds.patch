@@ -10998,7 +10998,7 @@ index cf09dd3..aca4edb 100644
  }
  extension View {
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..f464757 100644
+index d4cbfa7..d62c058 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
 @@ -5,95 +5,141 @@ struct HomeView: View {
@@ -11051,8 +11051,9 @@ index d4cbfa7..f464757 100644
 +            if devicePresentation.showsControlTelemetry { BatteryRow() }
 +            if !store.connected {
 +                Panel {
-+                    Text(devicePresentation.source == .audioRouteOnly ? "Your earbuds are playing, but Buds isn't talking to them yet." : "Buds isn't connected to your earbuds.").font(.subheadline).foregroundStyle(.secondary)
-+                    NavigationLink(devicePresentation.source == .audioRouteOnly ? "Connect controls" : "Find earbuds") { ConnectionView() }.earshotProminentButton().frame(maxWidth: .infinity)
++                    Text(devicePresentation.source == .audioRouteOnly ? "Your earbuds are playing, but Buds isn't talking to them yet." : "Buds isn't connected to your earbuds.").font(.headline)
++                    Text("Take them out of the case and check they're connected in Bluetooth settings. Buds connects by itself when it sees them.").font(.subheadline).foregroundStyle(.secondary)
++                    NavigationLink { ConnectionView() } label: { Text(devicePresentation.source == .audioRouteOnly ? "Connect controls" : "Find earbuds").frame(maxWidth: .infinity).padding(.vertical, 6) }.earshotProminentButton()
                  }
 -                if devicePresentation.showsControlTelemetry, let time = store.remainingTimeDescription { Text("Reported listening time: \(time)\(store.saved.demo ? " · simulated" : "")").font(.caption).foregroundStyle(.secondary) }
 -                if devicePresentation.showsControlTelemetry, !store.batteries.isEmpty { HStack { ForEach(store.batteries.keys.sorted(), id: \.self) { key in VStack(spacing: 4) { Text("\(store.batteries[key]!)%").font(.headline); Text(key).font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity) } } }
@@ -11107,12 +11108,11 @@ index d4cbfa7..f464757 100644
 +
 +    private var header: some View {
 +        HStack(alignment: .center, spacing: 14) {
-+            if store.profile.earbuds { BudsMark(size: 52) }
-+            else { Image(systemName: "headphones").font(.title2).foregroundStyle(palette.accent).frame(width: 52, height: 52).background(palette.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 15, style: .continuous)).accessibilityHidden(true) }
++            BudsMark(size: 52)
 +            VStack(alignment: .leading, spacing: 3) {
 +                Button { switchingHeadphones = true } label: {
 +                    HStack(spacing: 6) {
-+                        Text(devicePresentation.primaryName).font(.title2.weight(.bold)).lineLimit(1).accessibilityIdentifier("homePrimaryDeviceName")
++                        Text(!store.connected && devicePresentation.primaryName == "Headphones" ? "Your earbuds" : devicePresentation.primaryName).font(.title2.weight(.bold)).lineLimit(1).accessibilityIdentifier("homePrimaryDeviceName")
 +                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
                      }
 +                }.buttonStyle(.plain).accessibilityIdentifier("headphoneSwitcher")
