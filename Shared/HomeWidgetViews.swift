@@ -283,7 +283,7 @@ struct HomeWidgetView: View {
                 board.text(CardTime.clock(end), 16, 70, 40, p.ink, weight: .bold, width: 138)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     let ink = p.onSolid, base = row.y + row.height / 2
-                    board.text(row.item.title, 24, base + 4.6, 13, ink, width: 84)
+                    board.text(row.item.title, 24, base + 4.6, 13, ink, width: 78)
                     board.text(row.minutes < 100 ? "\(row.minutes) Min" : "\(row.minutes / 60) Hr", 147, base + 4.4, 12, ink, anchor: .trailing, width: 40)
                 }
                 if left.count > rows.count { board.text("\(left.count - rows.count) More", 16, 156, 13, p.soft, width: 138) }
