@@ -11811,10 +11811,10 @@ index 5e5b0a7..d6ef35b 100644
      }
  }
 diff --git a/ios/Earshot/UI/WhatsNewView.swift b/ios/Earshot/UI/WhatsNewView.swift
-index dd16943..c2f968f 100644
+index dd16943..ada65fc 100644
 --- a/ios/Earshot/UI/WhatsNewView.swift
 +++ b/ios/Earshot/UI/WhatsNewView.swift
-@@ -7,28 +7,22 @@ struct WhatsNewView: View {
+@@ -7,28 +7,23 @@ struct WhatsNewView: View {
  
      var body: some View {
          Page {
@@ -11836,7 +11836,8 @@ index dd16943..c2f968f 100644
 -                Text("Play your own audio files with native EQ, automatic or manual preamp, loudness protection, progress and seeking. Compare the original sound with A/B bypass.")
 -                Text("Create, edit, copy and share presets; import Android JSON and AutoEq text. Graphic conversion keeps the original filters available to restore while editing.")
 +            Panel(title: "Control Centre and widget") {
-+                Text("Add Buds Quiet, Buds Aware, Buds Immersion and Back to phone in Control Centre. The widget is now dark like the app, with Left, Right and Case in order.")
++                Text("The Control Centre and widget buttons now switch your earbuds without opening Buds. If you have swiped Buds away, open it once first.")
++                Text("Add Buds Quiet, Buds Aware, Buds Immersion and Back to phone in Control Centre. The widget is dark like the app, with Left, Right and Case in order.")
              }
 -            Panel(title: "Headphone controls and useful tools") {
 -                Text("Listening modes, hardware EQ and supported device settings use the capabilities and reports returned by the headphones. A quick switcher keeps physical discovery separate from clearly labelled demo profiles.")
@@ -12410,6 +12411,19 @@ index 72cadee..e2238ea 100644
  	<key>CFBundleExecutable</key>
  	<string>$(EXECUTABLE_NAME)</string>
  	<key>CFBundleIdentifier</key>
+diff --git a/ios/EarshotWidget/README.md b/ios/EarshotWidget/README.md
+index 69e0996..57b9e94 100644
+--- a/ios/EarshotWidget/README.md
++++ b/ios/EarshotWidget/README.md
+@@ -13,7 +13,7 @@ Widget values are snapshots, not a live radio connection. A timestamp and older-
+ 
+ ## Foreground execution and delivery
+ 
+-Widget and control buttons use `OpenEarshotListeningIntent`. Its source belongs to **both the app and widget targets**, as Apple requires for an opening control. It adopts `OpenIntent`, specifies `openAppWhenRun = true` for older systems and `.foreground` supported mode on iOS 26, and requires device authentication. Apple documents that `OpenIntent` opens the app, that foreground mode equals immediate foreground execution, and that widget intents with `openAppWhenRun = true` perform in the app process. These are execution contracts, not evidence that this fork has completed a system-surface acceptance test. [Apple: control buttons](https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system), [OpenIntent](https://developer.apple.com/documentation/appintents/openintent), [foreground mode](https://developer.apple.com/documentation/appintents/intentmodes/foreground), [interactive widget execution](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities).
++Widget and control buttons use `SwitchBudsInBackgroundIntent` (a LiveActivityIntent, so it runs inside Buds in the background without opening it; the app declares NSSupportsLiveActivities). `OpenEarshotListeningIntent` remains for opening the app. Its source belongs to **both the app and widget targets**, as Apple requires for an opening control. It adopts `OpenIntent`, specifies `openAppWhenRun = true` for older systems and `.foreground` supported mode on iOS 26, and requires device authentication. Apple documents that `OpenIntent` opens the app, that foreground mode equals immediate foreground execution, and that widget intents with `openAppWhenRun = true` perform in the app process. These are execution contracts, not evidence that this fork has completed a system-surface acceptance test. [Apple: control buttons](https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system), [OpenIntent](https://developer.apple.com/documentation/appintents/openintent), [foreground mode](https://developer.apple.com/documentation/appintents/intentmodes/foreground), [interactive widget execution](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities).
+ 
+ `perform()` queues a request; it does not claim a headphone accepted it. The app drains requests on activation and on its process-local notification. Actual actions require the app to remain in the foreground, validate the current mode/capability state and, for physical headphone commands, wait for matching device reports. Disconnection, unsupported modes and stale custom selections produce actionable app results. There is no unrestricted background Bluetooth scheduler.
+ 
 diff --git a/ios/Shared/EarshotIntegration.swift b/ios/Shared/EarshotIntegration.swift
 index 2af38e0..431a24a 100644
 --- a/ios/Shared/EarshotIntegration.swift
