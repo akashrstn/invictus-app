@@ -10998,10 +10998,10 @@ index cf09dd3..aca4edb 100644
  }
  extension View {
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..f4b6449 100644
+index d4cbfa7..f464757 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
-@@ -5,95 +5,142 @@ struct HomeView: View {
+@@ -5,95 +5,141 @@ struct HomeView: View {
      @Environment(\.earshotPalette) private var palette
      @State private var switchingHeadphones = false
      private var devicePresentation: HomeDevicePresentation { store.homeDevicePresentation }
@@ -11086,7 +11086,6 @@ index d4cbfa7..f4b6449 100644
 -                        }
 -                        Text("Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
 -                    }
-+            ToolLink(title: "Phone audio and voice memos", detail: store.companion.outputDisplayName ?? "Audio route, local EQ and voice memos", icon: "headphones") { CompanionControlsView() }
 +        }.navigationTitle("Buds").navigationBarTitleDisplayMode(.inline)
 +            .toolbar {
 +                ToolbarItem(placement: .topBarTrailing) {
@@ -11108,8 +11107,8 @@ index d4cbfa7..f4b6449 100644
 +
 +    private var header: some View {
 +        HStack(alignment: .center, spacing: 14) {
-+            Image(systemName: store.profile.earbuds ? "earbuds" : "headphones").font(.title2).foregroundStyle(palette.accent)
-+                .frame(width: 52, height: 52).background(palette.accent.opacity(0.15), in: Circle()).accessibilityHidden(true)
++            if store.profile.earbuds { BudsMark(size: 52) }
++            else { Image(systemName: "headphones").font(.title2).foregroundStyle(palette.accent).frame(width: 52, height: 52).background(palette.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 15, style: .continuous)).accessibilityHidden(true) }
 +            VStack(alignment: .leading, spacing: 3) {
 +                Button { switchingHeadphones = true } label: {
 +                    HStack(spacing: 6) {
@@ -11220,7 +11219,7 @@ index d4cbfa7..f4b6449 100644
      }
  }
  
-@@ -144,3 +191,54 @@ private struct HomeHeadphoneSwitcher: View {
+@@ -144,3 +190,54 @@ private struct HomeHeadphoneSwitcher: View {
          .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
      }
  }
@@ -11276,10 +11275,10 @@ index d4cbfa7..f4b6449 100644
 +    }
 +}
 diff --git a/ios/Earshot/UI/ModesView.swift b/ios/Earshot/UI/ModesView.swift
-index da854a5..9a031b8 100644
+index da854a5..60bc648 100644
 --- a/ios/Earshot/UI/ModesView.swift
 +++ b/ios/Earshot/UI/ModesView.swift
-@@ -5,27 +5,40 @@ struct ModesView: View {
+@@ -5,32 +5,60 @@ struct ModesView: View {
      @State private var editing: ListeningMode?
      var body: some View {
          Page {
@@ -11294,11 +11293,11 @@ index da854a5..9a031b8 100644
 -                            Text(mode.builtIn ? "BUILT-IN" : "CUSTOM · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
 -                            Text(mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
 -                            if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
-+                            Text(mode.builtIn ? "BOSE MODE" : "YOUR MODE · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
++                            Text(mode.builtIn ? "BOSE MODE" : mode.configured ? "YOUR MODE" : "EMPTY SLOT").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
 +                            let saving = store.pendingModeSave?.id == mode.id
 +                            Text(saving ? store.pendingModeSave?.name ?? mode.name : mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
 +                            if saving { Text("Saving on your earbuds\u{2026}").font(.caption).foregroundStyle(.secondary) }
-+                            else if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
++                            else if mode.configured { Text(mode.id == store.saved.currentMode ? "Listening now" : ModesView.summary(mode)).font(.caption).foregroundStyle(.secondary) }
                          }
                          Spacer()
                          if mode.configured {
@@ -11328,6 +11327,26 @@ index da854a5..9a031b8 100644
          }.navigationTitle("Modes")
              .sheet(item: $editing) { ModeEditor(mode: $0) }
      }
+ }
+ 
++extension ModesView {
++    /// One plain line about what a mode does.
++    static func summary(_ mode: ListeningMode) -> String {
++        switch mode.name.lowercased() {
++        case "quiet" where mode.builtIn: return "Blocks the most noise"
++        case "aware" where mode.builtIn: return "Lets the world in"
++        case "immersion" where mode.builtIn: return "Blocks noise, with Immersive Audio"
++        default:
++            let level = Int(mode.noise.level)
++            let block = level >= 9 ? "Blocks most noise" : level <= 1 ? "Lets the world in" : "Noise blocking \(level) of 10"
++            return mode.noise.spatial == 0 ? block : block + ", Immersive Audio " + (mode.noise.spatial == 1 ? "Still" : "Motion")
++        }
++    }
++}
++
+ struct ModeEditor: View {
+     @EnvironmentObject var store: AppStore
+     @Environment(\.dismiss) var dismiss
 diff --git a/ios/Earshot/UI/ProtocolLabView.swift b/ios/Earshot/UI/ProtocolLabView.swift
 index 7a960c5..ad35e7b 100644
 --- a/ios/Earshot/UI/ProtocolLabView.swift
@@ -11342,19 +11361,18 @@ index 7a960c5..ad35e7b 100644
              }
              Button("Start read-only scan") {
 diff --git a/ios/Earshot/UI/RootView.swift b/ios/Earshot/UI/RootView.swift
-index 191be1b..3845a21 100644
+index 191be1b..25697ca 100644
 --- a/ios/Earshot/UI/RootView.swift
 +++ b/ios/Earshot/UI/RootView.swift
 @@ -8,17 +8,18 @@ struct RootView: View {
      let timer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
      var body: some View {
          TabView {
--            NavigationStack { HomeView() }.tabItem { Label("Home", systemImage: "house") }
++            // Buds: three tabs, like the Invictus app. Sound and Tools live under Settings.
+             NavigationStack { HomeView() }.tabItem { Label("Home", systemImage: "house") }
 -            NavigationStack { SoundView() }.tabItem { Label("Sound", systemImage: "slider.horizontal.3") }
 -            NavigationStack { ModesView() }.tabItem { Label("Modes", systemImage: "waveform") }
 -            NavigationStack { ToolsView() }.tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
-+            // Buds: three tabs, like the Invictus app. Sound and Tools live under Settings.
-+            NavigationStack { HomeView() }.tabItem { Label("Home", systemImage: "earbuds") }
 +            NavigationStack { ModesView() }.tabItem { Label("Modes", systemImage: "circle.grid.2x2") }
              NavigationStack { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }
          }
@@ -11378,7 +11396,7 @@ index 191be1b..3845a21 100644
 -                Text("Your sound.\nA little closer.").font(.system(size: 42, weight: .bold, design: .rounded)).tracking(-1.5)
 -                Text("A native iOS companion for your headphones. Listening modes, thoughtful sound tuning, and useful little tools.").font(.title3).foregroundStyle(.secondary)
 -                InfoNote(text: "An AI-assisted port attempt of the original Earshot by HellzYeahh and contributors. Independent, open source, and still experimental.")
-+                Image(systemName: "earbuds").font(.system(size: 34, weight: .semibold)).foregroundStyle(Color.earshot).frame(width: 76, height: 76).background(Color.earshot.opacity(0.15), in: RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityHidden(true)
++                BudsMark(size: 76)
 +                Text("Buds").font(.system(size: 50, weight: .semibold)).tracking(-1)
 +                Text("Your Bose earbuds, your way: switch modes, see each earbud's battery, turn touch off, and take them back from your laptop.").font(.title3).foregroundStyle(.secondary)
 +                InfoNote(text: "Built on Earshot for iOS (MIT). Credits are in Settings, About Buds.")
@@ -11388,7 +11406,7 @@ index 191be1b..3845a21 100644
                      Button { store.finishWelcome(demo: true) } label: { Text("Try demo mode").frame(maxWidth: .infinity).padding(8) }.buttonStyle(.bordered).accessibilityIdentifier("tryDemo")
                  }
                  Text("No account. No analytics. Your settings stay on this device.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-@@ -50,3 +50,36 @@ struct WelcomeView: View {
+@@ -50,3 +50,57 @@ struct WelcomeView: View {
          }.background(Color(uiColor: .systemGroupedBackground)).interactiveDismissDisabled()
      }
  }
@@ -11423,6 +11441,27 @@ index 191be1b..3845a21 100644
 +                .accessibilityAddTraits(.isStaticText)
 +            }
 +        }.animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.08), value: store.message)
++    }
++}
++
++
++/// Buds' own mark: two round earbuds, as on the app icon (no AirPods-style stems).
++struct BudsMark: View {
++    var size: CGFloat = 52
++    @Environment(\.earshotPalette) private var palette
++    var body: some View {
++        let bud = size * 0.34
++        ZStack {
++            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous).fill(palette.accent.opacity(0.15))
++            ForEach(0..<2, id: \.self) { i in
++                Circle().fill(palette.text)
++                    .overlay(Circle().inset(by: bud * 0.15).stroke(palette.accent, lineWidth: bud * 0.09))
++                    .overlay(Circle().fill(palette.accent).frame(width: bud * 0.2, height: bud * 0.2))
++                    .background(Circle().fill(palette.card).padding(-bud * 0.07))
++                    .frame(width: bud, height: bud)
++                    .offset(x: (i == 0 ? 1 : -1) * bud * 0.36, y: (i == 0 ? -1 : 1) * bud * 0.13)
++            }
++        }.frame(width: size, height: size).accessibilityHidden(true)
 +    }
 +}
 diff --git a/ios/Earshot/UI/SettingsView.swift b/ios/Earshot/UI/SettingsView.swift
@@ -11569,7 +11608,7 @@ index fb5b6af..258f6a7 100644
          }
          .accessibilityElement(children: .contain)
 diff --git a/ios/Earshot/UI/ToolsView.swift b/ios/Earshot/UI/ToolsView.swift
-index adfb5fa..e2bcce7 100644
+index adfb5fa..0243153 100644
 --- a/ios/Earshot/UI/ToolsView.swift
 +++ b/ios/Earshot/UI/ToolsView.swift
 @@ -4,7 +4,6 @@ import AVKit
@@ -11580,6 +11619,15 @@ index adfb5fa..e2bcce7 100644
              ToolLink(title: "Headset companion", detail: "Any audio output, EQ memory, actions and voice memos", icon: "headphones") { CompanionControlsView() }
              ToolLink(title: "Connection", detail: "Discover headphones and inspect your audio route", icon: "dot.radiowaves.left.and.right") { ConnectionView() }
              ToolLink(title: "Microphone check", detail: "Record, listen, and check the actual input", icon: "mic") { MicrophoneView() }
+@@ -12,7 +11,7 @@ struct ToolsView: View {
+             ToolLink(title: "Vendor catalogue", detail: "Soundcore, Sennheiser, Sony, Method, AirPods and generic demos", icon: "books.vertical") { VendorCatalogueView() }
+             ToolLink(title: "Protocol lab", detail: "Capability reads, experimental Print console and reports", icon: "flask") { LabView() }
+             ToolLink(title: "iOS compatibility", detail: "What works here, and what needs hardware", icon: "checkmark.shield") { CompatibilityView() }
+-            InfoNote(text: "Earshot for iOS is an experimental AI-assisted port. Simulator success validates the app and virtual controls; physical headphone compatibility remains unverified.")
++            InfoNote(text: "These come from Earshot for iOS. Buds itself is tested on your QC Ultra Earbuds; the other brands here are demos only.")
+         }.navigationTitle("Tools")
+     }
+ }
 @@ -30,7 +29,7 @@ struct ConnectionView: View {
                  ForEach(store.bluetooth.devices) { device in
                      Button { store.bluetooth.connect(device) } label: { HStack { Label(device.name, systemImage: "headphones"); Spacer(); Image(systemName: "chevron.right") } }.padding(.vertical, 8)
@@ -11734,10 +11782,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..6220ad4 100644
+index 728afa8..6d705a3 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,33 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,36 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -11752,14 +11800,17 @@ index 728afa8..6220ad4 100644
 +        let scroll = app.scrollViews.firstMatch
 +        scroll.swipeUp(velocity: .slow); sleep(1); shot("2-home-middle")
 +        scroll.swipeUp(velocity: .slow); sleep(1); shot("3-home-bottom")
-+        selectTab("Modes"); sleep(1); shot("4-modes")
-+        selectTab("Settings"); sleep(1); shot("5-settings")
-+        app.terminate()
++        selectTab("Modes"); sleep(2); shot("4-modes")
++        selectTab("Settings"); sleep(2); shot("5-settings")
++    }
++
++    func testBudsScreenshotsFirstRun() {
 +        app.launchArguments = ["--uitesting"]
 +        app.launch()
 +        if app.buttons["connectHeadphones"].waitForExistence(timeout: 10) { sleep(1); shot("6-welcome"); app.buttons["connectHeadphones"].tap() }
 +        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
-+        selectTab("Home"); sleep(2); shot("7-home-not-connected")
++        sleep(2); shot("7-after-welcome")
++        selectTab("Home"); sleep(2); shot("8-home-not-connected")
 +    }
 +
 +    private func shot(_ name: String) {
