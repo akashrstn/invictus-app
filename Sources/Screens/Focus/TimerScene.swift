@@ -61,6 +61,7 @@ struct TimerSceneView: View {
     var isFinishing = false
 
     @Environment(\.isSnapshot) private var isSnapshot
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -70,7 +71,8 @@ struct TimerSceneView: View {
                 // The colour takes the page's size; the picture only fills it.
                 Color.clear.overlay { Image(uiImage: poster).resizable().scaledToFill() }.clipped()
             }
-            if !isSnapshot {
+            // Out of sight there is nothing to draw: the phone rests, and the page's memory is free.
+            if !isSnapshot && phase != .background {
                 ScenePage(scene: scene, start: state.startedAt, end: state.endsAt, calm: reduceMotion, steps: steps, isFinishing: isFinishing)
                     // Another picture is another page: the old one's memory goes with it.
                     .id(scene)
