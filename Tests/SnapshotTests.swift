@@ -271,6 +271,65 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(sheet, name: "day-widgets", size: size), size: size)
     }
 
+    /// The widgets he chose, light and dark, on a full day and an empty one.
+    func testHomeWidgets() throws {
+        let now = try XCTUnwrap(DayKey.date(day: "2027-01-14", hour: 14, minute: 7)), today = WidgetDay.start(of: now)
+        func one(_ title: String, _ from: Double, _ to: Double, _ area: String, _ step: String? = nil) -> WidgetSnapshot.Item {
+            var item = item(title, title, "Example Module", "book", from, to, SnapshotTests.study, now: now)
+            item.area = area; item.firstStep = step
+            return item
+        }
+        var lab = one("Lab, Room 2.14", 95, 155, "neutral")
+        lab.fixed = true; lab.starts = false
+        func snapshot(_ items: [WidgetSnapshot.Item], done: [String]) -> WidgetSnapshot {
+            var made = WidgetSnapshot.make(items: items, at: now)
+            made.ruler = done.map { WidgetSnapshot.Span(start: now, end: now, hex: "#1F606B", done: true, area: $0) }
+            made.more = WidgetSnapshot.More(meals: [WidgetSnapshot.Meal(slot: "Dinner", at: now.addingTimeInterval(4 * 3600), name: "Example Pasta Bake with Greens", note: "To Cook")],
+                                            dates: [WidgetSnapshot.Day(day: today.addingTimeInterval(86400), title: "A Friend’s Birthday")],
+                                            gym: WidgetSnapshot.Gym(name: "Day A", day: today, first: "Weighted Pull-Up", sets: "2 × 8", others: 4),
+                                            ideas: ["Rock Climbing"], lessons: [WidgetSnapshot.Lesson(name: "Social", step: "Pick a piece.")],
+                                            back: WidgetSnapshot.Back(day: today, step: "Open the example brief."))
+            made.focus = [(-3, 130), (-2, 95), (-1, 170), (0, 85)].map { WidgetSnapshot.FocusDay(day: today.addingTimeInterval($0.0 * 86400), minutes: $0.1) }
+            made.goal = WidgetSnapshot.Goal(title: "Example Exam", due: today.addingTimeInterval(15 * 86400), done: 7, total: 20)
+            return made
+        }
+        let full = snapshot([one("Problem Sheet", 13, 73, "education", "Copy out question 3."), lab, one("Climbing", 200, 260, "adventures")], done: ["education", "neutral", "interests", "education", "adventures"])
+        var on = one("Read the brief and list the deliverables", -20, 40, "education", "Open the brief at the marking table.")
+        on.started = true
+        let busy = snapshot([on, lab, one("Applications", 170, 200, "applications"), one("Reading", 210, 240, "interests"), one("Gym", 250, 310, "free")], done: ["education"])
+        let empty = WidgetSnapshot.make(items: [], at: now), book = ReadingLog.Book(page: 212, began: now.addingTimeInterval(-12 * 86400), before: 202)
+        func face(_ kind: HomeWidget, _ snapshot: WidgetSnapshot?, book: ReadingLog.Book? = nil, at date: Date) -> some View {
+            let view = HomeWidgetView(kind: kind, snapshot: snapshot, book: book, date: date)
+            return view.frame(width: kind.isWide ? 338 : 158, height: 158).background { HomeWidgetBackground(view: view) }.clipShape(RoundedRectangle(cornerRadius: 24))
+        }
+        func pair(_ left: HomeWidget, _ right: HomeWidget, _ day: WidgetSnapshot?, _ date: Date) -> some View {
+            HStack(spacing: 22) { face(left, day, at: date); face(right, day, at: date) }
+        }
+        func sheet(_ day: WidgetSnapshot?, book: ReadingLog.Book?, at date: Date) -> some View {
+            VStack(spacing: 12) {
+                face(.next, day, at: date)
+                pair(.battery(hours: 4), .petals, day, date)
+                face(.leave(travel: 30), day, at: date)
+                face(.path, day, at: date)
+                pair(.free, .week, day, date)
+                face(.reading(book: "Example Mechanics", pages: 476), day, book: book, at: date)
+                pair(.meal, .tomorrow, day, date)
+                pair(.fresh, .learn, day, date)
+                face(.gym, day, at: date)
+                face(day?.more == nil ? .back : .rest, day ?? full, at: date)
+            }
+            .padding(14)
+        }
+        let size = CGSize(width: 1500, height: 1740), pale = Color(white: 0.85), night = Color(white: 0.02)
+        let all = HStack(spacing: 0) {
+            sheet(full, book: book, at: now).background(pale).environment(\.colorScheme, .light)
+            sheet(full, book: book, at: now).background(night).environment(\.colorScheme, .dark)
+            sheet(busy, book: nil, at: now.addingTimeInterval(65 * 60)).background(pale).environment(\.colorScheme, .light)
+            sheet(empty, book: nil, at: now).background(night).environment(\.colorScheme, .dark)
+        }
+        assertRendered(Snapshot.write(all, name: "home-widgets", size: size), size: size)
+    }
+
     func testMoney() async throws {
         let model = try await filledModel()
         let payload = try moneyPayload()

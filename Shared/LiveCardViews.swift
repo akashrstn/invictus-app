@@ -180,4 +180,9 @@ enum CardTime {
         if hours == 0 { return "\(rest) Min" }
         return rest == 0 ? "\(hours) Hr" : "\(hours) Hr \(rest) Min"
     }
+
+    /// "45 Min", "1 Hr 20": where room is short.
+    static func short(_ minutes: Int) -> String {
+        minutes < 60 || minutes % 60 == 0 ? length(minutes) : "\(minutes / 60) Hr \(minutes % 60)"
+    }
 }

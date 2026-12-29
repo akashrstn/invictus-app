@@ -224,6 +224,11 @@ struct TabShell: View {
         .onChange(of: model.gymRequest != nil, initial: true) { _, asked in
             if asked { selection = .gym }
         }
+        .onChange(of: model.wantsGym, initial: true) { _, asked in
+            guard asked else { return }
+            model.wantsGym = false
+            selection = .gym
+        }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
         .onReceive(NotificationCenter.default.publisher(for: CaptureIntentBridge.openSheet)) { _ in
             _ = CaptureIntentBridge.consumeOpen()
