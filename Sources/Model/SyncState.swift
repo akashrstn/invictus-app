@@ -38,6 +38,8 @@ final class SyncState {
     /// The planner's boards, cards, steps, events and deadlines (PlannerRows); nil while the server
     /// does not send them. Optional for older stores.
     var plannerJSON: Data?
+    /// What the server said it can do, with commas between (SyncResponse.can). Optional for older stores.
+    var can: String?
 
     init(marker: Int = 0, lastSyncedAt: Date? = nil, serverURL: String? = nil, deviceId: String? = nil) {
         self.id = SyncState.singleId

@@ -208,11 +208,11 @@ final class FocusTimerController {
         }
     }
 
-    /// Today's replan sheet should open (set by the timer's Replan, cleared by Today).
+    /// Today should offer new times (set by the timer's Replan, cleared by Today).
     var replanRequested = false
 
-    /// Replan from the timer: back to Today with the per-block replan sheet open. The timer keeps
-    /// running (its block is started, so the sheet does not move it).
+    /// Replan from the timer: back to Today with a new time for what waits too. The timer keeps
+    /// running (its block is started, so nothing moves it).
     func replan() {
         isPresented = false
         replanRequested = true

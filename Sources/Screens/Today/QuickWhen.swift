@@ -22,10 +22,11 @@ enum QuickWhen: String, CaseIterable, Identifiable {
     static let noMorning: Morning = { _ in nil }
     /// "Tomorrow" starts here on a day with no wake time.
     static let usualMorning = (hour: 9, minute: 0)
-    static let eveningHour = 18
+    /// His evening starts at 19:00 (Akash, 29 Dec 2026).
+    static let eveningHour = 19
 
     /// The start this comes to for something `minutes` long; nil when there is no room.
-    /// "This evening" is from 18:00, "Tomorrow" from the morning of the day after the open one.
+    /// "This evening" is from 19:00, "Tomorrow" from the morning of the day after the open one.
     func start(minutes: Int, picked: Date, today: String, now: Date, morning: Morning = QuickWhen.noMorning,
                busy: (String) -> [DayMoves.Span]) -> Date? {
         let length = TimeInterval(minutes * 60)

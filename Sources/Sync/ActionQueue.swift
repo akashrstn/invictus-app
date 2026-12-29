@@ -26,12 +26,17 @@ struct ActionDraft {
     }
     /// Off today and onto tomorrow, in the first gap the server finds there.
     /// `shown` is where the phone expects that, to show it there at once; the server finds its own.
-    static func missedTomorrow(_ id: String, newBlockId: String, shown: DayMoves.Span? = nil) -> ActionDraft {
+    /// `exact`: it goes on that day at that time. Only for a server that says it can (SyncEngine.can).
+    static func missedTomorrow(_ id: String, newBlockId: String, shown: DayMoves.Span? = nil, exact: Bool = false) -> ActionDraft {
         var data: [String: Any] = ["block_id": id, "new_block_id": newBlockId]
         if let shown {
             data["shown_day"] = DayKey.key(for: shown.start)
             data["shown_start"] = ISOTime.string(from: shown.start)
             data["shown_end"] = ISOTime.string(from: shown.end)
+            if exact {
+                data["day"] = DayKey.key(for: shown.start)
+                data["start_at"] = ISOTime.string(from: shown.start)
+            }
         }
         return ActionDraft(type: "missed_tomorrow", data: data)
     }

@@ -187,9 +187,9 @@ struct LeftOverDeck: View {
                 let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2))
                     : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
                 row {
-                    Button { fling(top, right: false) } label: { Label("Not Needed", systemImage: "xmark") }
+                    Button { fling(top, right: false) } label: { Label("Later", systemImage: "tray.and.arrow.down") }
                         .buttonStyle(PillButtonStyle(primary: false))
-                        .accessibilityLabel("Not needed: \(top.title)")
+                        .accessibilityLabel("Later: \(top.title)")
                         .accessibilityIdentifier("night.left.drop")
                     Button { fling(top, right: true) } label: {
                         HStack(spacing: Tokens.Space.s2) {
@@ -217,7 +217,7 @@ struct LeftOverDeck: View {
                 let depth = isTop ? 0 : CGFloat(item.offset) - share
                 face(item.element, palette: palette)
                     .overlay(alignment: moved.width > 0 ? .leading : .trailing) {
-                        if isTop { stamp(moved.width > 0 ? nextWord : "Not Needed", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
+                        if isTop { stamp(moved.width > 0 ? nextWord : "Later", palette: palette).opacity(faded && moved.width == 0 ? 0 : Double(share)) }
                     }
                     .scaleEffect(1 - 0.045 * depth)
                     .offset(x: isTop ? moved.width : 0, y: 9 * depth)

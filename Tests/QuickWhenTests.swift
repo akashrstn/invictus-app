@@ -22,7 +22,7 @@ final class QuickWhenTests: XCTestCase {
         XCTAssertEqual(start(.next, now: at(9, 40), busy: busy), at(12))
         XCTAssertEqual(start(.next, now: at(9, 38), minutes: 20, busy: busy), at(9, 40))
         XCTAssertEqual(start(.next, now: at(9, 35), minutes: 20, busy: busy), at(9, 40), "9:35 is gone when it is sent")
-        XCTAssertEqual(start(.later, now: at(9, 40), busy: busy), at(18))
+        XCTAssertEqual(start(.later, now: at(9, 40), busy: busy), at(19))
         XCTAssertEqual(start(.later, now: at(20, 2), busy: busy), at(20, 5))
         XCTAssertEqual(start(.tomorrow, now: at(9, 40), busy: busy), at(9, 20, days: 1))
         XCTAssertEqual(start(.pick, now: at(9, 40), picked: at(11), busy: busy), at(12))
@@ -39,7 +39,7 @@ final class QuickWhenTests: XCTestCase {
     func testAnOpenDayAheadOfTheClock() {
         let open = "2027-01-13", now = at(22)
         XCTAssertEqual(start(.next, now: now, today: open), at(9, days: 1), "not tonight, which is the day before")
-        XCTAssertEqual(start(.later, now: now, today: open), at(18, days: 1))
+        XCTAssertEqual(start(.later, now: now, today: open), at(19, days: 1))
         XCTAssertEqual(start(.tomorrow, now: now, today: open), at(9, days: 2))
     }
 

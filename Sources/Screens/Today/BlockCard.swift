@@ -62,7 +62,7 @@ struct BlockCardActions {
 /// wraps, never cut), what it is and how long, and its start and end on the right. Tapping opens it
 /// in place, with its first step, Steps, Start and Done. What is still to come is one solid area
 /// colour, edge to edge, with near-black words (Akash, 23 Dec: like the planner's boards). A done
-/// block goes quiet, and a missed one is plain paper with a red outline, never a red fill.
+/// block goes quiet, and so does one whose time has gone. Nothing is red (Akash, 29 Dec).
 struct BlockCard: View {
     enum Role {
         case plain, firstOpen, current
@@ -79,6 +79,8 @@ struct BlockCard: View {
     var hasSteps = false
     /// Today's own word on which blocks are missed and which wait; nil: by the clock alone.
     var summary: NowSummary? = nil
+    /// Set: the block shows at a time offered to it, and this is when it was. Its edge is dashed until he agrees.
+    var was: Date? = nil
     /// What a tap does, for VoiceOver; nil: it opens and closes.
     var tapHint: String? = nil
     var actions = BlockCardActions()
@@ -108,9 +110,10 @@ struct BlockCard: View {
 
     private var titleWords: String { block.titleWords }
     private var isDone: Bool { block.state == Block.stateDone }
-    private var undoTitle: String { isDone ? "Not Done" : "Needed After All" }
+    private var undoTitle: String { isDone ? "Not Done" : "Put It Back" }
     /// Its time has gone and he never started it.
     var isMissed: Bool {
+        if was != nil { return false }
         if let summary { return summary.missed.contains(block.id) }
         return BlockCard.isMissed(block, now: now)
     }
@@ -121,16 +124,17 @@ struct BlockCard: View {
     }
 
     /// Its time has come, behind the block he is still on.
-    var isWaiting: Bool { summary?.waiting.contains(block.id) ?? false }
+    var isWaiting: Bool { was == nil && (summary?.waiting.contains(block.id) ?? false) }
 
     /// What VoiceOver and the UI tests read after the title.
     var spokenState: String {
+        if was != nil { return "missed, with a new time" } // spoken
         if isMissed { return "missed" }
         return isWaiting ? "waiting" : BlockCard.stateText(block.state)
     }
 
     /// One solid colour; a fixed block has no area, so it stays paper.
-    private var isSolid: Bool { !block.isFinished && !isMissed && block.area != .neutral }
+    private var isSolid: Bool { was == nil && !block.isFinished && !isMissed && block.area != .neutral }
     private var ink: Color { isSolid ? block.area.ink(palette) : palette.ink }
     /// The smaller words. On a colour they are as dark as the rest: grey would not read.
     private var softInk: Color { isSolid ? block.area.ink(palette) : palette.muted }
@@ -167,9 +171,14 @@ struct BlockCard: View {
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
         .background(shape.fill(isSolid ? block.area.fill(palette) : palette.paper3))
         .overlay {
-            shape.strokeBorder(isMissed ? Tokens.missedLine(scheme) : palette.ink.opacity(isSolid ? 0 : scheme == .dark ? 0.055 : 0.035),
-                               lineWidth: isMissed ? 1.5 : 1)
-                .allowsHitTesting(false)
+            if was != nil {
+                shape.strokeBorder(block.area == .neutral ? palette.muted : block.area.fill(palette),
+                                   style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .allowsHitTesting(false)
+            } else {
+                shape.strokeBorder(palette.ink.opacity(isSolid ? 0 : scheme == .dark ? 0.055 : 0.035), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(Motion.state(reduceMotion), value: expanded)
     }
@@ -195,7 +204,7 @@ struct BlockCard: View {
     static func stateText(_ state: String) -> String {
         switch state {
         case Block.stateDone: return "done"
-        case Block.stateNotNeeded: return "not needed" // spoken
+        case Block.stateNotNeeded: return "for later" // spoken
         case Block.stateStarted: return "started"
         default: return "planned"
         }
@@ -224,6 +233,7 @@ struct BlockCard: View {
     }
 
     private var underTitle: String {
+        if let was { return "\(kindText) · Was \(TimelineLayout.clock(was))" }
         if role == .current, let item { return "\(kindText) · \(TimelineLayout.durationText(minutes: TimelineLayout.minutesLeft(item, now: now))) Left" }
         return block.start == nil ? kindText : "\(kindText) · \(TimelineLayout.durationText(minutes: block.minutes))"
     }
@@ -243,7 +253,7 @@ struct BlockCard: View {
             let word: String? = landing != nil ? nil : (isMissed ? "Missed" : (isWaiting ? "Waiting" : nil))
             let second = Text(word ?? TimelineLayout.clock(stop))
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)
-                .foregroundStyle(isMissed && landing == nil ? Tokens.warningText(scheme) : softInk)
+                .foregroundStyle(softInk)
             let layout = stacked ? AnyLayout(HStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 2))
             layout {
                 first

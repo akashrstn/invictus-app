@@ -13,11 +13,11 @@ final class TodayUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'block.' AND NOT (identifier CONTAINS '.start' OR identifier CONTAINS '.done' OR identifier CONTAINS '.replan' OR identifier CONTAINS '.timer' OR identifier CONTAINS '.notneeded' OR identifier CONTAINS '.undo' OR identifier CONTAINS '.steps')"))
     }
 
-    /// Opens the folded finished blocks, if the clock has put any under "Earlier".
+    /// Opens the folded finished blocks, if the clock has put any under the day.
     static func openEarlier(in app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         let earlier = app.buttons["today.earlier"]
-        if earlier.waitForExistence(timeout: 3), earlier.label.hasPrefix("Earlier") {
+        if earlier.waitForExistence(timeout: 3), earlier.label.hasPrefix("Show") {
             scrollTo(earlier, in: app)
             earlier.tap()
         }
@@ -163,44 +163,63 @@ final class TodayUITests: XCTestCase {
     }
 }
 
-/// Journey 2: at 16:10 Module A and lunch were missed. Replan shows both with Now, Later and
-/// Keep and the exact result; one confirm moves them and Today says so.
+/// Journey 2: at 16:10 Module A and lunch were missed. Both show at new times, with one button to
+/// keep them, and the two swipes for anything else.
 final class ReplanUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
-    func testReplanTheMissedBlocks() {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "16:10"] + extra
         app.launch()
+        return app
+    }
 
-        let entry = app.buttons["today.replan"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 30))
-        entry.tap()
-        let confirm = app.buttons["replan.confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
-        XCTAssertEqual(confirm.label, "Move 2 Blocks")
-        // Each missed block has its three choices; Later on one changes the button at once.
-        let later = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.later' AND identifier BEGINSWITH 'replan.'")).firstMatch
-        XCTAssertTrue(later.exists)
-        later.tap()
-        expectation(for: NSPredicate(format: "label == 'Move 1, Take 1 Off'"), evaluatedWith: confirm)
-        waitForExpectations(timeout: 20)
-        confirm.tap()
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
 
-        // Lunch (Now) is the next thing on the card, where the gym was; Module A (Later) is off the day.
-        // The line that says so stays only 6 seconds, less than a slow simulator needs to look.
-        let title = app.staticTexts["now.title"]
-        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: title)
+    /// At 16:10 Module A and lunch were missed: both show at new times, and one tap keeps them.
+    func testKeepTheNewTimes() {
+        let app = launch()
+        let keep = app.buttons["today.keepTimes"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 30))
+        XCTAssertEqual(row("Rice and beans", in: app).value as? String, "missed, with a new time")
+        TodayUITests.scrollTo(keep, in: app)
+        keep.tap()
+
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 20), "nothing is missed any more")
+        // Lunch is the next thing on the card, where the gym was; Module A is on tomorrow.
+        expectation(for: NSPredicate(format: "label == 'Rice and beans'"), evaluatedWith: app.staticTexts["now.title"])
         waitForExpectations(timeout: 20)
-        let chapter = TodayUITests.blockRows(in: app)
-            .matching(NSPredicate(format: "label == 'Module A: read chapter 2'")).firstMatch
-        XCTAssertTrue(chapter.waitForNonExistence(timeout: 20), "Module A is still on the day")
-        // Nothing is missed any more.
-        let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: app.buttons["today.replan"])
-        waitForExpectations(timeout: 20)
+        XCTAssertTrue(row("Module A: read chapter 2", in: app).waitForNonExistence(timeout: 20), "Module A is still on the day")
+    }
+
+    /// Left is for later, right opens the pop-up: a day, a time, and it is gone from today.
+    func testSwipeForLaterAndPickAnotherDay() {
+        let app = launch(["-fixturePlan"])
+        XCTAssertTrue(app.buttons["today.keepTimes"].waitForExistence(timeout: 30))
+        let lunch = row("Rice and beans", in: app)
+        TodayUITests.scrollTo(lunch, in: app)
+        lunch.swipeLeft(velocity: .fast)
+        XCTAssertTrue(lunch.waitForNonExistence(timeout: 20))
+
+        let chapter = row("Module A: read chapter 2", in: app)
+        TodayUITests.scrollTo(chapter, in: app)
+        chapter.swipeRight(velocity: .fast)
+        let set = app.buttons["when.set"]
+        XCTAssertTrue(set.waitForExistence(timeout: 20))
+        let days = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'when.day.' AND enabled == true"))
+        XCTAssertGreaterThan(days.count, 1)
+        days.element(boundBy: days.count - 1).tap()
+        XCTAssertTrue(app.staticTexts["when.note"].label.hasSuffix("is free."), app.staticTexts["when.note"].label)
+        TodayUITests.picture("when-popup")
+        set.tap()
+        XCTAssertTrue(set.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(chapter.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["today.keepTimes"].waitForNonExistence(timeout: 20))
     }
 }
 
