@@ -11844,13 +11844,26 @@ index dd16943..c2f968f 100644
          }
          .navigationTitle("What’s new")
 diff --git a/ios/EarshotTests/AppStoreTests.swift b/ios/EarshotTests/AppStoreTests.swift
-index 8871795..6413f3c 100644
+index 8871795..409a4b4 100644
 --- a/ios/EarshotTests/AppStoreTests.swift
 +++ b/ios/EarshotTests/AppStoreTests.swift
-@@ -77,6 +77,24 @@ final class AppStoreTests: XCTestCase {
+@@ -77,6 +77,37 @@ final class AppStoreTests: XCTestCase {
          XCTAssertEqual(store.saved.noise.level, 7)
      }
  
++    @MainActor
++    func testControlButtonSwitchesInTheBackgroundWithoutOpeningBuds() async {
++        XCTAssertFalse(SwitchBudsInBackgroundIntent.openAppWhenRun)
++        let suite = "buds-control-\(UUID().uuidString)"
++        let defaults = UserDefaults(suiteName: suite)!
++        defer { defaults.removePersistentDomain(forName: suite) }
++        let store = AppStore(defaults: defaults, arguments: ["--uitesting", "--demo-profile=buds1"])
++        await store.runFromControl(.aware)
++        XCTAssertEqual(store.saved.modes.first { $0.id == store.saved.currentMode }?.name, "Aware")
++        await store.runFromControl(.immersion)
++        XCTAssertEqual(store.saved.modes.first { $0.id == store.saved.currentMode }?.name, "Immersion")
++    }
++
 +    @MainActor
 +    func testSavedModeIsConfirmedOrReportedFromTheEarbudsReply() {
 +        let fixture = makeStore()
