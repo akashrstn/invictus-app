@@ -1,8 +1,25 @@
+diff --git a/ios/Earshot/App/EarshotApp.swift b/ios/Earshot/App/EarshotApp.swift
+index f804c12..cd14ea3 100644
+--- a/ios/Earshot/App/EarshotApp.swift
++++ b/ios/Earshot/App/EarshotApp.swift
+@@ -1,7 +1,11 @@
+ import SwiftUI
+ 
+ @main struct EarshotApp: App {
+-    @StateObject private var store = AppStore()
++    @StateObject private var store = AppStore.shared
++    init() {
++        // Control Centre and widget buttons run inside Buds in the background (see SwitchBudsInBackgroundIntent).
++        BudsBackground.runner = { target in await AppStore.shared.runFromControl(target) }
++    }
+     @Environment(\.scenePhase) private var phase
+     var body: some Scene {
+         WindowGroup {
 diff --git a/ios/Earshot/App/EarshotIntents.swift b/ios/Earshot/App/EarshotIntents.swift
-index 8b02c1b..7904cda 100644
+index 8b02c1b..1f65dc5 100644
 --- a/ios/Earshot/App/EarshotIntents.swift
 +++ b/ios/Earshot/App/EarshotIntents.swift
-@@ -47,17 +47,17 @@ struct EarshotRuleQuery: EntityQuery {
+@@ -47,17 +47,42 @@ struct EarshotRuleQuery: EntityQuery {
  }
  
  enum EarshotListeningDestination: String, AppEnum, Codable {
@@ -14,6 +31,31 @@ index 8b02c1b..7904cda 100644
      var requestPayload: EarshotCommandPayload {
 -        switch self { case .quiet: return .listeningRole(.quiet); case .aware: return .listeningRole(.aware); case .cycle: return .cycleModes }
 +        switch self { case .quiet: return .listeningRole(.quiet); case .aware: return .listeningRole(.aware); case .immersion: return .listeningRole(.immersion); case .cycle: return .cycleModes; case .phoneOnly: return .phoneOnly }
++    }
++}
++
++/// Buds: Control Centre and widget buttons switch the earbuds without opening Buds.
++/// Apple's WidgetKit guide ("Adding interactivity to widgets and Live Activities"): if an intent adopts
++/// LiveActivityIntent, "the system runs the app intent in the app's process", so it can use Buds'
++/// Bluetooth link in the background. Buds sets `runner` when it launches; in the widget process it is
++/// nil, and the request is queued for the next time Buds opens.
++@MainActor enum BudsBackground {
++    static var runner: ((EarshotListeningDestination) async -> Void)?
++}
++
++struct SwitchBudsInBackgroundIntent: LiveActivityIntent {
++    static var title: LocalizedStringResource = "Switch Buds mode"
++    static var description = IntentDescription("Switch your earbuds' mode, or take them back to this phone, without opening Buds.")
++    static var isDiscoverable = false
++    static var openAppWhenRun = false
++    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
++    @Parameter(title: "Listening destination") var target: EarshotListeningDestination
++    init() {}
++    init(target: EarshotListeningDestination) { self.target = target }
++    @MainActor func perform() async throws -> some IntentResult {
++        if let runner = BudsBackground.runner { await runner(target) }
++        else { try EarshotShared.request(target.requestPayload) }
++        return .result()
      }
  }
  
@@ -25,7 +67,7 @@ index 8b02c1b..7904cda 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -68,8 +68,8 @@ struct CycleListeningModeIntent: AppIntent {
+@@ -68,8 +93,8 @@ struct CycleListeningModeIntent: AppIntent {
  /// app. Keep target membership in both app and widget extension, as Apple requires:
  /// https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system
  struct OpenEarshotListeningIntent: OpenIntent {
@@ -36,7 +78,7 @@ index 8b02c1b..7904cda 100644
      static var isDiscoverable = false
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
-@@ -84,24 +84,24 @@ struct OpenEarshotListeningIntent: OpenIntent {
+@@ -84,24 +109,24 @@ struct OpenEarshotListeningIntent: OpenIntent {
  }
  
  struct QuietModeIntent: AppIntent {
@@ -67,7 +109,7 @@ index 8b02c1b..7904cda 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -116,8 +116,8 @@ struct SetListeningModeIntent: AppIntent {
+@@ -116,8 +141,8 @@ struct SetListeningModeIntent: AppIntent {
      }
  }
  struct SetNoiseLevelIntent: AppIntent {
@@ -78,7 +120,7 @@ index 8b02c1b..7904cda 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -126,8 +126,8 @@ struct SetNoiseLevelIntent: AppIntent {
+@@ -126,8 +151,8 @@ struct SetNoiseLevelIntent: AppIntent {
      func perform() async throws -> some IntentResult { try EarshotShared.request(.noiseLevel(level)); return .result() }
  }
  struct SetHardwareEQIntent: AppIntent {
@@ -89,7 +131,7 @@ index 8b02c1b..7904cda 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -138,18 +138,18 @@ struct SetHardwareEQIntent: AppIntent {
+@@ -138,18 +163,18 @@ struct SetHardwareEQIntent: AppIntent {
      func perform() async throws -> some IntentResult { try EarshotShared.request(.hardwareEQ(bass: bass, mid: mid, treble: treble)); return .result() }
  }
  struct ApplyLocalPresetIntent: AppIntent {
@@ -113,7 +155,7 @@ index 8b02c1b..7904cda 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -161,16 +161,16 @@ struct RunListeningRuleIntent: AppIntent {
+@@ -161,16 +186,16 @@ struct RunListeningRuleIntent: AppIntent {
  /// Native foreground equivalents of upstream headset actions. iOS owns global
  /// assistant-button dispatch; these actions can be placed in user-created Shortcuts.
  struct CycleLocalEQIntent: AppIntent {
@@ -231,10 +273,17 @@ index 196444c..4fb14b5 100644
                      guard self.bluetooth.isConnected, self.bluetooth.connectedDeviceID == deviceID, !self.saved.demo else { throw RuleExecutionError.failed("The headphone control link changed.") }
                      let failureVersion = self.commandFailureVersion
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..cfb9c52 100644
+index 4a00a72..146190e 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-@@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
+@@ -1,5 +1,6 @@
+ // AI-assisted native port of upstream Earshot's safe device management (MIT).
+ import Foundation
++import UserNotifications
+ 
+ enum PendingDeviceOperation: Equatable {
+     case name(String), pairing(Bool), language(UInt8), latency(Int), source(Data, BoseSourceAction), diagnostic(BmapAddress)
+@@ -139,6 +140,34 @@ struct HomeDevicePresentation: Equatable {
          } catch { message = error.localizedDescription }
      }
  
@@ -269,7 +318,7 @@ index 4a00a72..cfb9c52 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
-@@ -191,3 +219,118 @@ struct HomeDevicePresentation: Equatable {
+@@ -191,3 +220,164 @@ struct HomeDevicePresentation: Equatable {
          }
      }
  }
@@ -356,6 +405,52 @@ index 4a00a72..cfb9c52 100644
 +}
 +
 +extension AppStore {
++    /// The one store the app and its background buttons share.
++    static let shared = AppStore()
++
++    /// A Control Centre or widget button, run while Buds stays closed. Waits for the earbuds,
++    /// switches, confirms from their reply, updates the widget, and only speaks up if it failed.
++    func runFromControl(_ target: EarshotListeningDestination) async {
++        let failure = await controlFailure(target.requestPayload)
++        syncPlatformIntegrations()
++        guard let failure, !appIsActive else { if let failure { message = failure }; return }
++        let content = UNMutableNotificationContent()
++        content.title = "Buds"; content.body = failure
++        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "buds.control.failed", content: content, trigger: nil))
++    }
++
++    private func controlFailure(_ payload: EarshotCommandPayload) async -> String? {
++        if !connected { bluetooth.start() }
++        var waited = 0
++        while !connected, waited < 80 { try? await Task.sleep(for: .milliseconds(100)); waited += 1 }
++        guard connected else { return "Couldn't reach your earbuds. Take them out of the case, then open Buds." }
++        switch payload {
++        case .phoneOnly:
++            do { _ = try await keepOnlyThisPhone(); return nil } catch { return error.localizedDescription }
++        case .listeningRole(let role):
++            guard let index = resolveListeningRole(role) else { return "Your earbuds haven't reported a \(role.rawValue.capitalized) mode yet. Open Buds once to refresh." }
++            return await switchAndConfirm(index)
++        case .cycleModes:
++            let order = modeCycleOrder.isEmpty ? saved.modes.filter { $0.configured && $0.favorite }.map(\.id).sorted() : modeCycleOrder
++            guard let index = EarshotModeCycle.next(current: saved.currentMode, order: order) else { return "No modes to cycle through yet. Open Buds once to refresh." }
++            return await switchAndConfirm(index)
++        default:
++            return "That button isn't supported. Open Buds instead."
++        }
++    }
++
++    private func switchAndConfirm(_ index: Int) async -> String? {
++        // Straight after reconnecting, give the earbuds a moment to report their modes first.
++        var waited = 0
++        while !saved.demo, !supports(31, 3), waited < 20 { try? await Task.sleep(for: .milliseconds(100)); waited += 1 }
++        if saved.currentMode == index, switchingMode == nil { return nil }
++        selectMode(index)
++        waited = 0
++        while switchingMode != nil, waited < 80 { try? await Task.sleep(for: .milliseconds(100)); waited += 1 }
++        let name = saved.modes.first { $0.id == index }?.name ?? "that mode"
++        return saved.currentMode == index ? nil : "The earbuds didn't switch to \(name). Open Buds to try again."
++    }
++
 +    /// UI tests only: puts demo mode into one named state so every screen state can be photographed.
 +    func applyDemoScenario(_ arguments: [String]) {
 +        guard saved.demo, arguments.contains("--uitesting"),
@@ -11851,10 +11946,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..10cde2e 100644
+index 728afa8..bbbab86 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,101 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,112 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -11924,6 +12019,13 @@ index 728afa8..10cde2e 100644
 +        if let tile = sb.icons.matching(identifier: "Buds").allElementsBoundByIndex.first(where: { ($0.value as? String) == "Widget" && !$0.frame.isEmpty }) {
 +            let a = XCTAttachment(screenshot: tile.screenshot()); a.name = "19-widget-tile"; a.lifetime = .keepAlways; add(a)
 +        }
++        // The widget's Aware button must switch in the background: Buds stays closed.
++        let aware = sb.buttons["Aware"]
++        if aware.waitForExistence(timeout: 5) {
++            aware.tap(); sleep(4)
++            XCTAssertNotEqual(app.state, .runningForeground, "The widget opened Buds instead of switching in the background")
++            shot("19b-after-widget-aware")
++        } else { shot("19x-no-aware-button") }
 +        let frame = sb.frame, origin = sb.coordinate(withNormalizedOffset: .zero)
 +        origin.withOffset(CGVector(dx: frame.width * 0.98, dy: max(2, frame.height * 0.01)))
 +            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: frame.width * 0.98, dy: frame.height * 0.60)), withVelocity: .slow, thenHoldForDuration: 0.15)
@@ -11945,6 +12047,10 @@ index 728afa8..10cde2e 100644
 +        let folder = sb.otherElements["cc-root-folder-view"]
 +        if sb.buttons["Add a Control"].exists, folder.exists { folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap() }
 +        sleep(2); shot("20-control-centre")
++        app.activate()
++        let current = app.staticTexts["currentMode"]
++        if current.waitForExistence(timeout: 8) { XCTAssertTrue(current.label.contains("Aware"), "Expected Aware after the widget button, got \(current.label)") }
++        sleep(1); shot("22-app-after-widget-aware")
 +    }
 +
 +    private func shot(_ name: String) {
@@ -11970,12 +12076,15 @@ index 2b89d40..179e234 100644
          screenshot.name = "Native release notes preserve original Earshot attribution"
          screenshot.lifetime = .keepAlways
 diff --git a/ios/EarshotWidget/EarshotControls.swift b/ios/EarshotWidget/EarshotControls.swift
-index 45cb906..f855c21 100644
+index 45cb906..ee42999 100644
 --- a/ios/EarshotWidget/EarshotControls.swift
 +++ b/ios/EarshotWidget/EarshotControls.swift
-@@ -11,8 +11,8 @@ struct EarshotQuietControl: ControlWidget {
+@@ -9,10 +9,10 @@ import WidgetKit
+ struct EarshotQuietControl: ControlWidget {
+     var body: some ControlWidgetConfiguration {
          StaticControlConfiguration(kind: "EarshotQuietControl") {
-             ControlWidgetButton(action: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet mode", systemImage: "moon") }
+-            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet mode", systemImage: "moon") }
++            ControlWidgetButton(action: SwitchBudsInBackgroundIntent(target: .quiet)) { Label("Quiet mode", systemImage: "moon") }
          }
 -        .displayName("Earshot Quiet")
 -        .description("Open Earshot and request Quiet mode on supported connected headphones or the demo device.")
@@ -11984,9 +12093,12 @@ index 45cb906..f855c21 100644
      }
  }
  
-@@ -22,8 +22,19 @@ struct EarshotAwareControl: ControlWidget {
+@@ -20,10 +20,21 @@ struct EarshotQuietControl: ControlWidget {
+ struct EarshotAwareControl: ControlWidget {
+     var body: some ControlWidgetConfiguration {
          StaticControlConfiguration(kind: "EarshotAwareControl") {
-             ControlWidgetButton(action: OpenEarshotListeningIntent(target: .aware)) { Label("Aware mode", systemImage: "sun.max") }
+-            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .aware)) { Label("Aware mode", systemImage: "sun.max") }
++            ControlWidgetButton(action: SwitchBudsInBackgroundIntent(target: .aware)) { Label("Aware mode", systemImage: "sun.max") }
          }
 -        .displayName("Earshot Aware")
 -        .description("Open Earshot and request Aware mode on supported connected headphones or the demo device.")
@@ -11999,19 +12111,20 @@ index 45cb906..f855c21 100644
 +struct EarshotImmersionControl: ControlWidget {
 +    var body: some ControlWidgetConfiguration {
 +        StaticControlConfiguration(kind: "EarshotImmersionControl") {
-+            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .immersion)) { Label("Immersion mode", systemImage: "dot.radiowaves.left.and.right") }
++            ControlWidgetButton(action: SwitchBudsInBackgroundIntent(target: .immersion)) { Label("Immersion mode", systemImage: "dot.radiowaves.left.and.right") }
 +        }
 +        .displayName("Buds Immersion")
 +        .description("Open Buds and switch the earbuds to Immersion.")
      }
  }
  
-@@ -33,7 +44,18 @@ struct EarshotCycleControl: ControlWidget {
+@@ -31,9 +42,20 @@ struct EarshotAwareControl: ControlWidget {
+ struct EarshotCycleControl: ControlWidget {
+     var body: some ControlWidgetConfiguration {
          StaticControlConfiguration(kind: "EarshotCycleControl") {
-             ControlWidgetButton(action: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle modes", systemImage: "arrow.triangle.2.circlepath") }
-         }
--        .displayName("Earshot mode cycle")
--        .description("Open Earshot and advance through the configured cycle using current headphone reports. Configure modes in Earshot Settings.")
+-            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle modes", systemImage: "arrow.triangle.2.circlepath") }
++            ControlWidgetButton(action: SwitchBudsInBackgroundIntent(target: .cycle)) { Label("Cycle modes", systemImage: "arrow.triangle.2.circlepath") }
++        }
 +        .displayName("Buds mode cycle")
 +        .description("Open Buds and advance through the configured cycle using current headphone reports. Configure modes in Buds Settings.")
 +    }
@@ -12021,14 +12134,16 @@ index 45cb906..f855c21 100644
 +struct EarshotPhoneOnlyControl: ControlWidget {
 +    var body: some ControlWidgetConfiguration {
 +        StaticControlConfiguration(kind: "EarshotPhoneOnlyControl") {
-+            ControlWidgetButton(action: OpenEarshotListeningIntent(target: .phoneOnly)) { Label("Back to phone", systemImage: "iphone.gen3") }
-+        }
++            ControlWidgetButton(action: SwitchBudsInBackgroundIntent(target: .phoneOnly)) { Label("Back to phone", systemImage: "iphone.gen3") }
+         }
+-        .displayName("Earshot mode cycle")
+-        .description("Open Earshot and advance through the configured cycle using current headphone reports. Configure modes in Earshot Settings.")
 +        .displayName("Back to phone")
 +        .description("Disconnect the laptop or other devices from the earbuds, so this phone has them.")
      }
  }
 diff --git a/ios/EarshotWidget/EarshotWidget.swift b/ios/EarshotWidget/EarshotWidget.swift
-index 8dc0509..d8f57da 100644
+index 8dc0509..5b79a16 100644
 --- a/ios/EarshotWidget/EarshotWidget.swift
 +++ b/ios/EarshotWidget/EarshotWidget.swift
 @@ -35,7 +35,13 @@ struct EarshotWidgetView: View {
@@ -12085,7 +12200,7 @@ index 8dc0509..d8f57da 100644
                              }
                          }.frame(maxWidth: .infinity, alignment: .leading)
                      }
-@@ -76,15 +83,13 @@ struct EarshotWidgetView: View {
+@@ -76,42 +83,40 @@ struct EarshotWidgetView: View {
              }
              HStack(spacing: 3) {
                  if let snapshot {
@@ -12104,9 +12219,15 @@ index 8dc0509..d8f57da 100644
              }
              HStack(spacing: 8) {
                  if family != .systemSmall {
-@@ -95,23 +100,23 @@ struct EarshotWidgetView: View {
+-                    Button(intent: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet", systemImage: "moon").font(.caption2.weight(.semibold)) }
++                    Button(intent: SwitchBudsInBackgroundIntent(target: .quiet)) { Label("Quiet", systemImage: "moon").font(.caption2.weight(.semibold)) }
+                     Spacer(minLength: 0)
+-                    Button(intent: OpenEarshotListeningIntent(target: .aware)) { Label("Aware", systemImage: "sun.max").font(.caption2.weight(.semibold)) }
++                    Button(intent: SwitchBudsInBackgroundIntent(target: .aware)) { Label("Aware", systemImage: "sun.max").font(.caption2.weight(.semibold)) }
+                     Spacer(minLength: 0)
                  }
-                 Button(intent: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle", systemImage: "arrow.triangle.2.circlepath").font(.caption2.weight(.semibold)) }
+-                Button(intent: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle", systemImage: "arrow.triangle.2.circlepath").font(.caption2.weight(.semibold)) }
++                Button(intent: SwitchBudsInBackgroundIntent(target: .cycle)) { Label("Cycle", systemImage: "arrow.triangle.2.circlepath").font(.caption2.weight(.semibold)) }
                      .accessibilityLabel("Cycle configured listening modes")
 -            }.buttonStyle(.plain)
 +            }.buttonStyle(.plain).foregroundStyle(WidgetInk.accent)
@@ -12150,13 +12271,15 @@ index 8dc0509..d8f57da 100644
 +                .foregroundStyle(stale ? Color.orange : WidgetInk.muted)
              }
              HStack(spacing: 8) {
-                 Button(intent: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet", systemImage: "moon") }
+-                Button(intent: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet", systemImage: "moon") }
++                Button(intent: SwitchBudsInBackgroundIntent(target: .quiet)) { Label("Quiet", systemImage: "moon") }
                  Spacer(minLength: 0)
-                 Button(intent: OpenEarshotListeningIntent(target: .aware)) { Label("Aware", systemImage: "sun.max") }
+-                Button(intent: OpenEarshotListeningIntent(target: .aware)) { Label("Aware", systemImage: "sun.max") }
++                Button(intent: SwitchBudsInBackgroundIntent(target: .aware)) { Label("Aware", systemImage: "sun.max") }
                  Spacer(minLength: 0)
 -                Button(intent: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle", systemImage: "arrow.triangle.2.circlepath") }
 -                    .accessibilityLabel("Cycle configured listening modes")
-+                Button(intent: OpenEarshotListeningIntent(target: .immersion)) { Label("Immersion", systemImage: "dot.radiowaves.left.and.right") }
++                Button(intent: SwitchBudsInBackgroundIntent(target: .immersion)) { Label("Immersion", systemImage: "dot.radiowaves.left.and.right") }
              }
 -            .font(.caption.weight(.semibold)).buttonStyle(.plain)
 +            .font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(WidgetInk.accent)
