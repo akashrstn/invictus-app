@@ -245,6 +245,8 @@ struct ActionResult: Decodable, Equatable {
     /// The version the planner's row is at now, and that of the event made for one day of another.
     var version: Int? = nil
     var newVersion: Int? = nil
+    /// set_day_times: the work a late start left no room for, and its new day and time.
+    var sentOn: [SentOn]? = nil
 }
 
 struct UploadResponse: Decodable {

@@ -180,4 +180,21 @@ final class ReplanPlannerTests: XCTestCase {
         XCTAssertEqual(ReplanPlanner.lengthText(minutes: 50), "50 Min")
         XCTAssertEqual(ReplanPlanner.lengthText(minutes: 60), "1 Hr")
     }
+
+    func testWhatALateStartSentOnIsSaid() throws {
+        let answer = Data("""
+        {"results": [{"id": "a", "result": "applied", "sent_on": [
+          {"id": "later:1", "title": "Read Chapter 2", "day": "2027-01-06", "start_at": "2027-01-06T09:30:00.000Z"},
+          {"id": "later:2", "title": "Lab Notes", "day": "2027-01-06", "start_at": "2027-01-06T11:00:00.000Z"}]}]}
+        """.utf8)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let sent = try XCTUnwrap(try decoder.decode(ActionsResponse.self, from: answer).results.first?.sentOn)
+        XCTAssertEqual(SentOn.title(sent, today: "2027-01-05"), "2 Blocks Moved to Tomorrow")
+        XCTAssertEqual(sent[0].when(today: "2027-01-05"), "Tomorrow, 09:30")
+        XCTAssertEqual(SentOn.title([sent[0]], today: "2027-01-06"), "1 Block Moved to Today")
+        let far = SentOn(id: "later:3", title: "Quiz", day: "2027-01-08", startAt: "2027-01-08T09:30:00.000Z")
+        XCTAssertEqual(SentOn.title(sent + [far], today: "2027-01-05"), "3 Blocks Moved to Later Days")
+        XCTAssertEqual(SentOn.read(try JSONEncoder().encode(sent)), sent)
+    }
 }

@@ -58,6 +58,7 @@ struct TodayView: View {
     /// "Free the rest of today": what he is asked about, and the day he freed (FreedDay).
     @State private var freeing: RestOfDay?
     @AppStorage(FreedDay.key) private var freedDay = ""
+    @AppStorage(SentOn.key) private var sentOn = Data()
     @State private var pageTurn = 0
 
     struct RanOver: Identifiable {
@@ -239,6 +240,7 @@ struct TodayView: View {
                        offersNight: offersNight)
                 status
                 wishes(clockDay)
+                sentOnCard(clockDay)
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
                 }
@@ -377,6 +379,18 @@ struct TodayView: View {
                 Haptics.play(.done)
                 withAnimation(Motion.state(reduceMotion)) { model.wish(special) }
             })
+            .transition(.opacity)
+        }
+    }
+
+    /// What a late start sent to later days, until he presses OK or those days have come and gone.
+    @ViewBuilder
+    private func sentOnCard(_ clockDay: String) -> some View {
+        let blocks = SentOn.read(sentOn).filter { $0.day >= clockDay }
+        if !blocks.isEmpty {
+            SentOnCard(blocks: blocks, today: clockDay) {
+                withAnimation(Motion.state(reduceMotion)) { sentOn = Data() }
+            }
             .transition(.opacity)
         }
     }
