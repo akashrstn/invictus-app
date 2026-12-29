@@ -25,7 +25,7 @@ final class PlanUITests: XCTestCase {
     }
 
     private func open(_ page: String, in app: XCUIApplication) {
-        let you = app.buttons["today.you"]
+        let you = app.buttons["you"]
         see(you)
         you.tap()
         let row = app.buttons["you.\(page)"]

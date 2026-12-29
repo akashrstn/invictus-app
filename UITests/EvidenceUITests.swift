@@ -270,7 +270,7 @@ final class EvidenceUITests: XCTestCase {
                 app.navigationBars.buttons.firstMatch.tap()
                 Thread.sleep(forTimeInterval: 0.8)
             }
-            app.buttons["today.you"].tap()
+            app.buttons["you"].tap()
             for page in ["specialDays", "calendar", "deadlines", "boards", "deleted"] {
                 let row = app.buttons["you.\(page)"]
                 guard row.waitForExistence(timeout: 10) else { continue }
