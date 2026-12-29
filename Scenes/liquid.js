@@ -62,7 +62,7 @@ vec3 shade(vec2 f){vec3 ro=vec3(0.,.28,-5.2),rd=normalize(vec3(f,2.15));float t=
  vec3 ab=exp(-len*vec3(.38,1.05,.16));vec3 body=mix(vec3(.55,.02,.75),vec3(.05,.10,.95),smoothstep(-.9,1.,p.x+n.x*.4));vec3 c=tr*ab*1.15+body*(1.-ab)*(.20+.35*max(n.y,0.)+.25*pow(max(1.-co,0.),2.));
  c=mix(c,rf*(.55+fi*1.1),clamp(fr+.12,0.,1.));c+=fi*fi*pow(max(1.-co,0.),2.2)*.42*vec3(1.,.55,1.1);
  float sp=pow(max(dot(reflect(rd,n),normalize(vec3(-.45,.75,-.5))),0.),260.);c+=sp*vec3(3.);c=mix(c,bg,smoothstep(6.5,12.,t));return c;}
-void main(){vec2 f=(s-.5)*vec2(asp,-1.)*2.;float z=asp<1.?1.0:.90;f*=z;f.y+=asp<1.?.02:.0;
+void main(){vec2 f=(s-.5)*vec2(asp,-1.)*2.;float z=asp<1.?1.0:.90;f*=z;f.y+=asp<1.?.02:.0;f.x-=asp<1.?.0:.34*asp;
  RB=mix(1.02,.0,0.)*pow(max(1.-k,0.),.3333)*(asp<1.?.80:.86);if(k>.995)RB=-.2;PL=mix(-1.62,-1.02,k)+(asp<1.?-.10:.18);C=vec3(F.x*.12,(asp<1.?.24:.52)+.035*sin(T*.7),F.y*.0);
  float g=smoothstep(.0,.42,dr);float fall=max(dr-.38,0.)/.30;DP=vec3(C.x*.6,mix(C.y-RB+.12,C.y-RB-.30,g*g)-fall*fall*1.9*step(.38,dr),0.);RD=dr>0.&&dr<.9?.17*smoothstep(.0,.25,dr):0.;if(DP.y<PL-.25)RD=0.;
  vec3 c=shade(f);if(sh>.5){vec2 e=.5/R.y*vec2(1.,1.)*2.*z;c=(c+shade(f+e*vec2(.5,.5)))*.5;}
