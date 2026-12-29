@@ -56,14 +56,14 @@ final class AppModel {
 
     /// Log Set on the card: the Gym tab opens on this set and puts it back to nil.
     var gymRequest: GymNextSet?
+    /// A tap on the Gym widget.
+    var wantsGym = false
 
     /// The card on the Lock Screen and in the Dynamic Island; nil in tests that do not ask for it.
     private let card: LiveCard?
 
     /// The tab in front is Gym, which is dark in both appearances. Set by TabShell.
     var showsDarkTab = false
-    /// The running timer is a moving picture: dark in both appearances too, or the clock at the top is black on it.
-    var showsFilm = false
 
     @ObservationIgnored private var isActive = false
     /// Local notifications; nil in fixture mode and when hosting unit tests (no permission prompt there).
@@ -265,11 +265,6 @@ final class AppModel {
         if info.doneStep == step || routines.tickedCount(info, day: block.day) == info.steps.count { finishBlock(id) }
     }
 
-    func tickedSteps(of id: String?) -> Int {
-        guard let block = id.flatMap(cachedBlock), let info = routines.payload.steps(for: block) else { return 0 }
-        return routines.tickedCount(info, day: block.day)
-    }
-
     /// A tap on the card or a widget, not on a button.
     func open(_ url: URL) {
         switch CardLink(url) {
@@ -278,6 +273,9 @@ final class AppModel {
             focus.close()
             gymRequest = rest.rest?.set
         case .add: CaptureIntentBridge.requestOpen()
+        case .gym:
+            focus.close()
+            wantsGym = true
         case nil: break
         }
     }
@@ -481,8 +479,11 @@ final class AppModel {
                                   openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()),
                                   queued: engine?.queue.plannedDays ?? [])
         let goal = engine.flatMap { WidgetSync.goal(from: $0.queue.planner.rows, now: Date()) }
+        let more = engine.map {
+            WidgetSync.more(rows: $0.queue.planner.rows, meals: meals.payload, gym: gym.payload, dates: night.specialDates, restart: $0.restart, blocks: blocks, now: Date())
+        }
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
-                                                   known: known, dayTimes: dayTimes, timer: focus.timer) + "\(goal as Any)"
+                                                   known: known, dayTimes: dayTimes, timer: focus.timer) + "\(goal as Any)\(more as Any)"
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
@@ -493,7 +494,7 @@ final class AppModel {
         }
         // The home screen widget's blocks (not when hosting unit tests).
         if !options.isUnitTestHost {
-            WidgetSync.write(blocks: blocks, timer: focus.timer, goal: goal, now: Date())
+            WidgetSync.write(blocks: blocks, timer: focus.timer, goal: goal, more: more, now: Date())
         }
     }
 

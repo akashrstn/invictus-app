@@ -61,7 +61,7 @@ struct TabShell: View {
                 .accessibilityHidden(model.focus.isShowing || showingAdd)
 
             if model.focus.isShowing, let timer = model.focus.timer {
-                FocusTimerView(state: timer, actions: focusActions, steps: model.tickedSteps(of: timer.blockId))
+                FocusTimerView(state: timer, actions: focusActions)
                     .accessibilityHidden(showingAdd)
                     // It moves as one: without this a button on its own spring trails behind the rest.
                     .geometryGroup()
@@ -224,6 +224,11 @@ struct TabShell: View {
         .onChange(of: model.gymRequest != nil, initial: true) { _, asked in
             if asked { selection = .gym }
         }
+        .onChange(of: model.wantsGym, initial: true) { _, asked in
+            guard asked else { return }
+            model.wantsGym = false
+            selection = .gym
+        }
         // "Open Invictus capture" (N6 task 6): the + sheet, from the Action button or Control Centre.
         .onReceive(NotificationCenter.default.publisher(for: CaptureIntentBridge.openSheet)) { _ in
             _ = CaptureIntentBridge.consumeOpen()
@@ -247,8 +252,7 @@ struct TabShell: View {
             // The same Done and Not needed as on Today; a timer with no block only stops.
             done: { if let id = focus.timer?.blockId { app.finishBlock(id) } else { focus.done() } },
             notNeeded: { if let id = focus.timer?.blockId { app.removeBlock(id) } else { focus.notNeeded() } },
-            close: { focus.close() },
-            showFilm: { app.showsFilm = $0 }
+            close: { focus.close() }
         )
     }
 

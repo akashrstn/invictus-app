@@ -88,7 +88,7 @@ struct QuickAddIntent: OpenIntent {
 
 /// Where a tap on the card or a widget leads.
 enum CardLink: String {
-    case timer, log, add
+    case timer, log, add, gym
     static let scheme = "invictus"
 
     var url: URL { URL(string: "\(CardLink.scheme)://\(rawValue)")! }

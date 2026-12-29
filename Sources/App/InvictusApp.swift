@@ -55,7 +55,7 @@ struct InvictusApp: App {
                     .environment(model)
                     .modelContainer(model.container)
                     // Gym is always dark, so the clock and the tab bar go dark with it. Unpaired, there is no Gym.
-                    .preferredColorScheme((model.showsDarkTab || (model.showsFilm && model.focus.isShowing)) && model.isPaired ? .dark : forcedScheme)
+                    .preferredColorScheme(model.showsDarkTab && model.isPaired ? .dark : forcedScheme)
             }
         }
     }

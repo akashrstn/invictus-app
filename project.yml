@@ -25,13 +25,7 @@ targets:
     type: application
     platform: iOS
     # Shared/ is compiled into the widget extension too (Live Activity attributes, widget snapshot).
-    # Scenes/ is copied whole: the pages and pictures of the timer's moving pictures (TimerScene.swift).
-    sources:
-      - Sources
-      - Shared
-      - path: Scenes
-        type: folder
-        buildPhase: resources
+    sources: [Sources, Shared]
     dependencies:
       - package: Sentry
         product: Sentry

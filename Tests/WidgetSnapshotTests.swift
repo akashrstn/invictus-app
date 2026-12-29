@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import SwiftData
 @testable import Invictus
@@ -23,29 +24,14 @@ final class WidgetSnapshotTests: XCTestCase {
         ]
     }
 
-    /// Overlaps are cut, short gaps are not shown, and routines do not hold back when he is free.
-    func testTheDayAsOneBar() {
-        var snapshot = WidgetSnapshot.make(items: day, at: at(60))
-        snapshot.ruler = [(180, 480), (0, 30), (20, 40), (50, 150)].map { WidgetSnapshot.Span(start: at($0.0), end: at($0.1), hex: "#A39B92") }
-        let parts = snapshot.parts()
-        XCTAssertEqual(parts.map { $0.start }, [at(0), at(30), at(50), at(150), at(180)])
-        XCTAssertEqual(parts.map { $0.hex == nil }, [false, false, false, true, false])
-        XCTAssertEqual(parts[2].gone(at: at(100)), 0.5, accuracy: 0.001)
-        XCTAssertEqual(snapshot.minutesLeft(at: at(100)), 350)
-        XCTAssertEqual(WidgetPicture.bloom(done: 0, of: 0), "widget-bloom-0")
-        XCTAssertEqual(WidgetPicture.bloom(done: 5, of: 5), "widget-bloom-7")
-        XCTAssertNotEqual(WidgetPicture.bloom(done: 4, of: 5), "widget-bloom-7")
-    }
-
     func testFreeAtLeavesOutRoutines() {
         let now = at(0)
         func one(_ title: String, _ from: Int, _ to: Int, _ place: String) -> WidgetSnapshot.Item {
             var item = item(title, from, to); item.place = place; return item
         }
         let snapshot = WidgetSnapshot.make(items: [one("Lab", 10, 60, "ABCD0001"), one("Teeth", 90, 95, "Routine")], at: now)
-        XCTAssertEqual(snapshot.freeAt(now)?.time, at(60))
-        XCTAssertEqual(snapshot.freeAt(now)?.blocks, 1)
-        XCTAssertNil(snapshot.freeAt(at(61)))
+        XCTAssertEqual(snapshot.beforeFree(at: now).map(\.title), ["Lab"])
+        XCTAssertTrue(snapshot.beforeFree(at: at(61)).isEmpty)
     }
 
     func testCurrentAndNextDuringABlock() {
@@ -208,10 +194,136 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(leaving?.by, at(90))
     }
 
+    func testTheUsualDayLeavesOutTodayAndEmptyDays() {
+        var snapshot = WidgetSnapshot.make(items: [], at: at(0))
+        XCTAssertNil(snapshot.usualFocus(at: at(0)))
+        let today = WidgetDay.start(of: at(0))
+        snapshot.focus = [(-3, 60), (-2, 0), (-1, 93), (0, 600)].map { WidgetSnapshot.FocusDay(day: today.addingTimeInterval($0.0 * 86400), minutes: $0.1) }
+        XCTAssertEqual(snapshot.usualFocus(at: at(0)), 75)
+    }
+
+    func testThePaceToADeadline() {
+        func pace(_ left: Int, _ days: Double) -> String {
+            WidgetSnapshot.Goal(title: "Exam", due: WidgetDay.start(of: at(0)).addingTimeInterval(days * 86400), done: 2, total: 2 + left).pace(from: at(0))
+        }
+        XCTAssertEqual(pace(12, 15), "One a day gets you there 3 days early.")
+        XCTAssertEqual(pace(4, 5), "One a day gets you there 1 day early.")
+        XCTAssertEqual(pace(5, 5), "One a day gets you there in time.")
+        XCTAssertEqual(pace(11, 5), "3 a day gets you there in time.")
+        XCTAssertEqual(pace(1, 0), "It is today. Do what matters most.")
+        XCTAssertEqual(pace(0, 3), "Every card is done.")
+    }
+
+    func testTheBarOfNextUp() {
+        let block = item("A", 10, 40), after = item("B", 70, 90)
+        let waiting = NextBar(block: block, after: after, isOn: false, date: at(0))
+        XCTAssertEqual(waiting.from, 10.0 / 70, accuracy: 0.001)
+        XCTAssertEqual(waiting.width, 30.0 / 70, accuracy: 0.001)
+        XCTAssertEqual(NextBar(block: block, after: item("C", 5, 20), isOn: false, date: at(20)).width, 1, accuracy: 0.001, "it never runs out of its bar")
+        XCTAssertEqual(NextBar(block: block, after: nil, isOn: true, date: at(25)).width, 0.5, accuracy: 0.001)
+        XCTAssertEqual(NextBar(block: block, after: nil, isOn: true, date: at(60)).width, 1, accuracy: 0.001)
+    }
+
+    func testFreeAtShowsThreeBlocksAtMostInsideItsFrame() {
+        for count in 1...6 {
+            let rows = FreeRow.rows((0..<count).map { item("\($0)", $0 * 60, $0 * 60 + ($0 == 0 ? 5 : 55)) }, at: at(0))
+            XCTAssertEqual(rows.count, count > 3 ? 2 : count)
+            XCTAssertEqual(rows.last.map { $0.y + $0.height } ?? 0, count > 3 ? 138 : 156, accuracy: 0.001)
+        }
+    }
+
+    func testTheWayHasOneSpotForEachCardInsideThePicture() {
+        for count in [2, 8, 24] {
+            let spots = PathWay.spots(count)
+            XCTAssertEqual(spots.count, count)
+            XCTAssertTrue(spots.allSatisfy { (0...364).contains($0.x) && (0...170).contains($0.y) })
+        }
+    }
+
+    /// His first page over one day: work until 19:00, then none of it.
+    func testTheFourPlacesFollowTheDay() throws {
+        func at(_ hour: Int, _ minute: Int = 0) throws -> Date { try XCTUnwrap(DayKey.date(day: "2027-01-14", hour: hour, minute: minute)) }
+        func one(_ title: String, _ from: Date, _ minutes: Double, _ area: String) -> WidgetSnapshot.Item {
+            WidgetSnapshot.Item(title: title, start: from, end: from.addingTimeInterval(minutes * 60), areaHex: "#FFFFFF", area: area)
+        }
+        let morning = try at(9)
+        var lab = one("Lab", try at(15), 60, "neutral")
+        lab.fixed = true
+        var day = WidgetSnapshot.make(items: [one("Read", try at(10), 60, "education"), lab, one("Late Work", try at(19, 30), 60, "education")], at: morning)
+        day.goal = WidgetSnapshot.Goal(title: "Exam", due: WidgetDay.start(of: morning).addingTimeInterval(5 * 86400), done: 1, total: 4)
+        day.more = WidgetSnapshot.More(meals: [WidgetSnapshot.Meal(slot: "Lunch", at: try at(13), name: "Soup", note: "")])
+        func page(_ snapshot: WidgetSnapshot?, _ date: Date) -> [HomeWidget] {
+            [HomePlace.top, .left, .right, .bottom].map { $0.widget(snapshot, at: date, travel: 30, book: "A", pages: 9) }
+        }
+        XCTAssertEqual(page(day, morning), [.next, .free, .meal, .path])
+        XCTAssertEqual(page(day, try at(13, 40)), [.next, .free, .meal, .leave(travel: 30)])
+        XCTAssertEqual(page(day, try at(14)), [.next, .free, .petals, .leave(travel: 30)])
+        XCTAssertEqual(page(day, try at(19)), [.rest, .tomorrow, .petals, .reading(book: "A", pages: 9)])
+        XCTAssertNil(day.withoutWork().left(at: try at(19)).first { $0.title == "Late Work" })
+        let climbing = WidgetSnapshot.make(items: [one("Climbing", try at(20), 60, "adventures")], at: morning)
+        XCTAssertEqual(page(climbing, try at(19))[0], .next, "his own evening plans keep their Start")
+        XCTAssertEqual(page(climbing, morning)[3], .reading(book: "A", pages: 9), "no deadline: the book")
+        day.more?.back = WidgetSnapshot.Back(day: WidgetDay.start(of: morning), step: "Open it")
+        XCTAssertEqual(page(day, morning)[0], .back)
+        day.ruler = [WidgetSnapshot.Span(start: morning, end: morning, hex: "#FFFFFF", done: true)]
+        XCTAssertEqual(page(day, morning)[0], .next, "he has begun")
+    }
+
+    func testDoneTodayCountsOnlyWhatIsDone() {
+        var snapshot = WidgetSnapshot.make(items: [], at: at(0))
+        snapshot.ruler = [WidgetSnapshot.Span(start: at(60), end: at(90), hex: "#FFFFFF", done: true, area: "interests"),
+                          WidgetSnapshot.Span(start: at(0), end: at(30), hex: "#FFFFFF", done: true, area: "education"),
+                          WidgetSnapshot.Span(start: at(100), end: at(130), hex: "#FFFFFF", done: false, area: "education")]
+        XCTAssertEqual(snapshot.doneToday(at: at(200)), ["education", "interests"])
+        XCTAssertEqual(snapshot.doneToday(at: at(0) + 2 * 86400), [])
+    }
+
+    func testWhatThePagesTakeFromThePlanner() throws {
+        var rows = PlannerRows()
+        rows.lanes = ["r": PlannerRows.Lane(id: "r", boardId: "interests", title: "Reading"), "l": PlannerRows.Lane(id: "l", boardId: "interests", title: "Learning")]
+        func card(_ id: String, _ board: String, _ lane: String?, _ title: String, _ col: String, _ rank: String) {
+            rows.chunks[id] = PlannerRows.Card(id: id, boardId: board, laneId: lane, title: title, col: col, sortRank: rank)
+        }
+        card("1", "interests", "r", "Up Next (Writer)", "todo", "a")
+        card("2", "interests", "r", "Example Book (Writer)", "doing", "b")
+        card("3", "interests", "l", "Example Course: do the next lesson", "todo", "a")
+        card("4", "adventures", nil, "Climbing", "todo", "a")
+        card("5", "adventures", nil, "Done Already", "done", "b")
+        let now = try XCTUnwrap(DayKey.date(day: "2027-01-14", hour: 9, minute: 0))
+        func meal(_ slot: String, _ at: String, _ state: String) -> PlannedMeal {
+            PlannedMeal(id: slot, day: "2027-01-14", slot: slot, at: at, recipe: "Soup", source: "leftover", state: state)
+        }
+        var meals = MealsPayload.empty
+        meals.days = [MealDay(day: "2027-01-14", meals: [meal("breakfast", "09:30", "ate"), meal("lunch", "13:00", "planned")])]
+        let slot = GymSlot(key: "a", options: ["Row"], sets: 3, repsLow: 6, repsHigh: 8)
+        let gym = GymPayload(splits: [GymSplit(id: "a", name: "Day A", groups: [GymGroup(name: "Back", slots: [slot, slot])])], exercises: [:],
+                             todaySplit: nil, tomorrowSplit: "Day A", session: nil)
+        let more = WidgetSync.more(rows: rows, meals: meals, gym: gym, dates: [SpecialDate(date: "2027-01-15", title: "Birthday")], restart: nil, blocks: [], now: now)
+        XCTAssertEqual(more.book, "Example Book")
+        XCTAssertEqual(more.lessons, [WidgetSnapshot.Lesson(name: "Example Course", step: "Do the next lesson.")])
+        XCTAssertEqual(more.ideas, ["Climbing"])
+        XCTAssertEqual(more.meals.map(\.slot), ["Lunch"])
+        XCTAssertEqual(more.gym?.others, 1)
+        var snapshot = WidgetSnapshot.make(items: [], at: now)
+        snapshot.more = more
+        XCTAssertEqual(more.gym?.day, snapshot.dayAhead(1, from: now))
+        XCTAssertEqual(more.dates.first?.day, snapshot.dayAhead(1, from: now))
+        XCTAssertEqual(WidgetSync.plain("Coursework (40%, by (noon))"), "Coursework")
+        XCTAssertNil(WidgetSnapshot.daily([String](), at: now))
+        XCTAssertEqual(Set((0..<3).map { WidgetSnapshot.daily(["a", "b", "c"], at: now.addingTimeInterval(Double($0) * 86400)) }).count, 3)
+    }
+
+    func testDrawnPathsAreRead() {
+        XCTAssertEqual(Path(svg: "M10 20h30v-5H12z").boundingRect, CGRect(x: 10, y: 15, width: 30, height: 5))
+        XCTAssertEqual(Path(svg: "M0-6l.5.5L0-47").boundingRect, CGRect(x: 0, y: -47, width: 0.5, height: 41.5))
+        XCTAssertEqual(Path(svg: "M0 0c0 0 10 0 10 10s0 10 10 10").currentPoint, CGPoint(x: 20, y: 20))
+    }
+
     func testPagesReadStayInsideTheBook() {
         var log = ReadingLog()
         log.read(-5, of: "A", pages: 100, at: at(0))
-        XCTAssertEqual(log.books["A"], ReadingLog.Book())
+        XCTAssertEqual(log.books["A"]?.page, 0)
+        XCTAssertNil(log.books["A"]?.began)
         log.read(25, of: "A", pages: 100, at: at(0))
         XCTAssertNil(log.books["A"]?.finishDay(pages: 100, at: at(0)), "one day is no pace yet")
         log.read(25, of: "A", pages: 100, at: at(0) + 86400)
@@ -219,6 +331,9 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(book?.finishDay(pages: 100, at: at(0) + 86400), WidgetDay.calendar.date(byAdding: .day, value: 3, to: WidgetDay.start(of: at(0))))
         log.read(500, of: "A", pages: 100, at: at(0) + 86400)
         XCTAssertEqual(log.books["A"]?.page, 100)
+        log.read(0, of: "A", pages: 100, at: at(0) + 86400)
+        log.read(0, of: "A", pages: 100, at: at(0) + 86400)
+        XCTAssertEqual(log.books["A"]?.page, 50, "the last tap is taken back, once")
     }
 
     /// His day runs from 04:00: a block at 00:30 is still tonight's.

@@ -88,6 +88,7 @@ struct CardNumber: View {
 struct CardBody: View {
     let card: CardState
     let isOver: Bool
+    let barColour: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -128,7 +129,7 @@ struct CardBody: View {
                 case .steps: CardSteps(done: card.step - 1, count: card.steps, colour: CardInk.colour(card.light, .main))
                 // It has not begun, so there is no time gone to show.
                 case .due: EmptyView()
-                case .block, .rest: CardStretch(from: card.startedAt, to: card.endsAt, isOver: isOver, light: card.light)
+                case .block, .rest: CardTicks(from: card.startedAt, to: card.endsAt, isOver: isOver, colour: barColour)
                 }
             }
         }
@@ -152,7 +153,7 @@ struct LiveCardView: View {
                     .frame(maxWidth: 124, alignment: .trailing)
             }
             .frame(height: 36)
-            CardBody(card: card, isOver: isOver)
+            CardBody(card: card, isOver: isOver, barColour: .white)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
@@ -178,5 +179,10 @@ enum CardTime {
         let hours = minutes / 60, rest = minutes % 60
         if hours == 0 { return "\(rest) Min" }
         return rest == 0 ? "\(hours) Hr" : "\(hours) Hr \(rest) Min"
+    }
+
+    /// "45 Min", "1 Hr 20": where room is short.
+    static func short(_ minutes: Int) -> String {
+        minutes < 60 || minutes % 60 == 0 ? length(minutes) : "\(minutes / 60) Hr \(minutes % 60)"
     }
 }

@@ -24,6 +24,10 @@ struct WidgetSnapshot: Codable, Equatable {
         var isPrivate: Bool? = nil
         /// It has a fixed time, so he may have to leave for it (nil in older snapshots).
         var fixed: Bool? = nil
+        /// False for a shift, a lecture or a meal, which have no timer to start.
+        var starts: Bool? = nil
+        /// BlockArea's name: the widgets have a colour of their own for each.
+        var area: String? = nil
 
         /// The last moment it can be on now.
         var staysUntil: Date {
@@ -42,16 +46,18 @@ struct WidgetSnapshot: Codable, Equatable {
     var later: [Item]? = nil
     /// Every block of the day it was written on, done ones too, for the ruler.
     var ruler: [Span]? = nil
-    /// How many of the ruler's blocks are done (nil in older snapshots).
-    var done: Int? = nil
     /// Minutes of focus done, by day: the phone keeps today's blocks only, so the week builds up here.
     var focus: [FocusDay]? = nil
     var goal: Goal? = nil
+    var more: More? = nil
 
     struct Span: Codable, Equatable {
         var start: Date
         var end: Date
         var hex: String
+        /// nil in older snapshots.
+        var done: Bool? = nil
+        var area: String? = nil
     }
 
     /// From the day's blocks not yet finished (any order): the one on at `date`, the one next, and all

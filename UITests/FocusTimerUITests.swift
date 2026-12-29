@@ -10,7 +10,7 @@ final class FocusTimerUITests: XCTestCase {
 
     func testStartExtendAndDone() {
         let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20", "-timerScene", "dial"]
+        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
         app.launch()
 
         // The big card has Start: "block.<id>.start".
@@ -95,37 +95,6 @@ final class FocusTimerUITests: XCTestCase {
         notNeeded.tap()
         XCTAssertTrue(screen.waitForNonExistence(timeout: 20))
         XCTAssertTrue(app.buttons[lunch].waitForNonExistence(timeout: 20), "lunch is still on the day")
-    }
-
-    /// The moving picture in place of the dial: the time left is read out, +25 adds, and its menu changes
-    /// it to the dial and back.
-    func testMovingPicture() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fixtureServer", "-resetState", "-fixtureClock", "08:20"]
-        app.launch()
-        let start = PerfUITests.timerButton(in: app)
-        XCTAssertTrue(start.waitForExistence(timeout: 20))
-        start.tap()
-
-        let clock = app.descendants(matching: .any)["timer.clock"]
-        XCTAssertTrue(clock.waitForExistence(timeout: 20))
-        let before = Int(clock.value as? String ?? "") ?? -1
-        XCTAssertGreaterThan(before, 0)
-        app.buttons["timer.plus25"].tap()
-        let more = NSPredicate { _, _ in (Int(clock.value as? String ?? "") ?? 0) >= before + 24 }
-        expectation(for: more, evaluatedWith: clock)
-        waitForExpectations(timeout: 20)
-
-        app.buttons["timer.more"].tap()
-        let look = app.buttons["Timer Look"].firstMatch
-        XCTAssertTrue(look.waitForExistence(timeout: 20))
-        look.tap()
-        let dial = app.buttons["Dial"].firstMatch
-        XCTAssertTrue(dial.waitForExistence(timeout: 20))
-        dial.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer.clock"].waitForExistence(timeout: 20))
-        app.buttons["timer.close"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer.screen"].waitForNonExistence(timeout: 20))
     }
 
     /// Lunch (15:15 to 15:45) ended at 17:10, into the gym at 17:00: pushing everything back moves the
