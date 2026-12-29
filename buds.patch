@@ -49,7 +49,7 @@ index f162b2c..6699518 100644
          presetID = try values.decodeIfPresent(String.self, forKey: .presetID) ?? presetID
          if let decoded = try values.decodeIfPresent([RecoverableRecord<EQPreset>].self, forKey: .customPresets) {
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..4360805 100644
+index 4a00a72..3f0c29b 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -87,6 +87,31 @@ index 4a00a72..4360805 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
+@@ -191,3 +219,24 @@ struct HomeDevicePresentation: Equatable {
+         }
+     }
+ }
++
++// Buds: each listening mode remembers the earbuds' own three-band EQ (bass, mid, treble).
++extension AppStore {
++    private static let modeEQKey = "buds.modeEQ"
++    var rememberedModeEQ: [String: [Double]] {
++        get { UserDefaults.standard.dictionary(forKey: Self.modeEQKey) as? [String: [Double]] ?? [:] }
++        set { UserDefaults.standard.set(newValue, forKey: Self.modeEQKey) }
++    }
++
++    func rememberEQ(index: Int, value: Double) {
++        var bands = rememberedModeEQ[String(saved.currentMode)] ?? saved.eq
++        guard bands.indices.contains(index) else { return }
++        bands[index] = value
++        rememberedModeEQ[String(saved.currentMode)] = bands
++    }
++
++    func applyRememberedEQ(for mode: Int) {
++        guard let bands = rememberedModeEQ[String(mode)], bands.count == saved.eq.count else { return }
++        for (index, value) in bands.enumerated() where saved.eq[index] != value { setEQ(index, value: value) }
++    }
++}
 diff --git a/ios/Earshot/Models/AppStore+Integration.swift b/ios/Earshot/Models/AppStore+Integration.swift
 index e99aca5..21276f0 100644
 --- a/ios/Earshot/Models/AppStore+Integration.swift
@@ -108,6 +133,42 @@ index e99aca5..21276f0 100644
          case .localPreset(let id):
              guard presets.contains(where: { $0.id == id }) else { throw RuleExecutionError.failed("That local EQ preset was removed. Update the Shortcut.") }
              saved.proEnabled = true; choosePreset(id)
+diff --git a/ios/Earshot/Models/AppStore.swift b/ios/Earshot/Models/AppStore.swift
+index b2052eb..cddccdc 100644
+--- a/ios/Earshot/Models/AppStore.swift
++++ b/ios/Earshot/Models/AppStore.swift
+@@ -294,7 +294,7 @@ import Combine
+         if saved.demo { saved.eq[index] = value }
+         else if supports(1, 7), !profile.unsupported {
+             let range = eqRanges[UInt8(index)] ?? -10...10
+-            do { send(try BoseCommands.setEQ(band: UInt8(index), value: min(range.upperBound, max(range.lowerBound, Int(value))))) } catch { message = error.localizedDescription }
++            do { send(try BoseCommands.setEQ(band: UInt8(index), value: min(range.upperBound, max(range.lowerBound, Int(value))))); rememberEQ(index: index, value: value) } catch { message = error.localizedDescription }
+         }
+     }
+     func setSetting(_ key: String, value: Bool, function: UInt8) {
+@@ -499,7 +499,9 @@ import Combine
+             }
+         case (31, 3):
+             if let index = data.first, index == 255 || Int(index) < (modesCapabilities?.totalModes ?? 255) {
++                let changed = saved.currentMode != Int(index)
+                 saved.currentMode = Int(index); valid = true
++                if changed { applyRememberedEQ(for: Int(index)) }
+                 if !supports(31, 10), let mode = liveModes[Int(index)] { saved.noise = noiseState(mode.settings) }
+             } else if wasWrite { send(BoseCommands.get(BmapAddress(31, 3))) }
+         case (31, 6):
+@@ -646,6 +648,12 @@ import Combine
+     private func notifyBattery() {
+         guard !saved.demo, let battery, saved.batteryAlert > 0 else { return }
+         let identity = bluetooth.connectedDeviceID?.uuidString ?? "current-headphones"
++        // Buds: warn when EITHER earbud reaches the threshold, not only the average.
++        if let low = batteries.filter({ ["Left", "Right"].contains($0.key) }).min(by: { $0.value < $1.value }) {
++            let name = "\(liveDeviceName) (\(low.key.lowercased()) earbud)"
++            Task { await notifications.reportBattery(deviceID: identity, name: name, percent: low.value, threshold: saved.batteryAlert, isCharging: charging) }
++            return
++        }
+         Task { await notifications.reportBattery(deviceID: identity, name: liveDeviceName, percent: battery, threshold: saved.batteryAlert, isCharging: charging) }
+     }
+     private func startBatteryFallback() {
 diff --git a/ios/Earshot/Resources/Info.plist b/ios/Earshot/Resources/Info.plist
 index 8b208c7..19f7f5e 100644
 --- a/ios/Earshot/Resources/Info.plist
