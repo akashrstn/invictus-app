@@ -56,6 +56,29 @@ final class DayTimesUITests: XCTestCase {
         waitFor("exists == true AND value == '09:40'", app.buttons["times.wake"])
     }
 
+    /// In the evening the sheet set this morning's waking, and tomorrow stayed as it was.
+    func testInTheEveningWakeUpSetsTomorrow() {
+        let app = launch(at: "18:29")
+        let wake = app.buttons["times.wake"]
+        XCTAssertTrue(wake.waitForExistence(timeout: 30))
+        waitFor("value BEGINSWITH '08:00, '", wake)
+        wake.tap()
+        XCTAssertTrue(app.staticTexts["screen.dayTime"].waitForExistence(timeout: 20))
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "09")
+        let set = app.buttons["dayTime.set"]
+        waitFor("label ENDSWITH '09:00'", set)
+        waitFor("label CONTAINS 'Tonight, 9 Hr'", app.staticTexts["dayTime.line"])
+        set.tap()
+        waitFor("value BEGINSWITH '09:00, '", wake)
+
+        // This morning's can still be put right.
+        wake.tap()
+        let days = app.segmentedControls["dayTime.day"]
+        XCTAssertTrue(days.waitForExistence(timeout: 20))
+        days.buttons.element(boundBy: 0).tap()
+        waitFor("label ENDSWITH '08:00'", set)
+    }
+
     func testAnEarlierBedtimeAsksWhatGoes() {
         let app = launch(at: "13:00")
         let sleep = app.buttons["times.sleep"]

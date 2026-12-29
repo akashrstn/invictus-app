@@ -34,7 +34,7 @@ struct DayRuler: View {
                 strip(from: from, to: to)
                 foot(book, from: from, to: to)
             }
-            .modifier(EditsDayTime(day: day, now: now, book: book, editing: $editing))
+            .modifier(EditsDayTime(day: day, now: now, book: book, wakeDay: DayTimes.wakeDay(on: day, now: now), editing: $editing))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("times.card")
         }
@@ -84,8 +84,12 @@ struct DayRuler: View {
     private func foot(_ book: DayTimes, from: Date, to: Date) -> some View {
         let palette = Tokens.Palette.for(scheme)
         let tappable = book.isSupported && !quiet
+        // Tomorrow's from noon, with its weekday: the one a tap sets.
+        let wakeDay = book.isSupported ? DayTimes.wakeDay(on: day, now: now) : day
+        let wakeName = wakeDay == day ? nil : TodayView.weekday(dayKey: wakeDay)
         return HStack(spacing: Tokens.Space.s2) {
-            time(.wake, "Up", book.wake(day) ?? (book.isSupported ? nil : TimelineLayout.clock(from)), tappable: tappable, palette: palette)
+            time(.wake, "Up", book.wake(wakeDay) ?? (book.isSupported ? nil : TimelineLayout.clock(from)), date: wakeName,
+                 shortDate: wakeName.map { String($0.prefix(3)) }, tappable: tappable, palette: palette)
             Spacer(minLength: 0)
             Text("\(Text("\(left)").foregroundStyle(palette.ink).fontWeight(.semibold)) Left")
                 .scaledFont(Tokens.Text.sm, relativeTo: .subheadline, digits: true)

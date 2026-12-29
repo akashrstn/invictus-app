@@ -87,6 +87,15 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(times().sleepMinutes(after: "2027-03-27"), 420)
     }
 
+    func testFromNoonWakeUpIsTomorrows() {
+        XCTAssertEqual(DayTimes.wakeDay(on: day, now: at(day, 11, 59)), day)
+        XCTAssertEqual(DayTimes.wakeDay(on: day, now: at(day, 12)), "2027-01-13")
+        XCTAssertEqual(DayTimes.wakeDay(on: day, now: at(day, 18, 29)), "2027-01-13")
+        // Past midnight, and a next day opened the evening before, whose waking is still to come.
+        XCTAssertEqual(DayTimes.wakeDay(on: day, now: at(day, 1)), "2027-01-13")
+        XCTAssertEqual(DayTimes.wakeDay(on: "2027-01-13", now: at(day, 21)), "2027-01-13")
+    }
+
     func testTheSleepLineNamesTheNight() {
         let tomorrow = "2027-01-13"
         let book = times([day: .init(sleep: "23:30")])

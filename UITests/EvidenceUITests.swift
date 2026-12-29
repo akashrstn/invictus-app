@@ -121,6 +121,24 @@ final class EvidenceUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Wake Up in the evening: tomorrow's, on the sheet and then on Today.
+    func testWakeTomorrow() {
+        for scheme in ["light", "dark"] {
+            let app = launch(clock: "18:29", scheme: scheme, extra: ["-fixtureDayTimes"])
+            let wake = app.buttons["times.wake"]
+            guard wake.waitForExistence(timeout: 20) else { return XCTFail("no wake time") }
+            wake.tap()
+            guard app.buttons["dayTime.set"].waitForExistence(timeout: 10) else { return XCTFail("no sheet") }
+            app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "09")
+            Thread.sleep(forTimeInterval: 1)
+            shot("wt1-sheet-\(scheme)")
+            app.buttons["dayTime.set"].tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("wt2-today-\(scheme)")
+            app.terminate()
+        }
+    }
+
     /// Back after some quiet days, in the gap before the gym.
     func testWelcomeBack() {
         for scheme in ["light", "dark"] {
