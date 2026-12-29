@@ -11971,10 +11971,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..516150c 100644
+index 728afa8..c245709 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,130 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,133 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -12037,6 +12037,9 @@ index 728afa8..516150c 100644
 +        for _ in 0..<3 where !added {
 +            XCUIDevice.shared.press(.home); sleep(2)
 +            guard icon.waitForExistence(timeout: 10) else { continue }
++            // On a fresh simulator the icon can sit on the second Home Screen page.
++            for _ in 0..<3 where !icon.isHittable { sb.swipeLeft(); sleep(1) }
++            guard icon.isHittable else { shot("18x-icon-not-visible"); continue }
 +            icon.press(forDuration: 1.6)
 +            let medium = sb.buttons["Medium-sized widget"]
 +            if medium.waitForExistence(timeout: 5) { medium.tap(); added = true } else { shot("18x-icon-menu") }
