@@ -91,6 +91,13 @@ struct DayTimes: Equatable {
             && OpenDay.shown(setting: setting, wake: after, now: now) != day
     }
 
+    /// The day whose waking "Wake Up" on Today is about. From noon today's is behind him, and what he
+    /// sets then is tomorrow's (Akash, 29 Dec 2026: he set 09:00 in the evening and tomorrow stayed at 08:00).
+    static func wakeDay(on day: String, now: Date) -> String {
+        guard let noon = DayKey.date(day: day, hour: 12, minute: 0), now >= noon else { return day }
+        return DayKey.key(day, addingDays: 1)
+    }
+
     // MARK: - Hours of sleep
 
     /// The minutes between going to bed at the end of `day` and waking on the next one. Nil when a

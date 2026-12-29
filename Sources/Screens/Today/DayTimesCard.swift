@@ -116,22 +116,69 @@ struct EditsDayTime: ViewModifier {
     let day: String
     let now: Date
     let book: DayTimes
+    /// The day whose waking is set, when that is not `day`'s own; the sheet then offers both.
+    var wakeDay: String? = nil
     @Binding var editing: ActionDraft.DayTimeField?
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         content.sheet(item: $editing) { field in
-            DayTimeSheet(day: day, field: field, now: now, book: book) { time in
+            DayTimeChoice(days: days(field), field: field, now: now, book: book) { time, day in
                 editing = nil
                 Haptics.play(.done)
-                let early = field == .sleep ? DayTimes.earlyName(day: day, sleep: time, wake: book.wake(day)) : nil
-                let line = time.map { "\(field.title) Set to \($0)" + (early.map { ", \($0)" } ?? "") } ?? "\(field.title) Back to the Usual Time"
+                let name = field == .sleep ? DayTimes.earlyName(day: day, sleep: time, wake: book.wake(day))
+                    : day == self.day ? nil : TodayView.weekday(dayKey: day)
+                let line = (time.map { "\(field.title) Set to \($0)" } ?? "\(field.title) Back to the Usual Time") + (name.map { ", \($0)" } ?? "")
                 model.setDayTimes([field: time], day: day, line: line)
             }
             .presentationDetents([.fraction(0.6), .large])
             .presentationDragIndicator(.visible)
         }
     }
+
+    private func days(_ field: ActionDraft.DayTimeField) -> [String] {
+        guard field == .wake, let wakeDay, wakeDay != day else { return [day] }
+        return [day, wakeDay]
+    }
+}
+
+/// The time picker, and over it which day it is for when there are two; the later one comes first to hand.
+private struct DayTimeChoice: View {
+    let days: [String]
+    let field: ActionDraft.DayTimeField
+    let now: Date
+    let book: DayTimes
+    let onSet: (String?, String) -> Void
+    @State private var day: String
+
+    init(days: [String], field: ActionDraft.DayTimeField, now: Date, book: DayTimes, onSet: @escaping (String?, String) -> Void) {
+        self.days = days
+        self.field = field
+        self.now = now
+        self.book = book
+        self.onSet = onSet
+        _day = State(initialValue: days.last ?? "")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if days.count > 1 {
+                Picker("Day", selection: $day) {
+                    ForEach(days, id: \.self) { Text(TodayView.weekday(dayKey: $0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.top, Tokens.Space.s6)
+                .accessibilityIdentifier("dayTime.day")
+            }
+            // Its wheels start at the day's own time.
+            DayTimeSheet(day: day, field: field, now: now, book: book) { onSet($0, day) }
+                .id(day)
+        }
+        .background(Tokens.Palette.for(scheme).paper.ignoresSafeArea())
+    }
+
+    @Environment(\.colorScheme) private var scheme
 }
 
 /// A large control: what it is, over the time.
