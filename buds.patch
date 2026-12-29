@@ -16,10 +16,10 @@ index f804c12..cd14ea3 100644
      var body: some Scene {
          WindowGroup {
 diff --git a/ios/Earshot/App/EarshotIntents.swift b/ios/Earshot/App/EarshotIntents.swift
-index 8b02c1b..1f65dc5 100644
+index 8b02c1b..7011068 100644
 --- a/ios/Earshot/App/EarshotIntents.swift
 +++ b/ios/Earshot/App/EarshotIntents.swift
-@@ -47,17 +47,42 @@ struct EarshotRuleQuery: EntityQuery {
+@@ -47,17 +47,44 @@ struct EarshotRuleQuery: EntityQuery {
  }
  
  enum EarshotListeningDestination: String, AppEnum, Codable {
@@ -53,6 +53,8 @@ index 8b02c1b..1f65dc5 100644
 +    init() {}
 +    init(target: EarshotListeningDestination) { self.target = target }
 +    @MainActor func perform() async throws -> some IntentResult {
++        // Which process ran it, for the simulator check and for Tools.
++        EarshotShared.defaults?.set("\(BudsBackground.runner == nil ? "widget" : "app") \(target.rawValue)", forKey: "buds.lastControlRun")
 +        if let runner = BudsBackground.runner { await runner(target) }
 +        else { try EarshotShared.request(target.requestPayload) }
 +        return .result()
@@ -67,7 +69,7 @@ index 8b02c1b..1f65dc5 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -68,8 +93,8 @@ struct CycleListeningModeIntent: AppIntent {
+@@ -68,8 +95,8 @@ struct CycleListeningModeIntent: AppIntent {
  /// app. Keep target membership in both app and widget extension, as Apple requires:
  /// https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system
  struct OpenEarshotListeningIntent: OpenIntent {
@@ -78,7 +80,7 @@ index 8b02c1b..1f65dc5 100644
      static var isDiscoverable = false
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
-@@ -84,24 +109,24 @@ struct OpenEarshotListeningIntent: OpenIntent {
+@@ -84,24 +111,24 @@ struct OpenEarshotListeningIntent: OpenIntent {
  }
  
  struct QuietModeIntent: AppIntent {
@@ -109,7 +111,7 @@ index 8b02c1b..1f65dc5 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -116,8 +141,8 @@ struct SetListeningModeIntent: AppIntent {
+@@ -116,8 +143,8 @@ struct SetListeningModeIntent: AppIntent {
      }
  }
  struct SetNoiseLevelIntent: AppIntent {
@@ -120,7 +122,7 @@ index 8b02c1b..1f65dc5 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -126,8 +151,8 @@ struct SetNoiseLevelIntent: AppIntent {
+@@ -126,8 +153,8 @@ struct SetNoiseLevelIntent: AppIntent {
      func perform() async throws -> some IntentResult { try EarshotShared.request(.noiseLevel(level)); return .result() }
  }
  struct SetHardwareEQIntent: AppIntent {
@@ -131,7 +133,7 @@ index 8b02c1b..1f65dc5 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -138,18 +163,18 @@ struct SetHardwareEQIntent: AppIntent {
+@@ -138,18 +165,18 @@ struct SetHardwareEQIntent: AppIntent {
      func perform() async throws -> some IntentResult { try EarshotShared.request(.hardwareEQ(bass: bass, mid: mid, treble: treble)); return .result() }
  }
  struct ApplyLocalPresetIntent: AppIntent {
@@ -155,7 +157,7 @@ index 8b02c1b..1f65dc5 100644
      static var openAppWhenRun = true
      @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
      static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-@@ -161,16 +186,16 @@ struct RunListeningRuleIntent: AppIntent {
+@@ -161,16 +188,16 @@ struct RunListeningRuleIntent: AppIntent {
  /// Native foreground equivalents of upstream headset actions. iOS owns global
  /// assistant-button dispatch; these actions can be placed in user-created Shortcuts.
  struct CycleLocalEQIntent: AppIntent {
@@ -11126,10 +11128,10 @@ index cf09dd3..aca4edb 100644
  }
  extension View {
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..c8436cd 100644
+index d4cbfa7..a21ed69 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
-@@ -5,95 +5,149 @@ struct HomeView: View {
+@@ -5,95 +5,150 @@ struct HomeView: View {
      @Environment(\.earshotPalette) private var palette
      @State private var switchingHeadphones = false
      private var devicePresentation: HomeDevicePresentation { store.homeDevicePresentation }
@@ -11324,6 +11326,7 @@ index d4cbfa7..c8436cd 100644
 +            }
 +            HStack {
 +                Text(store.switchingMode != nil ? "Switching\u{2026}" : "Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
++                if ProcessInfo.processInfo.arguments.contains("--uitesting") { Text(EarshotShared.defaults?.string(forKey: "buds.lastControlRun") ?? "none").font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("lastControlRun") }
 +                Spacer()
 +                NavigationLink { ModesView() } label: { Label("New mode", systemImage: "plus.circle") }.font(.footnote.weight(.semibold)).accessibilityIdentifier("homeCreateMode")
 +            }
@@ -11355,7 +11358,7 @@ index d4cbfa7..c8436cd 100644
      }
  }
  
-@@ -144,3 +198,54 @@ private struct HomeHeadphoneSwitcher: View {
+@@ -144,3 +199,54 @@ private struct HomeHeadphoneSwitcher: View {
          .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
      }
  }
@@ -11959,10 +11962,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..bbbab86 100644
+index 728afa8..3ddb888 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,112 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,126 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -12035,9 +12038,21 @@ index 728afa8..bbbab86 100644
 +        // The widget's Aware button must switch in the background: Buds stays closed.
 +        let aware = sb.buttons["Aware"]
 +        if aware.waitForExistence(timeout: 5) {
-+            aware.tap(); sleep(4)
++            aware.tap()
++            let tile = sb.icons.matching(identifier: "Buds").allElementsBoundByIndex.first { ($0.value as? String) == "Widget" && !$0.frame.isEmpty }
++            let updated = tile?.staticTexts["Aware"].waitForExistence(timeout: 15) ?? false
++            XCTAssertTrue(updated, "The widget did not show Aware within 15 s of its button")
 +            XCTAssertNotEqual(app.state, .runningForeground, "The widget opened Buds instead of switching in the background")
 +            shot("19b-after-widget-aware")
++            // Cold start: Buds not running at all.
++            app.terminate()
++            let immersion = sb.buttons["Immersion"]
++            if immersion.waitForExistence(timeout: 5) {
++                immersion.tap()
++                let cold = tile?.staticTexts["Immersion"].waitForExistence(timeout: 20) ?? false
++                XCTAssertTrue(cold, "With Buds closed, the widget did not show Immersion within 20 s")
++                shot("19c-after-widget-immersion-cold")
++            }
 +        } else { shot("19x-no-aware-button") }
 +        let frame = sb.frame, origin = sb.coordinate(withNormalizedOffset: .zero)
 +        origin.withOffset(CGVector(dx: frame.width * 0.98, dy: max(2, frame.height * 0.01)))
@@ -12062,7 +12077,9 @@ index 728afa8..bbbab86 100644
 +        sleep(2); shot("20-control-centre")
 +        app.activate()
 +        let current = app.staticTexts["currentMode"]
-+        if current.waitForExistence(timeout: 8) { XCTAssertTrue(current.label.contains("Aware"), "Expected Aware after the widget button, got \(current.label)") }
++        if current.waitForExistence(timeout: 8) { XCTAssertTrue(current.label.contains("Immersion"), "Expected Immersion after the widget buttons, got \(current.label)") }
++        let ran = app.staticTexts["lastControlRun"]
++        if ran.waitForExistence(timeout: 3) { XCTAssertTrue(ran.label.hasPrefix("app"), "The button ran in: \(ran.label)") }
 +        sleep(1); shot("22-app-after-widget-aware")
 +    }
 +
