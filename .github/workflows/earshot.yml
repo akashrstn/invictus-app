@@ -108,4 +108,8 @@ jobs:
           python3 make-source.py "$VERSION" Buds.ipa "$GITHUB_REPOSITORY" > source.json
           gh release create "earshot-$VERSION" Buds.ipa Earshot-plain.ipa source.json --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Buds $VERSION (test build, with plain Earshot fallback)" --notes-file README.md
+          # One fixed address for SideStore, so new builds show up as updates.
+          gh release view earshot-source >/dev/null 2>&1 || gh release create earshot-source --prerelease --latest=false \
+            --title "Buds: SideStore source" --notes "Add the source.json in this release to SideStore once. It always points to the newest Buds build."
+          gh release upload earshot-source source.json --clobber
           gh release list --limit 5

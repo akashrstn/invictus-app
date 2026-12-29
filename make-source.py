@@ -7,7 +7,7 @@ bundle = "io.github.akashrstn.earshot"
 print(json.dumps({
     "name": "Buds (test build)",
     "identifier": bundle + ".source",
-    "sourceURL": f"{release}/source.json",
+    "sourceURL": f"https://github.com/{repo}/releases/download/earshot-source/source.json",
     "apps": [{
         "name": "Buds",
         "bundleIdentifier": bundle,
