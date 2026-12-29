@@ -1,0 +1,100 @@
+name: earshot
+
+# Builds bdupreez/earshot-ios (MIT) at a fixed commit with earshot.patch, for SideStore.
+on:
+  push:
+    branches: ['claude/project-thread-x6rtdz']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earshot
+  cancel-in-progress: true
+
+env:
+  UPSTREAM: e1609320cc4a2872b124b5cd62b2e35491523e87
+  VERSION: 0.2.${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps: &setup
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bdupreez/earshot-ios
+          ref: ${{ env.UPSTREAM }}
+          path: src
+      - name: Patch and Xcode
+        run: |
+          git -C src apply ../earshot.patch
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+      - name: Archive (unsigned)
+        if: github.job == 'build'
+        run: |
+          set -o pipefail
+          xcodebuild archive -project src/ios/Earshot.xcodeproj -scheme Earshot -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/Earshot.xcarchive -derivedDataPath build/DD \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > build.log 2>&1 \
+            || { grep -E "error:" build.log | sort -u | head -40; tail -n 20 build.log; exit 1; }
+      - name: Package ipa
+        if: github.job == 'build'
+        run: |
+          mkdir Payload
+          cp -R build/Earshot.xcarchive/Products/Applications/Earshot.app Payload/
+          app=Payload/Earshot.app; ext=$app/PlugIns/EarshotWidget.appex
+          # An ad hoc signature carries the App Group request, so SideStore knows to ask for it.
+          codesign -f -s - --entitlements src/ios/EarshotWidget/EarshotWidget.entitlements "$ext"
+          codesign -f -s - --entitlements src/ios/Earshot/Resources/Earshot.entitlements "$app"
+          codesign -d --entitlements - "$app"; codesign -d --entitlements - "$ext"
+          codesign --verify --deep "$app"
+          for p in "$app" "$ext"; do plutil -p "$p/Info.plist" | grep -E "CFBundleIdentifier|ShortVersion|MinimumOS"; done
+          lipo -archs "$app/Earshot"; test -f "$app/LICENSE.txt"
+          zip -qry Earshot.ipa Payload && ls -l Earshot.ipa && shasum -a 256 Earshot.ipa
+      - uses: actions/upload-artifact@v4
+        if: github.job == 'build'
+        with:
+          name: ipa
+          path: Earshot.ipa
+          if-no-files-found: error
+      - name: Unit tests
+        if: github.job == 'test'
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          print(next(x['udid'] for r in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[r] if x['name'].startswith('iPhone')))")
+          xcodebuild test -project src/ios/Earshot.xcodeproj -scheme Earshot -destination "platform=iOS Simulator,id=$id" \
+            -derivedDataPath build/DD -only-testing:EarshotTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > test.log 2>&1 && ok=0 || ok=1
+          grep -E "error:|Test Case .*(failed|skipped)|(GattFraming|SignedGroup).*passed|Executed [0-9]+ test|\*\* " test.log | sort -u | cut -c1-400 | head -60
+          exit $ok
+
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps: *setup
+
+  release:
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
+      - name: Publish as a pre-release, so Invictus stays the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 make-source.py "$VERSION" Earshot.ipa "$GITHUB_REPOSITORY" > source.json
+          gh release create "earshot-$VERSION" Earshot.ipa source.json --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Earshot $VERSION (test build)" --notes-file README.md
+          gh release list --limit 5
