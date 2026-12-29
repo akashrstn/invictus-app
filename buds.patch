@@ -49,7 +49,7 @@ index f162b2c..6699518 100644
          presetID = try values.decodeIfPresent(String.self, forKey: .presetID) ?? presetID
          if let decoded = try values.decodeIfPresent([RecoverableRecord<EQPreset>].self, forKey: .customPresets) {
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..92b1f9f 100644
+index 4a00a72..c03057f 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -87,7 +87,7 @@ index 4a00a72..92b1f9f 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
-@@ -191,3 +219,61 @@ struct HomeDevicePresentation: Equatable {
+@@ -191,3 +219,85 @@ struct HomeDevicePresentation: Equatable {
          }
      }
  }
@@ -144,6 +144,30 @@ index 4a00a72..92b1f9f 100644
 +    }
 +}
 +
++// Buds: switching modes. Show the tapped mode straight away, confirm it by reading
++// the current mode back, retry once, then show the true mode or say it failed.
++extension AppStore {
++    func beginModeSwitch(to index: Int) {
++        switchingMode = index; modeSwitchAttempt += 1
++        let attempt = modeSwitchAttempt
++        send(BoseCommands.selectMode(index: UInt8(index)))
++        Task { @MainActor [weak self] in
++            for round in 0..<2 {
++                try? await Task.sleep(nanoseconds: 1_500_000_000)
++                guard let self, self.modeSwitchAttempt == attempt, self.switchingMode == index else { return }
++                self.send(BoseCommands.readCurrentMode)
++                try? await Task.sleep(nanoseconds: 1_000_000_000)
++                guard self.modeSwitchAttempt == attempt, self.switchingMode == index else { return }
++                if round == 0 { self.send(BoseCommands.selectMode(index: UInt8(index))) }
++            }
++            guard let self, self.modeSwitchAttempt == attempt, self.switchingMode == index else { return }
++            self.switchingMode = nil
++            let name = self.saved.modes.first { $0.id == index }?.name ?? "that mode"
++            self.message = "The earbuds didn't switch to \(name). They are still in \(self.modeName)."
++        }
++    }
++}
++
 +struct PendingModeSave: Equatable {
 +    let id: Int
 +    let name: String
@@ -171,18 +195,29 @@ index e99aca5..21276f0 100644
              guard presets.contains(where: { $0.id == id }) else { throw RuleExecutionError.failed("That local EQ preset was removed. Update the Shortcut.") }
              saved.proEnabled = true; choosePreset(id)
 diff --git a/ios/Earshot/Models/AppStore.swift b/ios/Earshot/Models/AppStore.swift
-index b2052eb..d44fd9c 100644
+index b2052eb..adb030b 100644
 --- a/ios/Earshot/Models/AppStore.swift
 +++ b/ios/Earshot/Models/AppStore.swift
-@@ -77,6 +77,7 @@ import Combine
+@@ -77,6 +77,9 @@ import Combine
      private var refusedFunctions: Set<BmapAddress> = []
      private var requestedModeDetails: Set<UInt8> = []
      private var modeDetailReadsRefused = false
-+    var pendingModeSave: PendingModeSave?
++    @Published var pendingModeSave: PendingModeSave?
++    @Published var switchingMode: Int?
++    var modeSwitchAttempt = 0
      private var pendingWrites: Set<BmapAddress> = []
      private var eqRanges: [UInt8: ClosedRange<Int>] = [:]
      private var subscribed = false
-@@ -294,7 +295,7 @@ import Combine
+@@ -271,7 +274,7 @@ import Combine
+     func selectMode(_ index: Int) {
+         guard connected, (0...254).contains(index), let mode = saved.modes.first(where: { $0.id == index && $0.configured }) else { return }
+         if saved.demo { saved.currentMode = index; saved.noise = mode.noise }
+-        else if supports(31, 3), !profile.unsupported { send(BoseCommands.selectMode(index: UInt8(index))) }
++        else if supports(31, 3), !profile.unsupported { beginModeSwitch(to: index) }
+     }
+     func changeNoise(_ noise: NoiseState) {
+         guard connected, noise.level.isFinite, (0...10).contains(noise.level), (0...2).contains(noise.spatial) else { return }
+@@ -294,7 +297,7 @@ import Combine
          if saved.demo { saved.eq[index] = value }
          else if supports(1, 7), !profile.unsupported {
              let range = eqRanges[UInt8(index)] ?? -10...10
@@ -191,7 +226,7 @@ index b2052eb..d44fd9c 100644
          }
      }
      func setSetting(_ key: String, value: Bool, function: UInt8) {
-@@ -337,8 +338,20 @@ import Combine
+@@ -337,8 +340,20 @@ import Combine
          if saved.demo {
              if let i = saved.modes.firstIndex(where: { $0.id == mode.id }) { saved.modes[i] = mode; saved.modes[i].configured = true }
          } else if canEditMode(mode.id), let raw = liveModes[mode.id] {
@@ -214,17 +249,18 @@ index b2052eb..d44fd9c 100644
          }
      }
      func resetMode(_ id: Int) {
-@@ -499,7 +512,9 @@ import Combine
+@@ -499,7 +514,10 @@ import Combine
              }
          case (31, 3):
              if let index = data.first, index == 255 || Int(index) < (modesCapabilities?.totalModes ?? 255) {
 +                let changed = saved.currentMode != Int(index)
                  saved.currentMode = Int(index); valid = true
++                if switchingMode == Int(index) { switchingMode = nil }
 +                if changed { applyRememberedEQ(for: Int(index)) }
                  if !supports(31, 10), let mode = liveModes[Int(index)] { saved.noise = noiseState(mode.settings) }
              } else if wasWrite { send(BoseCommands.get(BmapAddress(31, 3))) }
          case (31, 6):
-@@ -511,6 +526,7 @@ import Combine
+@@ -511,6 +529,7 @@ import Combine
                  let display = ListeningMode(id: id, name: mode.displayName, builtIn: !editable,
                      favorite: favorites.contains(id), configured: !mode.isEmpty, noise: noiseState(mode.settings))
                  saved.modes.removeAll { $0.id == id }; saved.modes.append(display); saved.modes.sort { $0.id < $1.id }
@@ -232,7 +268,7 @@ index b2052eb..d44fd9c 100644
                  if id == saved.currentMode, !supports(31, 10) { saved.noise = display.noise }
                  // Some firmware answers a detail GET with the same compact
                  // record. Never turn that reply (or an unsolicited repeat) into
-@@ -646,6 +662,12 @@ import Combine
+@@ -646,6 +665,12 @@ import Combine
      private func notifyBattery() {
          guard !saved.demo, let battery, saved.batteryAlert > 0 else { return }
          let identity = bluetooth.connectedDeviceID?.uuidString ?? "current-headphones"
@@ -312,10 +348,10 @@ index cf09dd3..9199166 100644
              return .init(background: hex(0x0F130E), card: hex(0x171D15), text: hex(0xE4E9D6), muted: hex(0x9AA58A), accent: hex(0xFF7A2E), filledText: hex(0x1C2316), hairline: hex(0x2E382A), dots: hex(0xE4E9D6).opacity(0.08), isField: true)
          }
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..e1c46ec 100644
+index d4cbfa7..c833948 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
-@@ -5,95 +5,141 @@ struct HomeView: View {
+@@ -5,95 +5,143 @@ struct HomeView: View {
      @Environment(\.earshotPalette) private var palette
      @State private var switchingHeadphones = false
      private var devicePresentation: HomeDevicePresentation { store.homeDevicePresentation }
@@ -480,10 +516,12 @@ index d4cbfa7..e1c46ec 100644
 +        Panel(title: "Mode") {
 +            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
 +                ForEach(modes) { mode in
-+                    let selected = store.saved.currentMode == mode.id
++                    let switching = store.switchingMode == mode.id
++                    let selected = (store.switchingMode ?? store.saved.currentMode) == mode.id
 +                    Button { store.selectMode(mode.id) } label: {
 +                        VStack(spacing: 8) {
-+                            Image(systemName: icon(mode)).font(.title3)
++                            if switching { ProgressView().tint(palette.filledText).frame(height: 22) }
++                            else { Image(systemName: icon(mode)).font(.title3) }
 +                            Text(mode.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
 +                        }
 +                        .frame(maxWidth: .infinity, minHeight: 78)
@@ -496,7 +534,7 @@ index d4cbfa7..e1c46ec 100644
 -            Panel {
 -                HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
 +            HStack {
-+                Text("Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
++                Text(store.switchingMode != nil ? "Switching\u{2026}" : "Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
 +                Spacer()
 +                NavigationLink { ModesView() } label: { Label("New mode", systemImage: "plus.circle") }.font(.footnote.weight(.semibold)).accessibilityIdentifier("homeCreateMode")
              }
@@ -533,7 +571,7 @@ index d4cbfa7..e1c46ec 100644
      }
  }
  
-@@ -144,3 +190,42 @@ private struct HomeHeadphoneSwitcher: View {
+@@ -144,3 +192,42 @@ private struct HomeHeadphoneSwitcher: View {
          .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
      }
  }
@@ -577,21 +615,27 @@ index d4cbfa7..e1c46ec 100644
 +    }
 +}
 diff --git a/ios/Earshot/UI/ModesView.swift b/ios/Earshot/UI/ModesView.swift
-index da854a5..1f3da30 100644
+index da854a5..0e6e6b4 100644
 --- a/ios/Earshot/UI/ModesView.swift
 +++ b/ios/Earshot/UI/ModesView.swift
-@@ -12,7 +12,7 @@ struct ModesView: View {
+@@ -12,20 +12,34 @@ struct ModesView: View {
                  Panel {
                      HStack {
                          VStack(alignment: .leading, spacing: 6) {
 -                            Text(mode.builtIn ? "BUILT-IN" : "CUSTOM · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+-                            Text(mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
+-                            if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
 +                            Text(mode.builtIn ? "BOSE MODE" : "YOUR MODE · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                             Text(mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
-                             if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
++                            let saving = store.pendingModeSave?.id == mode.id
++                            Text(saving ? store.pendingModeSave?.name ?? mode.name : mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
++                            if saving { Text("Saving on your earbuds\u{2026}").font(.caption).foregroundStyle(.secondary) }
++                            else if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
                          }
-@@ -21,11 +21,23 @@ struct ModesView: View {
+                         Spacer()
+                         if mode.configured {
                              Button { store.toggleFavorite(mode.id) } label: { Image(systemName: mode.favorite ? "star.fill" : "star").foregroundStyle(Color.earshot) }.disabled(!store.canEditFavorites).accessibilityLabel("Favorite \(mode.name)")
-                             Button("Use") { store.selectMode(mode.id) }.buttonStyle(.bordered).disabled(store.saved.currentMode == mode.id)
+-                            Button("Use") { store.selectMode(mode.id) }.buttonStyle(.bordered).disabled(store.saved.currentMode == mode.id)
++                            Button(store.switchingMode == mode.id ? "Switching" : "Use") { store.selectMode(mode.id) }.buttonStyle(.bordered).disabled(store.saved.currentMode == mode.id || store.switchingMode != nil)
                          }
 -                        if !mode.builtIn { Button { editing = mode } label: { Image(systemName: "square.and.pencil") }.accessibilityIdentifier("editMode.\(mode.id)").accessibilityLabel("Edit \(mode.name)").disabled(!store.canEditMode(mode.id)) }
 +                        if !mode.builtIn { Button { editing = mode } label: { Image(systemName: "square.and.pencil") }.accessibilityIdentifier("editMode.\(mode.id)").accessibilityLabel("Edit \(mode.name)").disabled(!store.canEditMode(mode.id) && !store.connected) }
