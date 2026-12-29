@@ -121,6 +121,26 @@ index 8b208c7..19f7f5e 100644
  	<key>CFBundleExecutable</key>
  	<string>$(EXECUTABLE_NAME)</string>
  	<key>CFBundleIdentifier</key>
+diff --git a/ios/Earshot/UI/Components.swift b/ios/Earshot/UI/Components.swift
+index dacf691..bb69be6 100644
+--- a/ios/Earshot/UI/Components.swift
++++ b/ios/Earshot/UI/Components.swift
+@@ -225,9 +225,13 @@ struct NoiseControls: View {
+                         .font(.caption).foregroundStyle(.secondary)
+                 }
+             }
+-            if profile.wind { Toggle("Wind Block", isOn: $noise.wind) }
++            if profile.wind {
++                Toggle(isOn: $noise.wind) {
++                    VStack(alignment: .leading, spacing: 2) { Text("Wind Block"); Text("Cuts wind roar outdoors, at the cost of some noise cancelling.").font(.caption).foregroundStyle(.secondary) }
++                }
++            }
+             if profile.spatial {
+-                VStack(alignment: .leading, spacing: 10) { Text("Immersive Audio").font(.subheadline); Picker("Immersive Audio", selection: $noise.spatial) { Text("Off").tag(0); Text("Still").tag(1); Text("Motion").tag(2) }.pickerStyle(.segmented) }
++                VStack(alignment: .leading, spacing: 10) { Text("Immersive Audio").font(.subheadline); Picker("Immersive Audio", selection: $noise.spatial) { Text("Off").tag(0); Text("Still").tag(1); Text("Motion").tag(2) }.pickerStyle(.segmented); Text("Makes sound seem to come from around you. Still keeps it fixed to your head; Motion keeps it in front of you as you turn.").font(.caption).foregroundStyle(.secondary) }
+             }
+         }
+         .onAppear { levelDraft.reset() }
 diff --git a/ios/Earshot/UI/FieldTheme.swift b/ios/Earshot/UI/FieldTheme.swift
 index cf09dd3..9199166 100644
 --- a/ios/Earshot/UI/FieldTheme.swift
