@@ -24,6 +24,9 @@ final class SyncEngine {
     private(set) var night: NightPayload = .empty
     /// The welcome back after a gap, while there is one (kept in SyncState too).
     private(set) var restart: RestartPayload?
+    /// What the server can do beyond the usual, as its last answer said: "missed_day" is a day and a time
+    /// for a block sent on.
+    private(set) var can: Set<String> = []
 
     let queue: ActionQueue
 
@@ -82,6 +85,7 @@ final class SyncEngine {
         self.lastSyncedAt = saved?.lastSyncedAt
         self.night = NightPayload.fromCache(saved?.nightJSON)
         self.restart = RestartPayload.fromCache(saved?.restartJSON)
+        self.can = Set((saved?.can ?? "").split(separator: ",").map(String.init))
     }
 
     // MARK: - Sync
@@ -496,6 +500,8 @@ final class SyncEngine {
         if takesPlanner, plannerNow != queue.planner.server || !queue.planner.isLoaded || state.plannerJSON == nil {
             SyncEngine.set(state, \.plannerJSON, plannerNow.flatMap(PlannerStore.cacheData))
         }
+        let canNow = response.can ?? []
+        SyncEngine.set(state, \.can, canNow.joined(separator: ","))
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try beforeSave?()
         try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
@@ -507,6 +513,7 @@ final class SyncEngine {
         queue.reviewListArrived()
         if let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
         if restart != restartNow { restart = restartNow }
+        if can != Set(canNow) { can = Set(canNow) }
         if let gym = response.gym { onGym?(gym) }
         if let routines = response.routines { onRoutines?(routines) }
         if let meals = response.meals { onMeals?(meals) }

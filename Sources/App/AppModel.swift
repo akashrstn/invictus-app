@@ -534,6 +534,7 @@ final class AppModel {
         made.queue.onBlocksChanged = { [weak self] in self?.refreshScheduleSoon() }
         made.queue.onApplied = { [weak self] action, result in
             self?.capture.actionApplied(type: action.type, result: result)
+            if action.type == "set_day_times" { SentOn.keep(result.sentOn) }
         }
         capture.engine = made
         engine = made

@@ -26,12 +26,17 @@ struct ActionDraft {
     }
     /// Off today and onto tomorrow, in the first gap the server finds there.
     /// `shown` is where the phone expects that, to show it there at once; the server finds its own.
-    static func missedTomorrow(_ id: String, newBlockId: String, shown: DayMoves.Span? = nil) -> ActionDraft {
+    /// `exact`: it goes on that day at that time. Only for a server that says it can (SyncEngine.can).
+    static func missedTomorrow(_ id: String, newBlockId: String, shown: DayMoves.Span? = nil, exact: Bool = false) -> ActionDraft {
         var data: [String: Any] = ["block_id": id, "new_block_id": newBlockId]
         if let shown {
             data["shown_day"] = DayKey.key(for: shown.start)
             data["shown_start"] = ISOTime.string(from: shown.start)
             data["shown_end"] = ISOTime.string(from: shown.end)
+            if exact {
+                data["day"] = DayKey.key(for: shown.start)
+                data["start_at"] = ISOTime.string(from: shown.start)
+            }
         }
         return ActionDraft(type: "missed_tomorrow", data: data)
     }
@@ -1200,11 +1205,11 @@ final class ActionQueue {
         if type == "replan_blocks" {
             switch reason {
             case "unknown action", "unknown action type":
-                return "Replan needs the server update, so nothing moved. Your choices are kept."
+                return "Replan needs the server update, so nothing moved."
             case "overlap", "no room", "slot in the past":
-                return "Your replan no longer fits the day, so nothing moved. Open Replan to check it again."
+                return "Those times are taken now, so nothing moved. Today shows new ones."
             default:
-                return "Your day changed before the replan arrived, so nothing moved. Open Replan to check it again."
+                return "Your day changed before the new times arrived, so nothing moved. Today shows new ones."
             }
         }
         if type == "set_day_times" {
@@ -1222,7 +1227,9 @@ final class ActionQueue {
         if ["move_block", "place_task", "place_chunks", "missed_tomorrow"].contains(type) {
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "The block" // in a sentence
             switch reason {
-            case "overlap", "no room", "not on that day": return "\(name) didn't fit there any more, so it stays as it was."
+            // The server found no gap, and it keeps work out of the evening.
+            case "no room": return "That day has no room left for \(name), so it stays as it was."
+            case "overlap", "not on that day": return "\(name) didn't fit there any more, so it stays as it was."
             case "slot in the past": return "That time has passed, so \(name) stays as it was."
             case "day is past": return "That day is over, so \(name) stays as it was."
             // Also said when its block was taken off, or was on an earlier day.

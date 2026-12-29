@@ -245,6 +245,8 @@ struct ActionResult: Decodable, Equatable {
     /// The version the planner's row is at now, and that of the event made for one day of another.
     var version: Int? = nil
     var newVersion: Int? = nil
+    /// set_day_times: the work a late start left no room for, and its new day and time.
+    var sentOn: [SentOn]? = nil
 }
 
 struct UploadResponse: Decodable {
@@ -279,10 +281,12 @@ struct SyncResponse: Decodable {
     let week: WeekPayload?
     /// The welcome back after a gap. Missing or null: there is none.
     let restart: RestartPayload?
+    /// What this server can do beyond the caps, by name ("missed_day"). Missing on an older server.
+    let can: [String]?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week, restart
+        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week, restart, can
         case database = "db"
     }
 
@@ -305,6 +309,7 @@ struct SyncResponse: Decodable {
         meals = try? c.decodeIfPresent(MealsPayload.self, forKey: .meals)
         week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
         restart = try? c.decodeIfPresent(RestartPayload.self, forKey: .restart)
+        can = try? c.decodeIfPresent([String].self, forKey: .can)
     }
 }
 

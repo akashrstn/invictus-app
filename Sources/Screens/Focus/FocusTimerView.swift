@@ -189,7 +189,7 @@ struct FocusTimerView: View {
                 .accessibilityIdentifier("timer.look")
                 Button("Replan the Rest of Today", systemImage: "arrow.triangle.2.circlepath", action: actions.replan)
                     .accessibilityIdentifier("timer.replan")
-                Button("Not Needed", systemImage: "xmark", action: actions.notNeeded)
+                Button("Later", systemImage: "tray.and.arrow.down", action: actions.notNeeded)
                     .accessibilityIdentifier("timer.notNeeded")
             } label: {
                 round("ellipsis")

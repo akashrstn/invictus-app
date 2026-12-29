@@ -233,7 +233,7 @@ final class NightUITests: XCTestCase {
         waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
         app.buttons["night.left.drop"].tap()
         waitFor("exists == true AND label CONTAINS '\(gym)'", top)
-        waitFor("exists == true AND label == '\(chapter) is not needed.'", app.staticTexts["night.toast"])
+        waitFor("exists == true AND label == '\(chapter) is for later.'", app.staticTexts["night.toast"])
         app.buttons["night.toast.action"].tap()
         waitFor("exists == true AND label CONTAINS '\(chapter)'", top)
         app.buttons["night.left.carry"].tap()

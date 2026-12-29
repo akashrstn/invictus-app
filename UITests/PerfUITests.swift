@@ -140,26 +140,12 @@ final class PerfUITests: XCTestCase {
         }
     }
 
-    /// One replan, whichever UI is there: the sheet (replan.confirm) or the old one-tap button.
+    /// Every missed block to the time it shows.
     static func replanOnce(in app: XCUIApplication) {
-        let entry = app.buttons["today.replan"]
-        if entry.waitForExistence(timeout: 3) {
-            TodayUITests.scrollTo(entry, in: app)
-            entry.tap()
-            let confirm = app.buttons["replan.confirm"]
-            _ = confirm.waitForExistence(timeout: 10)
-            confirm.tap()
-            _ = confirm.wait(for: \.exists, toEqual: false, timeout: 15)
-            _ = app.staticTexts["today.replanned"].waitForExistence(timeout: 15)
-            return
-        }
-        let replan = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.replan'")).firstMatch
-        guard replan.waitForExistence(timeout: 10) else { return }
-        let rowId = String(replan.identifier.dropLast(".replan".count))
-        let row = app.buttons[rowId]
-        TodayUITests.scrollTo(replan, in: app)
-        replan.tap()
-        // The fixture replaces the plan: the old block row goes away once the sync brings it.
-        _ = row.wait(for: \.exists, toEqual: false, timeout: 20)
+        let keep = app.buttons["today.keepTimes"]
+        guard keep.waitForExistence(timeout: 3) else { return }
+        TodayUITests.scrollTo(keep, in: app)
+        keep.tap()
+        _ = keep.wait(for: \.exists, toEqual: false, timeout: 15)
     }
 }
