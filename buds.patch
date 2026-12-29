@@ -11704,22 +11704,50 @@ index 5e5b0a7..d6ef35b 100644
      }
  }
 diff --git a/ios/Earshot/UI/WhatsNewView.swift b/ios/Earshot/UI/WhatsNewView.swift
-index dd16943..8ae1aef 100644
+index dd16943..c2f968f 100644
 --- a/ios/Earshot/UI/WhatsNewView.swift
 +++ b/ios/Earshot/UI/WhatsNewView.swift
-@@ -23,10 +23,10 @@ struct WhatsNewView: View {
+@@ -7,28 +7,22 @@ struct WhatsNewView: View {
+ 
+     var body: some View {
+         Page {
+-            Panel(title: "Earshot for iOS", subtitle: "What’s new in \(ReleaseNotes.version)") {
+-                Text("An experimental, AI-assisted native iOS port of the original Earshot by HellzYeahh and contributors. The original app, ideas, Kotlin code, protocol research and documentation remain their work.")
+-                    .accessibilityIdentifier("releaseNotesCredits")
+-                Link("Original Earshot — HellzYeahh & contributors", destination: URL(string: "https://github.com/HellzYeahh/earshot")!)
+-            }
+-            Panel(title: "Upstream0.75 · native0.2") {
+-                Text("Reviewed42 original upstream commits. The headset companion adds per-output local EQ memory, foreground actions and persistent voice memos. Standard BLE battery reads are explicitly selected; any nearby Apple advert remains unverified.")
+-                Text("Explore35 Soundcore models and Sennheiser, Sony, Method, AirPods and generic catalogues. These virtual controls and offline protocol plans do not enable unsupported RFCOMM on iOS.")
+-                Text("Field colours, bundled OFL typography and Strike artwork preserve the original project’s design credit. Bose touch-control polarity and per-button capability records are corrected.")
++            Panel(title: "What\u{2019}s new in Buds", subtitle: "Version \(ReleaseNotes.version)") {
++                Text("Saving a mode now waits for your earbuds to confirm it, then says \u{201C}Saved\u{201D} or tells you why it didn\u{2019}t stick.")
++                Text("Switching modes shows straight away, checks the earbuds really switched, and tries once more if they didn\u{2019}t.")
++                Text("Home shows each earbud and the case, warns you when the battery is low, and says when only one earbud is connected.")
              }
-             Panel(title: "Headphone controls and useful tools") {
-                 Text("Listening modes, hardware EQ and supported device settings use the capabilities and reports returned by the headphones. A quick switcher keeps physical discovery separate from clearly labelled demo profiles.")
+-            Panel(title: "Listen with local EQ") {
+-                Text("Play your own audio files with native EQ, automatic or manual preamp, loudness protection, progress and seeking. Compare the original sound with A/B bypass.")
+-                Text("Create, edit, copy and share presets; import Android JSON and AutoEq text. Graphic conversion keeps the original filters available to restore while editing.")
++            Panel(title: "Control Centre and widget") {
++                Text("Add Buds Quiet, Buds Aware, Buds Immersion and Back to phone in Control Centre. The widget is now dark like the app, with Left, Right and Case in order.")
+             }
+-            Panel(title: "Headphone controls and useful tools") {
+-                Text("Listening modes, hardware EQ and supported device settings use the capabilities and reports returned by the headphones. A quick switcher keeps physical discovery separate from clearly labelled demo profiles.")
 -                Text("Combine listening actions in rules, use Shortcuts and widgets, trigger rules on a foreground Wi-Fi join, or record and play a microphone check. Schedules run while Earshot is open; optional tap-to-run reminders do not promise exact background execution.")
-+                Text("Combine listening actions in rules, use Shortcuts and widgets, trigger rules on a foreground Wi-Fi join, or record and play a microphone check. Schedules run while Buds is open; optional tap-to-run reminders do not promise exact background execution.")
++            Panel(title: "Rough AutoEq") {
++                Text("A switch on Home sets the earbuds\u{2019} own EQ to the broad AutoEq shape (bass \u{2212}3, mid +5, treble +4). It works in every app. Turn the laptop AutoEq off while it\u{2019}s on.")
              }
-             Panel(title: "Platform limits and credits") {
+-            Panel(title: "Platform limits and credits") {
 -                Text("Local EQ changes audio played inside Earshot. iOS does not permit global EQ of other apps or arbitrary Bluetooth RFCOMM control. Physical iPhone/headphone compatibility still needs hardware verification; demo values are simulated.")
-+                Text("Local EQ changes audio played inside Buds. iOS does not permit global EQ of other apps or arbitrary Bluetooth RFCOMM control. Physical iPhone/headphone compatibility still needs hardware verification; demo values are simulated.")
-                 Text("The port preserves upstream MIT notices and credits AutoEq by Jaakko Pasanen and contributors, bosectl by aaronsb and contributors, and Quiet Rebellion by MadEyez. Find their links and full attribution in About & credits.")
+-                Text("The port preserves upstream MIT notices and credits AutoEq by Jaakko Pasanen and contributors, bosectl by aaronsb and contributors, and Quiet Rebellion by MadEyez. Find their links and full attribution in About & credits.")
++            Panel(title: "Credits") {
++                Text("Buds is built on Earshot for iOS, a port of the original Earshot by HellzYeahh and contributors (MIT). Full credits and licences are in Settings, About Buds.")
                      .font(.footnote).foregroundStyle(.secondary)
++                    .accessibilityIdentifier("releaseNotesCredits")
++                Link("Original Earshot by HellzYeahh and contributors", destination: URL(string: "https://github.com/HellzYeahh/earshot")!).font(.footnote)
              }
+         }
+         .navigationTitle("What’s new")
 diff --git a/ios/EarshotTests/AppStoreTests.swift b/ios/EarshotTests/AppStoreTests.swift
 index 8871795..6413f3c 100644
 --- a/ios/EarshotTests/AppStoreTests.swift
@@ -11823,10 +11851,10 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..e91f817 100644
+index 728afa8..10cde2e 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
-@@ -62,6 +62,95 @@ final class ModeCycleUITests: XCTestCase {
+@@ -62,6 +62,101 @@ final class ModeCycleUITests: XCTestCase {
          XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
      }
  
@@ -11859,7 +11887,13 @@ index 728afa8..e91f817 100644
 +        app.launchArguments = ["--uitesting", "--demo-profile=buds1", "--demo-state=\(state)"]
 +        app.launch()
 +        XCTAssertTrue(app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10))
-+        if app.buttons["dismissReleaseNotes"].exists { app.buttons["dismissReleaseNotes"].tap() }
++        // The once-per-version notes sheet can open on the first launch of a run; close it so the screen shows.
++        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 2) { app.buttons["dismissReleaseNotes"].tap() }
++    }
++    func testBudsWhatsNew() {
++        launchState("none"); selectTab("Settings")
++        let link = app.descendants(matching: .any)["openReleaseNotes"]
++        reveal(link); link.tap(); sleep(2); shot("21-whats-new")
 +    }
 +    func testBudsStateSaving() { launchState("saving"); selectTab("Modes"); sleep(1); shot("11-modes-saving") }
 +    func testBudsStateSaved() { launchState("saved"); XCTAssertTrue(app.descendants(matching: .any)["statusBanner"].waitForExistence(timeout: 8)); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode"); selectTab("Home"); sleep(1); shot("13b-home-own-mode") }
@@ -11922,6 +11956,19 @@ index 728afa8..e91f817 100644
      private func selectTab(_ name: String) {
          let bar = app.tabBars.buttons[name]
          let target = bar.exists ? bar : app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+diff --git a/ios/EarshotUITests/ReleaseNotesUITests.swift b/ios/EarshotUITests/ReleaseNotesUITests.swift
+index 2b89d40..179e234 100644
+--- a/ios/EarshotUITests/ReleaseNotesUITests.swift
++++ b/ios/EarshotUITests/ReleaseNotesUITests.swift
+@@ -16,7 +16,7 @@ final class ReleaseNotesUITests: XCTestCase {
+         XCTAssertFalse(app.navigationBars["What’s new"].exists)
+         openNotes(in: app)
+         XCTAssertTrue(app.staticTexts["releaseNotesCredits"].label.contains("HellzYeahh"))
+-        XCTAssertTrue(app.staticTexts["releaseNotesCredits"].label.contains("AI-assisted"))
++        XCTAssertTrue(app.staticTexts["releaseNotesCredits"].label.contains("Earshot"))
+         let screenshot = XCTAttachment(screenshot: app.screenshot())
+         screenshot.name = "Native release notes preserve original Earshot attribution"
+         screenshot.lifetime = .keepAlways
 diff --git a/ios/EarshotWidget/EarshotControls.swift b/ios/EarshotWidget/EarshotControls.swift
 index 45cb906..f855c21 100644
 --- a/ios/EarshotWidget/EarshotControls.swift
