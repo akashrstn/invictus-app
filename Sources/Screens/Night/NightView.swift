@@ -532,7 +532,7 @@ struct NightView: View {
         guard let engine = model.engine, isStillLeft(item.id) else { return }
         withAnimation(Motion.state(reduceMotion)) { BlockActions(engine: engine).notNeeded(item.id) }
         Haptics.play(.drop)
-        model.undo.show("\(item.title) is not needed.", about: item.id) { BlockActions(engine: engine).notDone(item.id) }
+        model.undo.show("\(item.title) is for later.", about: item.id) { BlockActions(engine: engine).notDone(item.id) }
     }
 
     private func hasExtras(_ night: NightPayload) -> Bool {

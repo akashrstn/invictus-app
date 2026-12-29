@@ -460,48 +460,6 @@ struct OnFillButtonStyle: ButtonStyle {
     }
 }
 
-/// "2 blocks missed: Module A, Rice and beans" with Replan: the way back after a missed block.
-struct MissedRow: View {
-    let titles: [String]
-    /// True when no block is on: Replan is the main action on the screen.
-    var urgent = false
-    var onReplan: () -> Void = {}
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let palette = Tokens.Palette.for(scheme)
-        let count = titles.count == 1 ? "1 Block Missed" : "\(titles.count) Blocks Missed"
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Space.s3))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Space.s3))
-        layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(count, systemImage: "exclamationmark.circle")
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(Tokens.warningText(scheme))
-                Text(titles.joined(separator: ", "))
-                    .scaledFont(Tokens.Text.sm, relativeTo: .subheadline)
-                    .foregroundStyle(palette.muted)
-                    .lineLimit(2)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            Button("Replan", action: onReplan)
-                .buttonStyle(PillButtonStyle(primary: urgent))
-                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 132)
-                .accessibilityIdentifier("today.replan")
-                .accessibilityHint("Choose Now, Later or Keep for each missed block")
-        }
-        .padding(Tokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: RowCorners.outer, style: .continuous).fill(palette.paper3))
-        // Missed is an outline, never a fill.
-        .overlay(RoundedRectangle(cornerRadius: RowCorners.outer, style: .continuous)
-            .strokeBorder(Tokens.missedLine(scheme), lineWidth: 1.5))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.missed")
-    }
-}
-
 /// One quiet line above the day: a dropped change (tap to dismiss), the replan just made, or
 /// that the phone is offline with changes waiting. Nothing when all is well.
 struct StatusLine: View {
@@ -545,57 +503,32 @@ struct StatusLine: View {
     }
 }
 
-/// "Earlier · 2 done": the finished part of the day as one card that opens it in place, so the
-/// screen starts with what is next.
+/// "Show 2 Done": the finished part of the day as one quiet line under it, so the day starts with what is next.
 struct EarlierRow: View {
     let titles: [String]
     var skipped = 0
     let open: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @ScaledMetric(relativeTo: .body) private var badge: CGFloat = 28
 
     var body: some View {
-        let palette = Tokens.Palette.for(scheme)
         let count = EarlierRow.count(done: titles.count, skipped: skipped)
-        let text = titles.count == 1 && skipped == 0 ? "Earlier: \(titles[0]), done" : "Earlier: \(count)" // spoken
         Button(action: action) {
-            HStack(spacing: Tokens.Space.s3) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: badge * 0.5, weight: .semibold))
-                    .foregroundStyle(palette.ink)
-                    .frame(width: badge, height: badge)
-                    .background(Circle().fill(palette.neutral))
-                    .accessibilityHidden(true)
-                Text("Earlier")
-                    .scaledFont(Tokens.Text.md, weight: .semibold)
-                    .foregroundStyle(palette.ink)
-                Spacer(minLength: Tokens.Space.s2)
-                Text(open ? "Hide" : count)
-                    .scaledFont(15, weight: .semibold, relativeTo: .subheadline, digits: true)
-                    .foregroundStyle(palette.muted)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.muted)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, Tokens.Space.s4)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .card(RowCorners.outer, fill: palette.paper3)
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
+            Text(open ? "Hide \(count)" : "Show \(count)")
+                .scaledFont(Tokens.Text.sm, weight: .medium, digits: true)
+                .foregroundStyle(Tokens.Palette.for(scheme).muted)
+                .frame(maxWidth: .infinity, minHeight: Tokens.Size.target)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(open ? "Hide earlier blocks" : text)
-        .accessibilityHint(open ? "" : "Shows finished blocks")
         .accessibilityIdentifier("today.earlier")
     }
 
-    /// "3 done", "3 done, 1 not needed", "1 not needed".
+    /// "3 Done, 1 Taken Off": left for later, or moved to another day.
     static func count(done: Int, skipped: Int) -> String {
         var parts: [String] = []
         if done > 0 { parts.append("\(done) Done") }
-        if skipped > 0 { parts.append("\(skipped) Not Needed") }
+        if skipped > 0 { parts.append("\(skipped) Taken Off") }
         return parts.joined(separator: ", ")
     }
 }

@@ -398,6 +398,7 @@ final class FixtureServer: @unchecked Sendable {
             settings["rhythm_sleep"] = FixtureServer.usualSleep
         }
         return [
+            "can": includePlan ? ["missed_day"] : [String](),
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
@@ -1236,9 +1237,13 @@ final class FixtureServer: @unchecked Sendable {
         guard let from = ISOTime.parse(block["start_at"] as? String ?? ""),
               let to = ISOTime.parse(block["end_at"] as? String ?? "") else { return "bad slot" }
         // Carrying one block over does not plan the day, on the real server either.
-        let day = DayKey.key(block["day"] as? String ?? today, addingDays: 1)
+        let own = block["day"] as? String ?? today
+        let asked = supportsPlan ? data["day"] as? String : nil
+        let day = asked ?? DayKey.key(own, addingDays: 1)
+        guard day > own else { return "bad day" }
         let minutes = Int(to.timeIntervalSince(from) / 60)
-        guard let start = firstGapLocked(day: day, minutes: minutes) else { return "no room" }
+        let wanted = asked == nil ? nil : ISOTime.parse(data["start_at"] as? String ?? "")
+        guard let start = wanted ?? firstGapLocked(day: day, minutes: minutes) else { return "no room" }
         let dropped = addBlockLocked(id: newId, day: day, start: ISOTime.string(from: start),
                                      minutes: minutes,
                                      title: block["title"] as? String ?? "", kind: block["kind"] as? String ?? "life")

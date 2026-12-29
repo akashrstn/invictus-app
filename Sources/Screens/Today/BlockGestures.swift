@@ -42,7 +42,7 @@ struct SwipesAsActions: ViewModifier {
     func body(content: Content) -> some View {
         content.accessibilityActions {
             if let reschedule = swipes.reschedule { Button("Reschedule", action: reschedule) }
-            if let remove = swipes.remove { Button("Not Needed", action: remove) }
+            if let remove = swipes.remove { Button("Later", action: remove) }
         }
     }
 }
@@ -246,7 +246,7 @@ struct SwipeAway {
     let symbol: String
 }
 
-/// A card he can swipe: right to reschedule, left for not needed. What it will do shows behind it
+/// A card he can swipe: right to reschedule, left for later. What it will do shows behind it
 /// as it moves and fills in once letting go would do it.
 struct SwipeCard<Content: View>: View {
     /// Nil: nothing on that side.
@@ -294,10 +294,10 @@ struct SwipeCard<Content: View>: View {
         let right = offset >= 0
         return HStack(spacing: Tokens.Space.s2) {
             if !right { Spacer(minLength: 0) }
-            Image(systemName: away?.symbol ?? (right ? "calendar.badge.clock" : "xmark"))
+            Image(systemName: away?.symbol ?? (right ? "calendar.badge.clock" : "tray.and.arrow.down"))
                 .font(.system(size: 17, weight: .semibold))
                 .scaleEffect(armed ? 1.12 : 0.9)
-            Text(away?.title ?? (right ? "Reschedule" : "Not Needed"))
+            Text(away?.title ?? (right ? "Reschedule" : "Later"))
                 .scaledFont(Tokens.Text.sm, weight: .semibold)
                 .lineLimit(1)
                 .opacity(armed ? 1 : 0)

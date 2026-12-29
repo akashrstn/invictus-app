@@ -90,7 +90,7 @@ final class FocusTimerUITests: XCTestCase {
         // Not needed, from the timer's menu: lunch leaves the day.
         let lunch = startTimer(on: "Rice and beans", in: app)
         app.buttons["timer.more"].tap()
-        let notNeeded = app.buttons["Not Needed"].firstMatch
+        let notNeeded = app.buttons["Later"].firstMatch
         XCTAssertTrue(notNeeded.waitForExistence(timeout: 20))
         notNeeded.tap()
         XCTAssertTrue(screen.waitForNonExistence(timeout: 20))

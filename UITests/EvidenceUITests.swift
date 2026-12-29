@@ -57,19 +57,24 @@ final class EvidenceUITests: XCTestCase {
     /// Journey 2: at 16:10 Module A and lunch were missed; replan.
     func testReplanMissed() {
         for scheme in ["light", "dark"] {
-            let app = launch(clock: "16:10", scheme: scheme)
+            let app = launch(clock: "16:10", scheme: scheme, extra: ["-fixturePlan"])
             shot("j2-missed-\(scheme)")
-            let entry = app.buttons["today.replan"]
-            if entry.waitForExistence(timeout: 5) {
-                TodayUITests.scrollTo(entry, in: app)
-                entry.tap()
-                _ = app.buttons["replan.confirm"].waitForExistence(timeout: 10)
-                Thread.sleep(forTimeInterval: 1.0)
-                shot("j2-sheet-\(scheme)")
-                app.buttons["replan.confirm"].tap()
+            let keep = app.buttons["today.keepTimes"]
+            if keep.waitForExistence(timeout: 5) {
+                TodayUITests.scrollTo(keep, in: app)
+                shot("j2-times-\(scheme)")
+                let chapter = TodayUITests.blockRows(in: app).matching(NSPredicate(format: "label == 'Module A: read chapter 2'")).firstMatch
+                chapter.swipeRight(velocity: .fast)
+                if app.buttons["when.set"].waitForExistence(timeout: 10) {
+                    Thread.sleep(forTimeInterval: 1.0)
+                    shot("j2-popup-\(scheme)")
+                    app.buttons["when.cancel"].tap()
+                    Thread.sleep(forTimeInterval: 1.0)
+                }
+                keep.tap()
                 Thread.sleep(forTimeInterval: 3.0)
                 shot("j2-after-\(scheme)")
-                XCTAssertFalse(entry.exists, "nothing is missed any more")
+                XCTAssertFalse(keep.exists, "nothing is missed any more")
             }
             app.terminate()
         }

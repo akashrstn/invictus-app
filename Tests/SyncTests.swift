@@ -586,6 +586,8 @@ final class SyncTests: XCTestCase {
         let tomorrow = try XCTUnwrap(DayKey.date(day: DayKey.key(today, addingDays: 1), hour: 10, minute: 0))
         let elsewhere = try await notice(.moveBlock(gym.id, start: tomorrow, end: tomorrow.addingTimeInterval(3600)))
         XCTAssertEqual(elsewhere, "'Gym: upper body' didn't fit there any more, so it stays as it was.")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "missed_tomorrow", title: "Read", reason: "no room"),
+                       "That day has no room left for 'Read', so it stays as it was.")
 
         let ahead = try await notice(.setSetting(key: OpenDay.settingKey, value: DayKey.key(today, addingDays: 2)))
         let stays = "The new day couldn't be opened, so this one stays."

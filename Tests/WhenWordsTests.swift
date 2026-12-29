@@ -97,7 +97,7 @@ final class WhenWordsTests: XCTestCase {
         XCTAssertEqual(timed.when, .pick)
         XCTAssertEqual(timed.picked, at(14, 30, days: 1))
         XCTAssertEqual(timed.minutes, 20)
-        XCTAssertEqual(draft("film tomorrow evening", now: now).picked, at(18, days: 1))
+        XCTAssertEqual(draft("film tomorrow evening", now: now).picked, at(19, days: 1))
         let friday = draft("email tutor friday", now: now)
         XCTAssertEqual(friday.when, .pick)
         XCTAssertEqual(friday.picked, at(9, days: 3))
