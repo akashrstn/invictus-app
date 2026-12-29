@@ -231,7 +231,7 @@ index 196444c..4fb14b5 100644
                      guard self.bluetooth.isConnected, self.bluetooth.connectedDeviceID == deviceID, !self.saved.demo else { throw RuleExecutionError.failed("The headphone control link changed.") }
                      let failureVersion = self.commandFailureVersion
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..d687964 100644
+index 4a00a72..cfb9c52 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -370,11 +370,11 @@ index 4a00a72..d687964 100644
 +            pendingModeSave = PendingModeSave(id: 3, name: "Work")
 +        case "saved":
 +            if let i = saved.modes.firstIndex(where: { $0.id == 3 }) { saved.modes[i] = work }
-+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.message = "Saved \u{201C}Work\u{201D} on your earbuds." }
++            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.message = "Saved \u{201C}Work\u{201D} on your earbuds." }
 +        case "switching":
 +            switchingMode = 1
 +        case "failed":
-+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
++            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
 +                self.commandFailureVersion += 1
 +                self.message = "The earbuds didn't switch to Aware. They are still in Quiet. Try again, or check they're connected."
 +            }
@@ -11823,7 +11823,7 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..c2c5453 100644
+index 728afa8..e91f817 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
 @@ -62,6 +62,95 @@ final class ModeCycleUITests: XCTestCase {
@@ -11858,13 +11858,13 @@ index 728afa8..c2c5453 100644
 +    private func launchState(_ state: String) {
 +        app.launchArguments = ["--uitesting", "--demo-profile=buds1", "--demo-state=\(state)"]
 +        app.launch()
-+        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
 +        XCTAssertTrue(app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10))
++        if app.buttons["dismissReleaseNotes"].exists { app.buttons["dismissReleaseNotes"].tap() }
 +    }
 +    func testBudsStateSaving() { launchState("saving"); selectTab("Modes"); sleep(1); shot("11-modes-saving") }
-+    func testBudsStateSaved() { launchState("saved"); sleep(2); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode"); selectTab("Home"); sleep(1); shot("13b-home-own-mode") }
++    func testBudsStateSaved() { launchState("saved"); XCTAssertTrue(app.descendants(matching: .any)["statusBanner"].waitForExistence(timeout: 8)); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode"); selectTab("Home"); sleep(1); shot("13b-home-own-mode") }
 +    func testBudsStateSwitching() { launchState("switching"); sleep(1); shot("14-home-switching") }
-+    func testBudsStateFailed() { launchState("failed"); sleep(2); shot("15-home-failed") }
++    func testBudsStateFailed() { launchState("failed"); XCTAssertTrue(app.descendants(matching: .any)["statusBanner"].waitForExistence(timeout: 8)); shot("15-home-failed") }
 +    func testBudsStateLowBattery() { launchState("low-battery"); sleep(1); shot("16-home-low-battery") }
 +    func testBudsStateOneEarbud() { launchState("one-earbud"); sleep(1); shot("17-home-one-earbud") }
 +
