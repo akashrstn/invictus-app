@@ -180,8 +180,8 @@ final class NowSummaryTests: XCTestCase {
 
     func testEarlierLineCountsDoneAndNotNeeded() {
         XCTAssertEqual(EarlierRow.count(done: 3, skipped: 0), "3 Done")
-        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 Done, 1 for Later")
-        XCTAssertEqual(EarlierRow.count(done: 0, skipped: 2), "2 for Later")
+        XCTAssertEqual(EarlierRow.count(done: 3, skipped: 1), "3 Done, 1 Taken Off")
+        XCTAssertEqual(EarlierRow.count(done: 0, skipped: 2), "2 Taken Off")
     }
 
     func testQuickAddTimes() {

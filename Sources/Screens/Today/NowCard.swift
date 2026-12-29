@@ -524,11 +524,11 @@ struct EarlierRow: View {
         .accessibilityIdentifier("today.earlier")
     }
 
-    /// "3 done", "3 done, 1 for later", "1 for later".
+    /// "3 Done, 1 Taken Off": left for later, or moved to another day.
     static func count(done: Int, skipped: Int) -> String {
         var parts: [String] = []
         if done > 0 { parts.append("\(done) Done") }
-        if skipped > 0 { parts.append("\(skipped) for Later") }
+        if skipped > 0 { parts.append("\(skipped) Taken Off") }
         return parts.joined(separator: ", ")
     }
 }

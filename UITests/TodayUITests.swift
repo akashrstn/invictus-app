@@ -186,6 +186,7 @@ final class ReplanUITests: XCTestCase {
         let app = launch()
         let keep = app.buttons["today.keepTimes"]
         XCTAssertTrue(keep.waitForExistence(timeout: 30))
+        XCTAssertEqual(app.staticTexts["today.newTimes"].label, "2 New Times")
         XCTAssertEqual(row("Rice and beans", in: app).value as? String, "missed, with a new time")
         TodayUITests.scrollTo(keep, in: app)
         keep.tap()

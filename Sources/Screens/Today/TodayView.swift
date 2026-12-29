@@ -287,7 +287,7 @@ struct TodayView: View {
                 }
                 if !today.isEmpty {
                     VStack(alignment: .leading, spacing: Tokens.Space.s2) {
-                        dayHeading
+                        dayHeading(newTimes: entries.filter { $0.destination != .noRoom && $0.destination != .off }.count)
                         // The block on now is the big card above, so it is not in the list as well.
                         let onNow = summary.isCurrentLead ? summary.featuredId : nil
                         // Finished blocks already over fold into one line under the day, and so does what he
@@ -492,12 +492,19 @@ struct TodayView: View {
 
     /// "Your day" and, beside it, how much each block shows. Compact opens only the block that is on
     /// or next, Detailed opens every block still to do.
-    private var dayHeading: some View {
+    /// With what he missed on show at new times below, it says how many: quietly, but on the first screen.
+    private func dayHeading(newTimes: Int) -> some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
             Text("Your Day")
                 .scaledFont(Tokens.Text.md, weight: .medium)
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)
+            if newTimes > 0 {
+                Text(newTimes == 1 ? "1 New Time" : "\(newTimes) New Times")
+                    .scaledFont(Tokens.Text.sm, weight: .semibold, digits: true)
+                    .foregroundStyle(palette.ink)
+                    .accessibilityIdentifier("today.newTimes")
+            }
             Spacer(minLength: 0)
             DetailSwitch(detailed: openMode == .open) { detailed in
                 setOpenMode(detailed ? .open : .auto)

@@ -95,11 +95,17 @@ struct WhenPopup: View {
         .accessibilityAddTraits(.isModal)
     }
 
+    /// The month over the days: of the one he chose while it is on show, else of the first week's end.
+    private var titled: CalendarDay {
+        if let chosen = CalendarDay(day), day >= from.key, day <= from.adding(13).key { return chosen }
+        return from.adding(6)
+    }
+
     private func days(_ palette: Tokens.Palette) -> some View {
         let last = DayKey.key(planner.day, addingDays: ReplanPlanner.farthest)
         return VStack(spacing: Tokens.Space.s1) {
             HStack(spacing: Tokens.Space.s2) {
-                Text(MonthGrid.title(from.adding(6)))
+                Text(MonthGrid.title(titled))
                     .scaledFont(Tokens.Text.md, weight: .semibold)
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 0)
