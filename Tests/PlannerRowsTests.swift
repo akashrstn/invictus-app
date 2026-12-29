@@ -148,7 +148,7 @@ final class PlannerRowsTests: XCTestCase {
         draft.isAllDay = true
         XCTAssertEqual(draft.changes["remind"], .list(["days:1@18:00"]))
         XCTAssertEqual(draft.changes["start_time"], .null)
-        XCTAssertEqual(Reminder.title("min:60"), "1 h Before")
+        XCTAssertEqual(Reminder.title("min:60"), "1 Hr Before")
         XCTAssertEqual(Reminder.title("days:7@09:00"), "7 Days Before, 09:00")
     }
 
@@ -232,7 +232,8 @@ final class PlannerRowsTests: XCTestCase {
         XCTAssertEqual(rig.rows.deadlines[id]?.title, "Lab Report 2")
         XCTAssertNil(rig.server.planRow("deadlines", id))
         rig.server.goOnline()
-        await rig.engine.syncNow()
+        // As the app does when the network comes back: no wait for the next try.
+        await rig.engine.syncNow(force: true)
         XCTAssertEqual(rig.server.planRow("deadlines", id)?["title"] as? String, "Lab Report 2", "the edit named version 1")
         XCTAssertEqual(rig.rows.deadlines[id]?.version, 2)
         XCTAssertEqual(rig.queue.pendingCount, 0)
