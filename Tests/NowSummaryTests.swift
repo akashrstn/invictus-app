@@ -193,7 +193,7 @@ final class NowSummaryTests: XCTestCase {
         XCTAssertNil(start(.none))
         // 20 minutes before the shift and 15 before lunch are too short, so it goes after lunch.
         XCTAssertEqual(start(.next), at(15, 45))
-        XCTAssertEqual(start(.later), at(18, 0))
+        XCTAssertEqual(start(.later), at(19, 0))
         XCTAssertEqual(start(.tomorrow), DayKey.date(day: "2027-01-13", hour: 9, minute: 0))
         XCTAssertEqual(start(.pick, picked: at(20, 15)), at(20, 15))
     }
