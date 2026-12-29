@@ -100,7 +100,7 @@ final class TodayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["screen.today"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["you"].exists)
 
-        // The fixture day has 7 blocks, Porridge done and folded under Earlier. None is on, so
+        // The fixture day has 7 blocks, Porridge done and folded away. None is on, so
         // none is missing from the list.
         TodayUITests.openEarlier(in: app)
         let rows = TodayUITests.blockRows(in: app)
@@ -128,15 +128,15 @@ final class TodayUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
         waitForExpectations(timeout: 20)
 
-        // Not done after all: on the day again, and missed, as its time has gone.
+        // Not done after all: on the day again at a new time, as its own has gone.
         TodayUITests.scrollTo(porridge, in: app)
         porridge.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         TodayUITests.scrollTo(undo, in: app)
         undo.tap()
-        expectation(for: NSPredicate(format: "value == 'missed'"), evaluatedWith: porridge)
+        expectation(for: NSPredicate(format: "value == 'missed, with a new time'"), evaluatedWith: porridge)
         waitForExpectations(timeout: 20)
-        XCTAssertTrue(app.buttons["today.replan"].waitForExistence(timeout: 20), "Porridge does not count as missed")
+        XCTAssertTrue(app.buttons["today.keepTimes"].waitForExistence(timeout: 20), "Porridge does not count as missed")
 
         // Due lists the coursework (in 2 days), not the quiz (in 9).
         XCTAssertTrue(app.staticTexts["today.due"].exists)
