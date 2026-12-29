@@ -91,6 +91,7 @@ jobs:
           import json, sys
           d = json.load(sys.stdin)['devices']
           print(next(x['udid'] for r in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[r] if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$id" 2>/dev/null || true; xcrun simctl bootstatus "$id" -b >/dev/null; xcrun simctl ui "$id" appearance dark
           xcodebuild test -project src/ios/Earshot.xcodeproj -scheme Earshot -destination "platform=iOS Simulator,id=$id" \
             -derivedDataPath build/DD -only-testing:EarshotUITests/ModeCycleUITests/testBudsScreenshots -parallel-testing-enabled NO \
             -resultBundlePath shots.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > ui.log 2>&1 || true
