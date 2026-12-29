@@ -83,6 +83,34 @@ jobs:
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > test.log 2>&1 && ok=0 || ok=1
           grep -E "error:|Test Case .*(failed|skipped)|(GattFraming|SignedGroup).*passed|Executed [0-9]+ test|\*\* " test.log | sort -u | cut -c1-400 | head -60
           exit $ok
+      - name: Screenshots of the redesigned screens (demo mode)
+        if: github.job == 'test'
+        continue-on-error: true
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          print(next(x['udid'] for r in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[r] if x['name'].startswith('iPhone')))")
+          xcodebuild test -project src/ios/Earshot.xcodeproj -scheme Earshot -destination "platform=iOS Simulator,id=$id" \
+            -derivedDataPath build/DD -only-testing:EarshotUITests/ModeCycleUITests/testBudsScreenshots -parallel-testing-enabled NO \
+            -resultBundlePath shots.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > ui.log 2>&1 || true
+          grep -E "error:|Test Case|\*\* " ui.log | cut -c1-300 | head -20
+          mkdir -p shots && xcrun xcresulttool export attachments --path shots.xcresult --output-path shots
+          cd shots && python3 -c "
+          import json, os, subprocess, base64
+          for t in json.load(open('manifest.json')):
+              for a in t.get('attachments', []):
+                  name = a.get('suggestedHumanReadableName', a['exportedFileName'])
+                  out = name.split('_')[0] + '.jpg'
+                  subprocess.run(['sips', '-Z', '1100', '-s', 'format', 'jpeg', '-s', 'formatOptions', '70', a['exportedFileName'], '--out', out], check=True, capture_output=True)
+                  print('SHOT-BEGIN', out); print(base64.b64encode(open(out, 'rb').read()).decode()); print('SHOT-END', out)
+          "
+      - uses: actions/upload-artifact@v4
+        if: github.job == 'test'
+        continue-on-error: true
+        with:
+          name: screenshots
+          path: shots/*.jpg
 
   test:
     runs-on: macos-15-intel
@@ -91,6 +119,7 @@ jobs:
 
   release:
     needs: [build, test]
+    if: ${{ !contains(github.event.head_commit.message, '[no-release]') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

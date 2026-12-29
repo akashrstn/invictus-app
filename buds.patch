@@ -49,7 +49,7 @@ index f162b2c..6699518 100644
          presetID = try values.decodeIfPresent(String.self, forKey: .presetID) ?? presetID
          if let decoded = try values.decodeIfPresent([RecoverableRecord<EQPreset>].self, forKey: .customPresets) {
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..3f0c29b 100644
+index 4a00a72..92b1f9f 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -87,7 +87,7 @@ index 4a00a72..3f0c29b 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
-@@ -191,3 +219,24 @@ struct HomeDevicePresentation: Equatable {
+@@ -191,3 +219,61 @@ struct HomeDevicePresentation: Equatable {
          }
      }
  }
@@ -112,6 +112,43 @@ index 4a00a72..3f0c29b 100644
 +        for (index, value) in bands.enumerated() where saved.eq[index] != value { setEQ(index, value: value) }
 +    }
 +}
++
++
++// Buds: confirm a saved mode against what the earbuds report back.
++extension AppStore {
++    func beginModeSaveCheck(id: Int, name: String) {
++        pendingModeSave = PendingModeSave(id: id, name: name)
++        if (0...254).contains(id) { send(BmapPacket(block: 31, function: 6, operation: .get, payload: Data([UInt8(id)]))) }
++        Task { @MainActor [weak self] in
++            try? await Task.sleep(nanoseconds: 4_000_000_000)
++            guard let self, let pending = self.pendingModeSave, pending.id == id else { return }
++            self.pendingModeSave = nil
++            self.message = "The earbuds didn't answer, so I can't tell whether \u{201C}\(name)\u{201D} was saved. Check the Modes page."
++        }
++    }
++
++    /// Called with every mode record the earbuds report. The first record can be the
++    /// earbuds' reply to the write itself, so wait for up to two before calling it a failure.
++    func checkModeSave(_ reported: ListeningMode) {
++        guard var pending = pendingModeSave, pending.id == reported.id else { return }
++        if reported.configured && reported.name == pending.name {
++            pendingModeSave = nil
++            message = "Saved \u{201C}\(pending.name)\u{201D} on your earbuds."
++            return
++        }
++        pending.replies += 1
++        if pending.replies >= 2 {
++            pendingModeSave = nil
++            message = "The earbuds didn't keep \u{201C}\(pending.name)\u{201D}. They still report this slot as \u{201C}\(reported.configured ? reported.name : "empty")\u{201D}."
++        } else { pendingModeSave = pending }
++    }
++}
++
++struct PendingModeSave: Equatable {
++    let id: Int
++    let name: String
++    var replies = 0
++}
 diff --git a/ios/Earshot/Models/AppStore+Integration.swift b/ios/Earshot/Models/AppStore+Integration.swift
 index e99aca5..21276f0 100644
 --- a/ios/Earshot/Models/AppStore+Integration.swift
@@ -134,10 +171,18 @@ index e99aca5..21276f0 100644
              guard presets.contains(where: { $0.id == id }) else { throw RuleExecutionError.failed("That local EQ preset was removed. Update the Shortcut.") }
              saved.proEnabled = true; choosePreset(id)
 diff --git a/ios/Earshot/Models/AppStore.swift b/ios/Earshot/Models/AppStore.swift
-index b2052eb..cddccdc 100644
+index b2052eb..d44fd9c 100644
 --- a/ios/Earshot/Models/AppStore.swift
 +++ b/ios/Earshot/Models/AppStore.swift
-@@ -294,7 +294,7 @@ import Combine
+@@ -77,6 +77,7 @@ import Combine
+     private var refusedFunctions: Set<BmapAddress> = []
+     private var requestedModeDetails: Set<UInt8> = []
+     private var modeDetailReadsRefused = false
++    var pendingModeSave: PendingModeSave?
+     private var pendingWrites: Set<BmapAddress> = []
+     private var eqRanges: [UInt8: ClosedRange<Int>] = [:]
+     private var subscribed = false
+@@ -294,7 +295,7 @@ import Combine
          if saved.demo { saved.eq[index] = value }
          else if supports(1, 7), !profile.unsupported {
              let range = eqRanges[UInt8(index)] ?? -10...10
@@ -146,7 +191,30 @@ index b2052eb..cddccdc 100644
          }
      }
      func setSetting(_ key: String, value: Bool, function: UInt8) {
-@@ -499,7 +499,9 @@ import Combine
+@@ -337,8 +338,20 @@ import Combine
+         if saved.demo {
+             if let i = saved.modes.firstIndex(where: { $0.id == mode.id }) { saved.modes[i] = mode; saved.modes[i].configured = true }
+         } else if canEditMode(mode.id), let raw = liveModes[mode.id] {
+-            do { send(try BoseCommands.writeMode(raw, name: raw.name == mode.name ? nil : mode.name, settings: audioSettings(mode.noise))) }
+-            catch { message = error.localizedDescription }
++            do {
++                send(try BoseCommands.writeMode(raw, name: raw.name == mode.name ? nil : mode.name, settings: audioSettings(mode.noise)))
++                // Buds: some earbuds answer a mode write with no record, so the new mode never
++                // appeared. Read the slot back and say plainly whether the earbuds kept it.
++                beginModeSaveCheck(id: mode.id, name: mode.name)
++            } catch { message = error.localizedDescription }
++        } else if connected {
++            // Buds: never fail silently. Say why, and ask the earbuds for the slot again.
++            message = liveModes[mode.id] == nil
++                ? "The earbuds haven't sent this slot's full settings yet, so \u{201C}\(mode.name)\u{201D} wasn't saved. Wait a few seconds and try again."
++                : "The earbuds say this slot can't be changed, so \u{201C}\(mode.name)\u{201D} wasn't saved."
++            if (0...254).contains(mode.id) { send(BmapPacket(block: 31, function: 6, operation: .get, payload: Data([UInt8(mode.id)]))) }
++        } else {
++            message = "Connect your earbuds first, then save the mode."
+         }
+     }
+     func resetMode(_ id: Int) {
+@@ -499,7 +512,9 @@ import Combine
              }
          case (31, 3):
              if let index = data.first, index == 255 || Int(index) < (modesCapabilities?.totalModes ?? 255) {
@@ -156,7 +224,15 @@ index b2052eb..cddccdc 100644
                  if !supports(31, 10), let mode = liveModes[Int(index)] { saved.noise = noiseState(mode.settings) }
              } else if wasWrite { send(BoseCommands.get(BmapAddress(31, 3))) }
          case (31, 6):
-@@ -646,6 +648,12 @@ import Combine
+@@ -511,6 +526,7 @@ import Combine
+                 let display = ListeningMode(id: id, name: mode.displayName, builtIn: !editable,
+                     favorite: favorites.contains(id), configured: !mode.isEmpty, noise: noiseState(mode.settings))
+                 saved.modes.removeAll { $0.id == id }; saved.modes.append(display); saved.modes.sort { $0.id < $1.id }
++                checkModeSave(display)
+                 if id == saved.currentMode, !supports(31, 10) { saved.noise = display.noise }
+                 // Some firmware answers a detail GET with the same compact
+                 // record. Never turn that reply (or an unsolicited repeat) into
+@@ -646,6 +662,12 @@ import Combine
      private func notifyBattery() {
          guard !saved.demo, let battery, saved.batteryAlert > 0 else { return }
          let identity = bluetooth.connectedDeviceID?.uuidString ?? "current-headphones"
@@ -183,10 +259,26 @@ index 8b208c7..19f7f5e 100644
  	<string>$(EXECUTABLE_NAME)</string>
  	<key>CFBundleIdentifier</key>
 diff --git a/ios/Earshot/UI/Components.swift b/ios/Earshot/UI/Components.swift
-index dacf691..b3156cd 100644
+index dacf691..1b80dcf 100644
 --- a/ios/Earshot/UI/Components.swift
 +++ b/ios/Earshot/UI/Components.swift
-@@ -225,9 +225,13 @@ struct NoiseControls: View {
+@@ -29,7 +29,14 @@ struct Page<Content: View>: View {
+         ScrollView {
+             VStack(alignment: .leading, spacing: 16) { content }.padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 760)
+                 .frame(maxWidth: .infinity)
+-        }.background(EarshotFieldBackground())
++        }.background(EarshotFieldBackground()).modifier(HardScrollEdges())
++    }
++}
++
++/// Buds: a near-opaque edge under the title and tab bars, so text doesn't show through them.
++struct HardScrollEdges: ViewModifier {
++    func body(content: Content) -> some View {
++        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.hard, for: .all) } else { content }
+     }
+ }
+ 
+@@ -225,9 +232,13 @@ struct NoiseControls: View {
                          .font(.caption).foregroundStyle(.secondary)
                  }
              }
@@ -220,24 +312,228 @@ index cf09dd3..9199166 100644
              return .init(background: hex(0x0F130E), card: hex(0x171D15), text: hex(0xE4E9D6), muted: hex(0x9AA58A), accent: hex(0xFF7A2E), filledText: hex(0x1C2316), hairline: hex(0x2E382A), dots: hex(0xE4E9D6).opacity(0.08), isField: true)
          }
 diff --git a/ios/Earshot/UI/HomeView.swift b/ios/Earshot/UI/HomeView.swift
-index d4cbfa7..a2163e0 100644
+index d4cbfa7..e1c46ec 100644
 --- a/ios/Earshot/UI/HomeView.swift
 +++ b/ios/Earshot/UI/HomeView.swift
-@@ -86,11 +86,12 @@ struct HomeView: View {
+@@ -5,95 +5,141 @@ struct HomeView: View {
+     @Environment(\.earshotPalette) private var palette
+     @State private var switchingHeadphones = false
+     private var devicePresentation: HomeDevicePresentation { store.homeDevicePresentation }
++    private var controlling: Bool { store.connected && !store.profile.unsupported }
++
+     var body: some View {
+         Page {
+-            HStack {
+-                VStack(alignment: .leading, spacing: 6) { Text("MAKE ROOM FOR SOUND").font(.caption2.weight(.bold)).tracking(2).foregroundStyle(.secondary); Text("Your listening space").font(.title2.weight(.bold)) }
+-                Spacer()
+-                NavigationLink { ConnectionView() } label: { Image(systemName: "dot.radiowaves.left.and.right").font(.title3).padding(12).background(.quaternary, in: Circle()) }.accessibilityLabel("Headphone connection")
+-            }
+-            Panel {
+-                HStack {
+-                    HStack(spacing: 5) {
+-                        Image(systemName: store.saved.demo ? "sparkles" : "circle.fill").accessibilityHidden(true)
+-                        Text(devicePresentation.status).accessibilityIdentifier("homeConnectionStatus")
+-                    }.font(.caption.weight(.semibold)).foregroundStyle(Color.earshot)
+-                    Spacer()
+-                    if devicePresentation.showsControlTelemetry, let battery = store.battery { Label("\(battery)%", systemImage: "battery.75percent").font(.subheadline.weight(.medium)).monospacedDigit() }
+-                }
+-                HeadphoneArtwork(earbuds: store.profile.earbuds)
+-                Button { switchingHeadphones = true } label: {
+-                    HStack(spacing: 8) {
+-                        Text(devicePresentation.primaryName).font(.title2.weight(.bold)).accessibilityIdentifier("homePrimaryDeviceName")
+-                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+-                    }.frame(maxWidth: .infinity, minHeight: 44)
+-                }.buttonStyle(.plain).accessibilityIdentifier("headphoneSwitcher")
+-                    .accessibilityHint(store.saved.demo ? "Choose another demo profile." : "Find compatible headphone controls. Choose audio output in Headset companion.")
+-                if devicePresentation.source == .audioRouteOnly {
+-                    Text("Headphone control not connected. This is the audio output selected by iOS; vendor controls and telemetry are unavailable.")
+-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+-                        .accessibilityIdentifier("homeAudioRouteOnly")
+-                } else {
+-                    Text(store.saved.demo ? "A virtual device. Changes stay in the demo." : store.bluetooth.status).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+-                }
+-                if let output = devicePresentation.audioOutput {
+-                    if devicePresentation.source == .verifiedControl {
+-                        LabeledContent("Selected audio output", value: devicePresentation.audioOutputDisplayName ?? output.name)
+-                            .font(.caption).accessibilityIdentifier("homeAudioOutput")
+-                        Text("The audio route and verified headphone control link are separate; their identities are not automatically matched.")
+-                            .font(.caption).foregroundStyle(.secondary)
+-                    }
+-                    LabeledContent("System route name", value: output.name).font(.caption)
+-                        .accessibilityIdentifier("homeSystemAudioRoute")
++            header
++            if devicePresentation.showsControlTelemetry { BatteryRow() }
++            if !store.connected {
++                Panel {
++                    Text(devicePresentation.source == .audioRouteOnly ? "Your earbuds are playing, but Buds isn't talking to them yet." : "Buds isn't connected to your earbuds.").font(.subheadline).foregroundStyle(.secondary)
++                    NavigationLink(devicePresentation.source == .audioRouteOnly ? "Connect controls" : "Find earbuds") { ConnectionView() }.earshotProminentButton().frame(maxWidth: .infinity)
                  }
-                 if store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
+-                if devicePresentation.showsControlTelemetry, let time = store.remainingTimeDescription { Text("Reported listening time: \(time)\(store.saved.demo ? " · simulated" : "")").font(.caption).foregroundStyle(.secondary) }
+-                if devicePresentation.showsControlTelemetry, !store.batteries.isEmpty { HStack { ForEach(store.batteries.keys.sorted(), id: \.self) { key in VStack(spacing: 4) { Text("\(store.batteries[key]!)%").font(.headline); Text(key).font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity) } } }
+-                if !store.connected { NavigationLink(devicePresentation.source == .audioRouteOnly ? "Find headphone controls" : "Find headphones") { ConnectionView() }.earshotProminentButton().frame(maxWidth: .infinity) }
              }
-+            if store.connected && !store.profile.unsupported { EarbudsQuickPanel() }
-             Panel {
-                 HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
++            if controlling { ModeButtons() }
++            if controlling { EarbudsQuickPanel() }
++            if controlling && (store.profile.noise || store.profile.spatial) { NoisePanel() }
++            if controlling && store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
+             if store.saved.demo, let model = store.profile.soundcoreModel { SoundcoreDemoView(model: model).id(model.rawValue) }
+             if store.saved.demo, let model = store.profile.vendorDefinition { VendorDemoView(model: model).id(model.id) }
+-            ToolLink(title: "Headset companion", detail: store.companion.outputDisplayName ?? "Audio route, local EQ and voice memos", icon: "headphones") { CompanionControlsView() }
+             if devicePresentation.showsControlTelemetry && store.deviceStatus.operationMode == .firmwareUpdateOnly {
+-                InfoNote(text: "The headphones report firmware-update-only mode. Normal controls may be unavailable. This port does not perform firmware updates.")
++                InfoNote(text: "The earbuds say they are in firmware-update mode, so some controls may not work. Buds never updates firmware.")
              }
-             Text("Built on the original Earshot · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
--        }.navigationTitle("earshot").navigationBarTitleDisplayMode(.inline)
+-            if store.connected && !store.profile.unsupported {
+-                if !store.saved.modes.filter({ $0.configured }).isEmpty {
+-                    Panel(title: "Listening mode") {
+-                        ScrollView(.horizontal, showsIndicators: false) {
+-                            HStack(spacing: 10) {
+-                                ForEach(store.saved.modes.filter { $0.configured }) { mode in
+-                                    Button { store.selectMode(mode.id) } label: {
+-                                        VStack(spacing: 10) { Image(systemName: mode.id == 0 ? "moon" : mode.id == 1 ? "sun.max" : "waveform").font(.title3); Text(mode.name).font(.subheadline.weight(.medium)) }
+-                                            .frame(minWidth: 80).padding(.vertical, 18).padding(.horizontal, 12)
+-                                            .foregroundStyle(store.saved.currentMode == mode.id ? palette.filledText : .primary)
+-                                            .background(store.saved.currentMode == mode.id ? Color.earshot : Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+-                                    }.buttonStyle(.plain).accessibilityIdentifier("mode.\(mode.id)").accessibilityValue(store.saved.currentMode == mode.id ? "Selected" : "Not selected").accessibilityAddTraits(store.saved.currentMode == mode.id ? .isSelected : [])
+-                                }
+-                            }
+-                        }
+-                        Text("Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
+-                    }
++            ToolLink(title: "Phone audio and voice memos", detail: store.companion.outputDisplayName ?? "Audio route, local EQ and voice memos", icon: "headphones") { CompanionControlsView() }
++            Text("Built on the original Earshot (MIT) · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
 +        }.navigationTitle("Buds").navigationBarTitleDisplayMode(.inline)
-             .toolbar { if store.saved.demo { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
-             .refreshable { store.refresh() }
-             .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
-@@ -144,3 +145,42 @@ private struct HomeHeadphoneSwitcher: View {
++            .toolbar {
++                ToolbarItem(placement: .topBarTrailing) {
++                    NavigationLink { ConnectionView() } label: { Image(systemName: "dot.radiowaves.left.and.right") }.accessibilityLabel("Connection details")
+                 }
+-                if store.profile.noise || store.profile.spatial {
+-                    Panel(title: "Let the world in. Or out.") {
+-                        NoiseControls(noise: Binding(get: { store.saved.noise }, set: { store.changeNoise($0) }), profile: store.noiseProfile(), ancToggle: store.canToggleANC())
+-                            // A drag belongs to one device and listening mode. Discard its
+-                            // uncommitted value if either changes before finger-up.
+-                            .id("\(store.saved.demo)-\(store.profile.id)-\(store.saved.currentMode)-\(store.bluetooth.connectedDeviceID?.uuidString ?? "none")")
+-                            .disabled(!store.canControlNoise)
+-                        if !store.canControlNoise { Text("Noise control becomes available when the headphones report support. Older models may need a custom mode selected.").font(.caption).foregroundStyle(.secondary) }
++                if store.saved.demo { ToolbarItem(placement: .topBarLeading) { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
++            }
++            .refreshable { store.refresh() }
++            .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
++    }
++
++    private var header: some View {
++        HStack(alignment: .center, spacing: 14) {
++            Image(systemName: store.profile.earbuds ? "earbuds" : "headphones").font(.title2).foregroundStyle(palette.accent)
++                .frame(width: 52, height: 52).background(palette.accent.opacity(0.15), in: Circle()).accessibilityHidden(true)
++            VStack(alignment: .leading, spacing: 3) {
++                Button { switchingHeadphones = true } label: {
++                    HStack(spacing: 6) {
++                        Text(devicePresentation.primaryName).font(.title2.weight(.bold)).lineLimit(1).accessibilityIdentifier("homePrimaryDeviceName")
++                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                     }
++                }.buttonStyle(.plain).accessibilityIdentifier("headphoneSwitcher")
++                HStack(spacing: 5) {
++                    Circle().fill(store.connected ? Color.green : Color.secondary).frame(width: 7, height: 7).accessibilityHidden(true)
++                    Text(devicePresentation.status).accessibilityIdentifier("homeConnectionStatus")
++                }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
++            }
++            Spacer(minLength: 0)
++        }.padding(.top, 4)
++    }
++}
++
++/// Left, right and case in one card. The case shows only when the earbuds report it
++/// (this model reports it while the buds are in the case).
++private struct BatteryRow: View {
++    @EnvironmentObject var store: AppStore
++    @Environment(\.earshotPalette) private var palette
++    private var items: [(String, Int)] {
++        let order = store.profile.earbuds ? ["Left", "Right", "Case"] : []
++        let known = order.compactMap { key in store.batteries[key].map { (key, $0) } }
++        if !known.isEmpty { return known }
++        return store.battery.map { [("Battery", $0)] } ?? []
++    }
++    var body: some View {
++        Panel {
++            HStack(spacing: 0) {
++                ForEach(items, id: \.0) { item in
++                    VStack(spacing: 6) {
++                        Image(systemName: item.0 == "Case" ? "case.fill" : item.1 <= 20 ? "battery.25percent" : item.1 <= 60 ? "battery.50percent" : "battery.100percent")
++                            .font(.title3).foregroundStyle(item.1 <= 20 ? Color.red : palette.accent).accessibilityHidden(true)
++                        Text("\(item.1)%").font(.title3.weight(.semibold)).monospacedDigit()
++                        Text(item.0).font(.caption).foregroundStyle(.secondary)
++                    }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
++                }
++                if items.isEmpty { Text("Battery not reported yet").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
++            }
++            if let time = store.remainingTimeDescription { Text("About \(time) of listening left").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
++        }
++    }
++}
++
++/// Every mode the earbuds have, as big buttons in a grid (nothing scrolls sideways or gets cut off).
++private struct ModeButtons: View {
++    @EnvironmentObject var store: AppStore
++    @Environment(\.earshotPalette) private var palette
++    private var modes: [ListeningMode] { store.saved.modes.filter { $0.configured } }
++    var body: some View {
++        Panel(title: "Mode") {
++            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
++                ForEach(modes) { mode in
++                    let selected = store.saved.currentMode == mode.id
++                    Button { store.selectMode(mode.id) } label: {
++                        VStack(spacing: 8) {
++                            Image(systemName: icon(mode)).font(.title3)
++                            Text(mode.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
++                        }
++                        .frame(maxWidth: .infinity, minHeight: 78)
++                        .foregroundStyle(selected ? palette.filledText : palette.text)
++                        .background(selected ? palette.accent : palette.hairline.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
++                    }.buttonStyle(.plain).accessibilityIdentifier("mode.\(mode.id)").accessibilityAddTraits(selected ? .isSelected : [])
+                 }
+-                if store.profile.crusher { InfoNote(text: "Crusher is a UI demonstration only. Its encrypted Bragi transport has not been ported or tested on iOS.") }
+             }
+-            Panel {
+-                HStack { Image(systemName: "music.note").font(.title2).foregroundStyle(Color.earshot); VStack(alignment: .leading, spacing: 4) { Text("Make it sound like you").font(.headline); Text("Explore local audio with Pro EQ").font(.subheadline).foregroundStyle(.secondary) }; Spacer() }
++            HStack {
++                Text("Current mode: \(store.modeName)").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("currentMode")
++                Spacer()
++                NavigationLink { ModesView() } label: { Label("New mode", systemImage: "plus.circle") }.font(.footnote.weight(.semibold)).accessibilityIdentifier("homeCreateMode")
+             }
+-            Text("Built on the original Earshot · AI-assisted iOS port").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
+-        }.navigationTitle("earshot").navigationBarTitleDisplayMode(.inline)
+-            .toolbar { if store.saved.demo { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(Color.earshot) } }
+-            .refreshable { store.refresh() }
+-            .sheet(isPresented: $switchingHeadphones) { HomeHeadphoneSwitcher().environmentObject(store) }
++        }
++    }
++    private func icon(_ mode: ListeningMode) -> String {
++        let name = mode.name.lowercased()
++        if name.contains("quiet") { return "moon.fill" }
++        if name.contains("aware") { return "sun.max.fill" }
++        if name.contains("immers") { return "dot.radiowaves.left.and.right" }
++        return mode.builtIn ? "waveform" : "slider.horizontal.3"
++    }
++}
++
++/// Noise level and Immersive Audio. Bose's own Quiet, Aware and Immersion modes are fixed,
++/// so these only change in a mode you made: say so, and offer to make one.
++private struct NoisePanel: View {
++    @EnvironmentObject var store: AppStore
++    var body: some View {
++        Panel(title: "Noise and Immersive Audio") {
++            NoiseControls(noise: Binding(get: { store.saved.noise }, set: { store.changeNoise($0) }), profile: store.noiseProfile(), ancToggle: store.canToggleANC())
++                .id("\(store.saved.demo)-\(store.profile.id)-\(store.saved.currentMode)-\(store.bluetooth.connectedDeviceID?.uuidString ?? "none")")
++                .disabled(!store.canControlNoise)
++            if !store.canControlNoise {
++                Text("\(store.modeName) is one of Bose's fixed modes, so its noise level and Immersive Audio can't be changed. Make your own mode to set them.").font(.caption).foregroundStyle(.secondary)
++                NavigationLink { ModesView() } label: { Label("Create a mode", systemImage: "plus") }.earshotProminentButton().frame(maxWidth: .infinity)
++            }
++        }
+     }
+ }
+ 
+@@ -144,3 +190,42 @@ private struct HomeHeadphoneSwitcher: View {
          .navigationTitle("Switch headphones").navigationBarTitleDisplayMode(.inline)
      }
  }
@@ -273,13 +569,65 @@ index d4cbfa7..a2163e0 100644
 +                        Label(working ? "Taking them back…" : "Back to phone", systemImage: "iphone.gen3").frame(maxWidth: .infinity)
 +                    }.earshotProminentButton().disabled(working).accessibilityIdentifier("homeBackToPhone")
 +                }
-+            } else if store.supports(1, 10) {
++            } else if store.supports(1, 10) && result == nil {
 +                Text("Only this phone is connected.").font(.caption).foregroundStyle(.secondary)
 +            }
 +            if let result { Text(result).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("homeBackToPhoneResult") }
 +        }
 +    }
 +}
+diff --git a/ios/Earshot/UI/ModesView.swift b/ios/Earshot/UI/ModesView.swift
+index da854a5..1f3da30 100644
+--- a/ios/Earshot/UI/ModesView.swift
++++ b/ios/Earshot/UI/ModesView.swift
+@@ -12,7 +12,7 @@ struct ModesView: View {
+                 Panel {
+                     HStack {
+                         VStack(alignment: .leading, spacing: 6) {
+-                            Text(mode.builtIn ? "BUILT-IN" : "CUSTOM · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
++                            Text(mode.builtIn ? "BOSE MODE" : "YOUR MODE · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                             Text(mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
+                             if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
+                         }
+@@ -21,11 +21,23 @@ struct ModesView: View {
+                             Button { store.toggleFavorite(mode.id) } label: { Image(systemName: mode.favorite ? "star.fill" : "star").foregroundStyle(Color.earshot) }.disabled(!store.canEditFavorites).accessibilityLabel("Favorite \(mode.name)")
+                             Button("Use") { store.selectMode(mode.id) }.buttonStyle(.bordered).disabled(store.saved.currentMode == mode.id)
+                         }
+-                        if !mode.builtIn { Button { editing = mode } label: { Image(systemName: "square.and.pencil") }.accessibilityIdentifier("editMode.\(mode.id)").accessibilityLabel("Edit \(mode.name)").disabled(!store.canEditMode(mode.id)) }
++                        if !mode.builtIn { Button { editing = mode } label: { Image(systemName: "square.and.pencil") }.accessibilityIdentifier("editMode.\(mode.id)").accessibilityLabel("Edit \(mode.name)").disabled(!store.canEditMode(mode.id) && !store.connected) }
+                     }
+                 }
+             }
+-            if !store.saved.demo { InfoNote(text: "Custom mode editing is enabled only for slots reported editable with a complete firmware layout. Physical-device verification is still required.") }
++            if !store.saved.demo {
++                InfoNote(text: "Quiet, Aware and Immersion are Bose's fixed modes. Make your own in an empty slot: after you save, Buds reads the slot back from the earbuds and tells you whether they kept it.")
++                if store.connected {
++                    DisclosureGroup("What the earbuds report") {
++                        VStack(alignment: .leading, spacing: 4) {
++                            ForEach(store.saved.modes) { mode in
++                                let raw = store.liveModes[mode.id]
++                                Text("Slot \(mode.id): \(mode.configured ? mode.name : "empty") · \(raw.map { "\($0.raw.count) bytes" } ?? "short record") · \(raw?.editable == true ? "editable" : raw?.editable == false ? "fixed" : "not known")")
++                            }
++                        }.font(.caption.monospaced()).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
++                    }.font(.subheadline).accessibilityIdentifier("modeSlotDetails")
++                }
++            }
+         }.navigationTitle("Modes")
+             .sheet(item: $editing) { ModeEditor(mode: $0) }
+     }
+diff --git a/ios/Earshot/UI/RootView.swift b/ios/Earshot/UI/RootView.swift
+index 191be1b..283604e 100644
+--- a/ios/Earshot/UI/RootView.swift
++++ b/ios/Earshot/UI/RootView.swift
+@@ -18,7 +18,7 @@ struct RootView: View {
+         .sheet(isPresented: $releaseNotes.isPresented, onDismiss: releaseNotes.presentationDismissed) {
+             NavigationStack { WhatsNewView(showsDoneButton: true) }
+         }
+-        .alert("Earshot", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") { store.message = nil } } message: { Text(store.message ?? "") }
++        .alert("Buds", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button("OK") { store.message = nil } } message: { Text(store.message ?? "") }
+         .onAppear { checkReleaseNotes() }
+         .onChange(of: phase) { _, _ in checkReleaseNotes() }
+         .onChange(of: store.message) { _, _ in checkReleaseNotes() }
 diff --git a/ios/Earshot/UI/SettingsView.swift b/ios/Earshot/UI/SettingsView.swift
 index 86ea3b2..8978a56 100644
 --- a/ios/Earshot/UI/SettingsView.swift
@@ -293,6 +641,35 @@ index 86ea3b2..8978a56 100644
                  if let persist = store.sidetonePersist {
                      Toggle("Remember Self Voice setting", isOn: Binding(get: { persist }, set: { store.updateSidetonePersistence($0) }))
                          .disabled(!store.connected || !store.supports(1, 11)).accessibilityIdentifier("sidetonePersistence")
+diff --git a/ios/EarshotTests/AppStoreTests.swift b/ios/EarshotTests/AppStoreTests.swift
+index 8871795..6413f3c 100644
+--- a/ios/EarshotTests/AppStoreTests.swift
++++ b/ios/EarshotTests/AppStoreTests.swift
+@@ -77,6 +77,24 @@ final class AppStoreTests: XCTestCase {
+         XCTAssertEqual(store.saved.noise.level, 7)
+     }
+ 
++    @MainActor
++    func testSavedModeIsConfirmedOrReportedFromTheEarbudsReply() {
++        let fixture = makeStore()
++        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
++        let store = fixture.store
++        store.pendingModeSave = PendingModeSave(id: 4, name: "Office")
++        store.checkModeSave(ListeningMode(id: 4, name: "Mode 5", builtIn: false, configured: false))
++        XCTAssertNil(store.message, "The write's own reply may be stale; wait for the read-back")
++        store.checkModeSave(ListeningMode(id: 4, name: "Office", builtIn: false, configured: true))
++        XCTAssertEqual(store.message, "Saved \u{201C}Office\u{201D} on your earbuds.")
++        XCTAssertNil(store.pendingModeSave)
++        store.message = nil
++        store.pendingModeSave = PendingModeSave(id: 5, name: "Gym")
++        store.checkModeSave(ListeningMode(id: 5, name: "Mode 6", builtIn: false, configured: false))
++        store.checkModeSave(ListeningMode(id: 5, name: "Mode 6", builtIn: false, configured: false))
++        XCTAssertEqual(store.message, "The earbuds didn't keep \u{201C}Gym\u{201D}. They still report this slot as \u{201C}empty\u{201D}.")
++    }
++
+     @MainActor
+     func testModeNamesValidateUTF8ByteLength() {
+         let fixture = makeStore()
 diff --git a/ios/EarshotTests/CompanionTests.swift b/ios/EarshotTests/CompanionTests.swift
 index 124f46b..bd52710 100644
 --- a/ios/EarshotTests/CompanionTests.swift
@@ -335,6 +712,36 @@ index ea2b0a4..300139b 100644
      // Compile-time conformance is part of the public control-opening contract.
      private func requireOpenIntent<T: OpenIntent>(_ intent: T) -> T { intent }
  }
+diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
+index 728afa8..dd2f10f 100644
+--- a/ios/EarshotUITests/ModeCycleUITests.swift
++++ b/ios/EarshotUITests/ModeCycleUITests.swift
+@@ -62,6 +62,25 @@ final class ModeCycleUITests: XCTestCase {
+         XCTAssertTrue(app.navigationBars["Mode cycle"].waitForExistence(timeout: 5))
+     }
+ 
++    /// Buds: screenshots of the redesigned screens in demo mode, for a side-by-side check
++    /// against the approved sketch before each release.
++    func testBudsScreenshots() {
++        app.launchArguments = ["--uitesting", "--demo-profile=buds1"]
++        app.launch()
++        if app.buttons["dismissReleaseNotes"].waitForExistence(timeout: 3) { app.buttons["dismissReleaseNotes"].tap() }
++        XCTAssertTrue(app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10))
++        sleep(1); shot("1-home-top")
++        app.swipeUp(); sleep(1); shot("2-home-scrolled")
++        app.swipeUp(); sleep(1); shot("3-home-bottom")
++        selectTab("Modes"); sleep(1); shot("4-modes")
++    }
++
++    private func shot(_ name: String) {
++        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
++        attachment.name = name; attachment.lifetime = .keepAlways
++        add(attachment)
++    }
++
+     private func selectTab(_ name: String) {
+         let bar = app.tabBars.buttons[name]
+         let target = bar.exists ? bar : app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
 diff --git a/ios/EarshotWidget/EarshotControls.swift b/ios/EarshotWidget/EarshotControls.swift
 index 45cb906..3cad755 100644
 --- a/ios/EarshotWidget/EarshotControls.swift
