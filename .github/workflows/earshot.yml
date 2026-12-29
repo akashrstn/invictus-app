@@ -18,7 +18,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps: &setup
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
           exit $ok
 
   test:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps: *setup
 
