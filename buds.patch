@@ -231,7 +231,7 @@ index 196444c..4fb14b5 100644
                      guard self.bluetooth.isConnected, self.bluetooth.connectedDeviceID == deviceID, !self.saved.demo else { throw RuleExecutionError.failed("The headphone control link changed.") }
                      let failureVersion = self.commandFailureVersion
 diff --git a/ios/Earshot/Models/AppStore+DeviceManagement.swift b/ios/Earshot/Models/AppStore+DeviceManagement.swift
-index 4a00a72..0a09a88 100644
+index 4a00a72..d687964 100644
 --- a/ios/Earshot/Models/AppStore+DeviceManagement.swift
 +++ b/ios/Earshot/Models/AppStore+DeviceManagement.swift
 @@ -139,6 +139,34 @@ struct HomeDevicePresentation: Equatable {
@@ -269,7 +269,7 @@ index 4a00a72..0a09a88 100644
      /// Called only after the dedicated experimental-write confirmation.
      func updateLatency(_ value: Int) {
          guard connected, supports(5, 7), !profile.unsupported, let range = deviceLatencyRange else { message = "No supported latency range has been reported."; return }
-@@ -191,3 +219,116 @@ struct HomeDevicePresentation: Equatable {
+@@ -191,3 +219,118 @@ struct HomeDevicePresentation: Equatable {
          }
      }
  }
@@ -370,12 +370,14 @@ index 4a00a72..0a09a88 100644
 +            pendingModeSave = PendingModeSave(id: 3, name: "Work")
 +        case "saved":
 +            if let i = saved.modes.firstIndex(where: { $0.id == 3 }) { saved.modes[i] = work }
-+            message = "Saved \u{201C}Work\u{201D} on your earbuds."
++            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.message = "Saved \u{201C}Work\u{201D} on your earbuds." }
 +        case "switching":
 +            switchingMode = 1
 +        case "failed":
-+            commandFailureVersion += 1
-+            message = "The earbuds didn't switch to Aware. They are still in Quiet. Try again, or check they're connected."
++            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
++                self.commandFailureVersion += 1
++                self.message = "The earbuds didn't switch to Aware. They are still in Quiet. Try again, or check they're connected."
++            }
 +        default: break
 +        }
 +    }
@@ -11314,7 +11316,7 @@ index d4cbfa7..c8436cd 100644
 +    }
 +}
 diff --git a/ios/Earshot/UI/ModesView.swift b/ios/Earshot/UI/ModesView.swift
-index da854a5..60bc648 100644
+index da854a5..b890473 100644
 --- a/ios/Earshot/UI/ModesView.swift
 +++ b/ios/Earshot/UI/ModesView.swift
 @@ -5,32 +5,60 @@ struct ModesView: View {
@@ -11332,7 +11334,7 @@ index da854a5..60bc648 100644
 -                            Text(mode.builtIn ? "BUILT-IN" : "CUSTOM · SLOT \(mode.id)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
 -                            Text(mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
 -                            if mode.configured { Text(mode.id == store.saved.currentMode ? "Currently listening" : "Cancellation \(Int(mode.noise.level))/10").font(.caption).foregroundStyle(.secondary) }
-+                            Text(mode.builtIn ? "BOSE MODE" : mode.configured ? "YOUR MODE" : "EMPTY SLOT").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
++                            Text(store.pendingModeSave?.id == mode.id ? "SAVING" : mode.builtIn ? "BOSE MODE" : mode.configured ? "YOUR MODE" : "EMPTY SLOT").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
 +                            let saving = store.pendingModeSave?.id == mode.id
 +                            Text(saving ? store.pendingModeSave?.name ?? mode.name : mode.configured ? mode.name : "Create a mode").font(.title3.weight(.semibold))
 +                            if saving { Text("Saving on your earbuds\u{2026}").font(.caption).foregroundStyle(.secondary) }
@@ -11821,7 +11823,7 @@ index 78c714b..eaeb057 100644
  
      func testISOWeekdaysMapToNativeSundayBasedWeekdays() throws {
 diff --git a/ios/EarshotUITests/ModeCycleUITests.swift b/ios/EarshotUITests/ModeCycleUITests.swift
-index 728afa8..83b57d2 100644
+index 728afa8..c2c5453 100644
 --- a/ios/EarshotUITests/ModeCycleUITests.swift
 +++ b/ios/EarshotUITests/ModeCycleUITests.swift
 @@ -62,6 +62,95 @@ final class ModeCycleUITests: XCTestCase {
@@ -11860,9 +11862,9 @@ index 728afa8..83b57d2 100644
 +        XCTAssertTrue(app.buttons["headphoneSwitcher"].waitForExistence(timeout: 10))
 +    }
 +    func testBudsStateSaving() { launchState("saving"); selectTab("Modes"); sleep(1); shot("11-modes-saving") }
-+    func testBudsStateSaved() { launchState("saved"); sleep(1); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode") }
++    func testBudsStateSaved() { launchState("saved"); sleep(2); shot("12-home-saved-banner"); selectTab("Modes"); sleep(1); shot("13-modes-own-mode"); selectTab("Home"); sleep(1); shot("13b-home-own-mode") }
 +    func testBudsStateSwitching() { launchState("switching"); sleep(1); shot("14-home-switching") }
-+    func testBudsStateFailed() { launchState("failed"); sleep(1); shot("15-home-failed") }
++    func testBudsStateFailed() { launchState("failed"); sleep(2); shot("15-home-failed") }
 +    func testBudsStateLowBattery() { launchState("low-battery"); sleep(1); shot("16-home-low-battery") }
 +    func testBudsStateOneEarbud() { launchState("one-earbud"); sleep(1); shot("17-home-one-earbud") }
 +
@@ -11893,12 +11895,12 @@ index 728afa8..83b57d2 100644
 +            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: frame.width * 0.98, dy: frame.height * 0.60)), withVelocity: .slow, thenHoldForDuration: 0.15)
 +        sleep(2)
 +        for name in ["Buds Quiet", "Buds Aware", "Buds Immersion"] {
-+            if sb.icons[name].exists { continue }
++            if sb.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType != %d", name, XCUIElement.ElementType.searchField.rawValue)).count > 0, !sb.buttons["Add a Control"].exists { continue }
 +            if sb.buttons["Add Controls"].exists { sb.buttons["Add Controls"].tap() }
 +            let add = sb.buttons["Add a Control"]
 +            guard add.waitForExistence(timeout: 5) else { shot("20x-no-add-\(name)"); break }
 +            add.tap()
-+            let item = sb.icons[name]
++            let item = sb.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
 +            if !item.waitForExistence(timeout: 5) {
 +                let search = sb.searchFields.firstMatch
 +                if search.waitForExistence(timeout: 3) { search.tap(); search.typeText("Buds") }
@@ -11979,24 +11981,64 @@ index 45cb906..f855c21 100644
      }
  }
 diff --git a/ios/EarshotWidget/EarshotWidget.swift b/ios/EarshotWidget/EarshotWidget.swift
-index 8dc0509..2985459 100644
+index 8dc0509..d8f57da 100644
 --- a/ios/EarshotWidget/EarshotWidget.swift
 +++ b/ios/EarshotWidget/EarshotWidget.swift
-@@ -54,11 +54,11 @@ struct EarshotWidgetView: View {
+@@ -35,7 +35,13 @@ struct EarshotWidgetView: View {
+     @Environment(\.widgetFamily) private var family
+     let entry: EarshotEntry
+     private var snapshot: EarshotWidgetSnapshot? { entry.snapshot }
+-    private var batteries: [EarshotWidgetBattery] { Array((snapshot?.visibleBatteries ?? []).prefix(family == .systemSmall ? 3 : 4)) }
++    private var batteries: [EarshotWidgetBattery] {
++        // Left, Right, Case reads the way the earbuds sit; the earbuds themselves report Right first.
++        let rank = ["Left": 0, "Right": 1, "Case": 2]
++        let sorted = (snapshot?.visibleBatteries ?? []).enumerated().sorted { (rank[$0.element.name] ?? 3, $0.offset) < (rank[$1.element.name] ?? 3, $1.offset) }.map(\.element)
++        return Array(sorted.prefix(family == .systemSmall ? 3 : 4))
++    }
++    private var shortName: String { (snapshot?.profileName ?? "").components(separatedBy: " \u{00B7} ").first ?? "" }
+     private var stale: Bool { snapshot?.isStale(at: entry.date) ?? true }
+ 
+     var body: some View {
+@@ -43,8 +49,8 @@ struct EarshotWidgetView: View {
+             if family == .systemMedium { mediumLayout }
+             else { stackedLayout }
+         }
+-        .foregroundStyle(Color(red: 0.04, green: 0.18, blue: 0.16))
+-        .containerBackground(for: .widget) { Color(red: 0.88, green: 0.96, blue: 0.94) }
++        .foregroundStyle(WidgetInk.text)
++        .containerBackground(for: .widget) { WidgetInk.card }
+         .widgetURL(URL(string: "earshot://home"))
+         .privacySensitive()
+     }
+@@ -54,21 +60,22 @@ struct EarshotWidgetView: View {
      private var stackedLayout: some View {
          VStack(alignment: .leading, spacing: 6) {
              HStack {
 -                Label("earshot", systemImage: "waveform").font(.caption.weight(.bold))
-+                Label("Buds", systemImage: "earbuds").font(.caption.weight(.bold))
++                HStack(spacing: 5) { WidgetBudsMark().frame(width: 16, height: 16); Text("Buds") }.font(.caption.weight(.bold)).accessibilityElement(children: .combine)
                  Spacer(minLength: 3)
-                 if snapshot?.demo == true { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
+-                if snapshot?.demo == true { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
++                if snapshot?.demo == true { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(WidgetInk.muted) }
              }
 -            Text(snapshot.map { $0.connected ? $0.modeName : "Disconnected" } ?? "Open Earshot")
 +            Text(snapshot.map { $0.connected ? $0.modeName : "Disconnected" } ?? "Open Buds")
                  .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.75)
-             if family != .systemSmall, let snapshot { Text(snapshot.profileName).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
+-            if family != .systemSmall, let snapshot { Text(snapshot.profileName).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
++            if family != .systemSmall, let snapshot { Text(shortName).font(.caption2).lineLimit(1).foregroundStyle(WidgetInk.muted) }
              if !batteries.isEmpty {
-@@ -76,15 +76,13 @@ struct EarshotWidgetView: View {
+                 HStack(alignment: .top, spacing: 8) {
+                     ForEach(batteries) { battery in
+                         VStack(alignment: .leading, spacing: 1) {
+                             Text(battery.name).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+                             Text(battery.validPercent.map { "\($0)%" } ?? "—").font(.callout.weight(.semibold).monospacedDigit())
++                                .foregroundStyle(WidgetInk.percent(battery))
+                             if family != .systemSmall, let remaining = battery.remainingDescription {
+-                                Text(remaining).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
++                                Text(remaining).font(.caption2.monospacedDigit()).foregroundStyle(WidgetInk.muted)
+                             }
+                         }.frame(maxWidth: .infinity, alignment: .leading)
+                     }
+@@ -76,15 +83,13 @@ struct EarshotWidgetView: View {
              }
              HStack(spacing: 3) {
                  if let snapshot {
@@ -12007,7 +12049,7 @@ index 8dc0509..2985459 100644
 +                } else { Text("Open Buds once to show your earbuds") }
              }.font(.system(size: 9)).lineLimit(1)
 -                .foregroundStyle(stale ? Color(red: 0.50, green: 0.24, blue: 0.05) : Color(red: 0.22, green: 0.34, blue: 0.31))
-+                .foregroundStyle(stale ? Color.orange : Color.secondary)
++                .foregroundStyle(stale ? Color.orange : WidgetInk.muted)
              Spacer(minLength: 0)
              if family != .systemSmall {
 -                Text(stale ? "Open app to refresh cycle" : snapshot?.cycleNextModeName.map { "Cycle snapshot next: \($0)" } ?? "Configure Mode cycle in Earshot")
@@ -12015,14 +12057,23 @@ index 8dc0509..2985459 100644
              }
              HStack(spacing: 8) {
                  if family != .systemSmall {
-@@ -102,13 +100,13 @@ struct EarshotWidgetView: View {
+@@ -95,23 +100,23 @@ struct EarshotWidgetView: View {
+                 }
+                 Button(intent: OpenEarshotListeningIntent(target: .cycle)) { Label("Cycle", systemImage: "arrow.triangle.2.circlepath").font(.caption2.weight(.semibold)) }
+                     .accessibilityLabel("Cycle configured listening modes")
+-            }.buttonStyle(.plain)
++            }.buttonStyle(.plain).foregroundStyle(WidgetInk.accent)
+         }
+     }
+ 
      private var mediumLayout: some View {
          VStack(alignment: .leading, spacing: 5) {
              HStack {
 -                Label("earshot", systemImage: "waveform").font(.caption.weight(.bold))
-+                Label("Buds", systemImage: "earbuds").font(.caption.weight(.bold))
++                HStack(spacing: 5) { WidgetBudsMark().frame(width: 16, height: 16); Text("Buds") }.font(.caption.weight(.bold)).accessibilityElement(children: .combine)
                  Spacer(minLength: 3)
-                 if snapshot?.demo == true { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
+-                if snapshot?.demo == true { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
++                if snapshot?.demo == true { Text("DEMO").font(.caption2.weight(.bold)).foregroundStyle(WidgetInk.muted) }
              }
              HStack(alignment: .top, spacing: 12) {
                  VStack(alignment: .leading, spacing: 2) {
@@ -12030,8 +12081,12 @@ index 8dc0509..2985459 100644
 +                    Text(snapshot.map { $0.connected ? $0.modeName : "Disconnected" } ?? "Open Buds")
                          .font(.title3.bold()).lineLimit(1)
                      if let snapshot {
-                         Text(snapshot.profileName).font(.caption2).lineLimit(2).foregroundStyle(.secondary)
-@@ -122,22 +120,19 @@ struct EarshotWidgetView: View {
+-                        Text(snapshot.profileName).font(.caption2).lineLimit(2).foregroundStyle(.secondary)
++                        Text(shortName).font(.caption2).lineLimit(2).foregroundStyle(WidgetInk.muted)
+                     }
+                 }
+                 .frame(minWidth: 86, maxWidth: .infinity, alignment: .leading)
+@@ -122,24 +127,21 @@ struct EarshotWidgetView: View {
              VStack(alignment: .leading, spacing: 3) {
                  HStack(spacing: 3) {
                      if let snapshot {
@@ -12045,7 +12100,7 @@ index 8dc0509..2985459 100644
 -                .foregroundStyle(stale ? Color(red: 0.50, green: 0.24, blue: 0.05) : Color(red: 0.22, green: 0.34, blue: 0.31))
 -                Text(stale ? "Open app to refresh cycle" : snapshot?.cycleNextModeName.map { "Cycle snapshot next: \($0)" } ?? "Configure Mode cycle in Earshot")
 -                    .font(.caption2).lineLimit(1).foregroundStyle(.secondary)
-+                .foregroundStyle(stale ? Color.orange : Color.secondary)
++                .foregroundStyle(stale ? Color.orange : WidgetInk.muted)
              }
              HStack(spacing: 8) {
                  Button(intent: OpenEarshotListeningIntent(target: .quiet)) { Label("Quiet", systemImage: "moon") }
@@ -12056,9 +12111,52 @@ index 8dc0509..2985459 100644
 -                    .accessibilityLabel("Cycle configured listening modes")
 +                Button(intent: OpenEarshotListeningIntent(target: .immersion)) { Label("Immersion", systemImage: "dot.radiowaves.left.and.right") }
              }
-             .font(.caption.weight(.semibold)).buttonStyle(.plain)
+-            .font(.caption.weight(.semibold)).buttonStyle(.plain)
++            .font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(WidgetInk.accent)
          }
-@@ -169,8 +164,8 @@ struct EarshotWidget: Widget {
+         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+     }
+@@ -153,8 +155,9 @@ struct EarshotWidgetView: View {
+                     Text(battery.name).font(.caption2).lineLimit(1)
+                     Text(battery.validPercent.map { "\($0)%" } ?? "—")
+                         .font(.callout.weight(.semibold).monospacedDigit()).lineLimit(1).fixedSize(horizontal: true, vertical: false)
++                        .foregroundStyle(WidgetInk.percent(battery))
+                     if let remaining = battery.remainingDescription {
+-                        Text(remaining).font(.caption2.monospacedDigit()).lineLimit(1).foregroundStyle(.secondary)
++                        Text(remaining).font(.caption2.monospacedDigit()).lineLimit(1).foregroundStyle(WidgetInk.muted)
+                     }
+                 }
+                 .frame(minWidth: 34, maxWidth: .infinity, alignment: .leading)
+@@ -165,12 +168,37 @@ struct EarshotWidgetView: View {
+     }
+ }
+ 
++/// The Invictus palette, fixed so the widget reads the same on light and dark Home Screens.
++enum WidgetInk {
++    static let card = Color(red: 0x13 / 255, green: 0x14 / 255, blue: 0x18 / 255)
++    static let text = Color(red: 0xF3 / 255, green: 0xF3 / 255, blue: 0xF6 / 255)
++    static let muted = Color(red: 0x96 / 255, green: 0x98 / 255, blue: 0xA2 / 255)
++    static let accent = Color(red: 0x8B / 255, green: 0x90 / 255, blue: 0xFF / 255)
++    static func percent(_ battery: EarshotWidgetBattery) -> Color {
++        guard battery.name != "Case", let p = battery.validPercent, p <= 20 else { return text }
++        return Color(red: 1, green: 0.42, blue: 0.42)
++    }
++}
++
++/// Two round earbuds, as on the app icon (the system earbuds symbol shows stems).
++struct WidgetBudsMark: View {
++    var body: some View {
++        GeometryReader { g in
++            let d = g.size.width * 0.62
++            ZStack {
++                Circle().stroke(WidgetInk.accent, lineWidth: d * 0.16).frame(width: d, height: d).offset(x: -g.size.width * 0.17, y: g.size.height * 0.1)
++                Circle().stroke(WidgetInk.text, lineWidth: d * 0.16).frame(width: d * 0.86, height: d * 0.86).offset(x: g.size.width * 0.2, y: -g.size.height * 0.1)
++            }.frame(width: g.size.width, height: g.size.height)
++        }.accessibilityHidden(true)
++    }
++}
++
+ struct EarshotWidget: Widget {
      let kind = "EarshotListeningWidget"
      var body: some WidgetConfiguration {
          StaticConfiguration(kind: kind, provider: EarshotProvider()) { EarshotWidgetView(entry: $0) }
@@ -12069,7 +12167,7 @@ index 8dc0509..2985459 100644
              .supportedFamilies([.systemSmall, .systemMedium])
      }
  }
-@@ -181,7 +176,9 @@ struct EarshotWidget: Widget {
+@@ -181,7 +209,9 @@ struct EarshotWidget: Widget {
          if #available(iOS 18.0, *) {
              EarshotQuietControl()
              EarshotAwareControl()
