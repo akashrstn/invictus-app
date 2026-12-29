@@ -158,6 +158,10 @@ final class SyncEngine {
                 response = try await api.sync(since: 0)
             }
             checkedBoards = true
+            if response.full != true, !queue.planner.isLoaded, response.changed?.events != nil {
+                // The first answer with the planner's own tables: the phone needs all of each.
+                response = try await api.sync(since: 0)
+            }
             try apply(response)
             checkedPlannerTasks = true
             isOffline = false
@@ -481,11 +485,23 @@ final class SyncEngine {
                 weekWritten = Written(payload: week, data: state.weekJSON)
             }
         }
+        // The planner's own tables. A full answer without them: the server does not send them (any more).
+        let plannerSent = changed?.events != nil || gone?.events != nil
+        let plannerNow: PlannerRows? = if full {
+            changed?.events == nil ? nil : queue.planner.server.merging(changed, gone: gone, full: true)
+        } else {
+            queue.planner.isLoaded && plannerSent ? queue.planner.server.merging(changed, gone: gone, full: false) : nil
+        }
+        let takesPlanner = full || plannerNow != nil
+        if takesPlanner, plannerNow != queue.planner.server || !queue.planner.isLoaded || state.plannerJSON == nil {
+            SyncEngine.set(state, \.plannerJSON, plannerNow.flatMap(PlannerStore.cacheData))
+        }
         // Fresh server rows went in above; what is still queued goes back on top of them.
         try beforeSave?()
         try queue.reapplyOptimistic(settingsFromServer: settingsFromServer)
         try context.save()
         lastSyncedAt = moment
+        if takesPlanner { queue.planner.take(plannerNow, waiting: try queue.pending()) }
         // Only now: a store that saves something of its own must not save half an answer.
         if night != nightNow { night = nightNow }
         queue.reviewListArrived()

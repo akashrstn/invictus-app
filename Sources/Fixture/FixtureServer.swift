@@ -13,7 +13,8 @@ final class FixtureServer: @unchecked Sendable {
         supportsPlannerTasks: ProcessInfo.processInfo.arguments.contains("-fixturePlannerTasks"),
         supportsDayTimes: ProcessInfo.processInfo.arguments.contains("-fixtureDayTimes"),
         tomorrow: ProcessInfo.processInfo.arguments.contains("-fixtureTomorrow"),
-        away: ProcessInfo.processInfo.arguments.contains("-fixtureAway"))
+        away: ProcessInfo.processInfo.arguments.contains("-fixtureAway"),
+        supportsPlan: ProcessInfo.processInfo.arguments.contains("-fixturePlan"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -29,6 +30,10 @@ final class FixtureServer: @unchecked Sendable {
     private let supportsPlannerTasks: Bool
     /// Wake and sleep times per day; without it this answers as an older server does.
     private let supportsDayTimes: Bool
+    /// Events, deadlines and boards of the planner's own (cap `plan1`; Sources/Fixture/FixturePlan.swift).
+    private let supportsPlan: Bool
+    /// The rows a change_event_day skipped a day of, by action id: what its undo puts back.
+    private var changedDays: [String: (event: String, day: String, new: String)] = [:]
 
     // State, all guarded by `lock`.
     private var tables: [String: [[String: Any]]] = [:]
@@ -88,17 +93,19 @@ final class FixtureServer: @unchecked Sendable {
 
     /// `tomorrow`: the day after already holds its routines and fixed event, but nothing of his own.
     init(supportsPlannerTasks: Bool = true, supportsDayTimes: Bool = true, tomorrow: Bool = false, away: Bool = false,
-         now: @escaping () -> Date = { AppClock.now() }) {
+         supportsPlan: Bool = false, now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         self.supportsPlannerTasks = supportsPlannerTasks
         self.supportsDayTimes = supportsDayTimes
         self.away = away
+        self.supportsPlan = supportsPlan
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
         for name in FixtureServer.tableNames { tables[name] = [] }
         seed()
         if tomorrow { seedTomorrow() }
+        if supportsPlan { for row in FixturePlan.seed(today: today) { put(row.fields, in: row.table) } }
         FixtureServer.register(self)
     }
 
@@ -271,7 +278,8 @@ final class FixtureServer: @unchecked Sendable {
             let caps = query.first { $0.name == "caps" }?.value ?? ""
             let asksTasks = caps.split(separator: ",").contains("tasks1")
             let reply = answer(200, syncLocked(since: since, includeTasks: supportsPlannerTasks && asksTasks,
-                                               includeDayTimes: supportsDayTimes && asksTasks))
+                                               includeDayTimes: supportsDayTimes && asksTasks,
+                                               includePlan: supportsPlan && caps.split(separator: ",").contains("plan1")))
             if offlineAfterSync {
                 offlineAfterSync = false
                 offline = true
@@ -306,6 +314,10 @@ final class FixtureServer: @unchecked Sendable {
         case ("GET", "/app/v1/stuck"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             return answer(200, searchFixture.stuck())
+        case ("GET", "/app/v1/planner/deleted"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            guard supportsPlan else { return answer(404, ["error": "not found"]) }
+            return answer(200, ["items": FixturePlan.deleted(in: tables)])
         case ("GET", "/app/v1/audit"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             return answer(200, ["rows": auditLocked(), "more": false])
@@ -349,9 +361,10 @@ final class FixtureServer: @unchecked Sendable {
 
     // MARK: - Sync
 
-    private func syncLocked(since: Int, includeTasks: Bool, includeDayTimes: Bool) -> [String: Any] {
+    private func syncLocked(since: Int, includeTasks: Bool, includeDayTimes: Bool, includePlan: Bool) -> [String: Any] {
         let full = since <= 0 || since > seq
         let names = FixtureServer.tableNames + (includeTasks ? ["tasks"] : []) + (includeDayTimes ? ["day_settings"] : [])
+            + (includePlan ? FixturePlan.tables : [])
         var changed: [String: Any] = [:]
         var gone: [String: Any] = [:]
         if full {
@@ -373,7 +386,8 @@ final class FixtureServer: @unchecked Sendable {
                         missing.append(id)
                     }
                 }
-                if !rows.isEmpty { changed[name] = rows }
+                // The planner's tables are always there, empty or not: that is how the phone knows of them.
+                if !rows.isEmpty || FixturePlan.tables.contains(name) { changed[name] = rows }
                 if !missing.isEmpty { gone[name] = missing }
             }
         }
@@ -535,6 +549,16 @@ final class FixtureServer: @unchecked Sendable {
         if failActions { return ["id": id, "result": "error", "reason": "try again"] }
         let data = action["data"] as? [String: Any] ?? [:]
 
+        if supportsPlan, type == "undo", undoDayLocked(data) {
+            seenActionIds.insert(id)
+            applied += 1
+            return ["id": id, "result": "applied"]
+        }
+        if supportsPlan, FixturePlan.table(of: type) != nil {
+            seenActionIds.insert(id)
+            return planLocked(type, data, id: id, at: action["at"] as? String ?? stamp())
+        }
+
         // Returns nil when applied, or the reason it was dropped.
         let dropped: String?
         switch type {
@@ -694,6 +718,56 @@ final class FixtureServer: @unchecked Sendable {
         return ["id": id, "result": "applied"]
     }
 
+    /// A change to an event, a deadline, a card or a step (or a to-do's words), checked by version as the
+    /// server does.
+    private func planLocked(_ type: String, _ data: [String: Any], id: String, at: String) -> [String: Any] {
+        guard let table = FixturePlan.table(of: type), let key = data["id"] as? String else {
+            return ["id": id, "result": "dropped", "reason": "missing id"]
+        }
+        let before = row(in: table, id: key)
+        switch FixturePlan.apply(type, data, to: before, at: at) {
+        case .refused(let reason):
+            var answer: [String: Any] = ["id": id, "result": "dropped", "reason": reason]
+            if reason == "stale" { answer["row"] = before }
+            return answer
+        case .applied(let next, let new):
+            put(next, in: table)
+            applied += 1
+            var answer: [String: Any] = ["id": id, "result": "applied"]
+            answer["version"] = next["version"]
+            if let new, let newId = new["id"] as? String {
+                put(new, in: table)
+                answer["new_version"] = 1
+                changedDays[id] = (key, data["day"] as? String ?? "", newId)
+            }
+            return answer
+        }
+    }
+
+    /// Takes a change_event_day back ("<action id>#1"). False when it was not one.
+    private func undoDayLocked(_ data: [String: Any]) -> Bool {
+        guard let audit = data["audit_id"] as? String, audit.hasSuffix("#1"),
+              let change = changedDays.removeValue(forKey: String(audit.dropLast(2))),
+              var event = row(in: "events", id: change.event) else { return false }
+        event["skip_days"] = (event["skip_days"] as? String ?? "").split(separator: " ").filter { $0 != change.day }.joined(separator: " ")
+        event["version"] = (event["version"] as? Int ?? 1) + 1
+        put(event, in: "events")
+        remove(id: change.new, from: "events")
+        return true
+    }
+
+    /// A row of a table as it is now (tests).
+    func planRow(_ table: String, _ id: String) -> [String: Any]? { locked { row(in: table, id: id) } }
+    /// Changes a row as the laptop would, one version on (tests).
+    func changeElsewhere(_ table: String, _ id: String, _ fields: [String: Any]) {
+        locked {
+            guard var next = row(in: table, id: id) else { return }
+            next.merge(fields) { _, new in new }
+            next["version"] = (next["version"] as? Int ?? 1) + 1
+            put(next, in: table)
+        }
+    }
+
     private func plannerTaskAction(_ type: String, data: [String: Any], at: String) -> String? {
         guard supportsPlannerTasks else { return "unknown action" }
         guard let id = data["id"] as? String, !id.isEmpty else { return "missing id" }
@@ -712,7 +786,11 @@ final class FixtureServer: @unchecked Sendable {
             put(task, in: "tasks")
         } else {
             guard var task = row(in: "tasks", id: id) else { return "no such task" }
-            if type == "delete_task" {
+            if type == "delete_task", supportsPlan {
+                task["deleted_at"] = at
+                task["version"] = (task["version"] as? Int ?? 1) + 1
+                put(task, in: "tasks")
+            } else if type == "delete_task" {
                 remove(id: id, from: "tasks")
             } else {
                 task["done_at"] = type == "tick_task" ? (task["done_at"] as? String ?? at) : nil

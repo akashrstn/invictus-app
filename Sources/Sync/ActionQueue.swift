@@ -91,6 +91,31 @@ struct ActionDraft {
     static func tickTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_task", data: ["id": id]) }
     static func untickTask(_ id: String) -> ActionDraft { ActionDraft(type: "untick_task", data: ["id": id]) }
     static func deleteTask(_ id: String) -> ActionDraft { ActionDraft(type: "delete_task", data: ["id": id]) }
+    static func restoreTask(_ id: String) -> ActionDraft { ActionDraft(type: "restore_task", data: ["id": id]) }
+    /// `changes` holds only what he changed; NSNull empties a field.
+    static func editTask(_ id: String, _ changes: [String: Any]) -> ActionDraft { planner("edit_task", id, changes) }
+
+    // MARK: Events, deadlines, cards and steps (src/planner/actions.js). `base_version` is added as they go out.
+
+    static func planner(_ type: String, _ id: String, _ fields: [String: Any] = [:]) -> ActionDraft {
+        ActionDraft(type: type, data: fields.merging(["id": id]) { _, id in id })
+    }
+    /// One day of a repeating event off, or back on.
+    static func skipEventDay(_ id: String, day: String, skip: Bool = true) -> ActionDraft {
+        planner("skip_event_day", id, ["day": day, "skip": skip])
+    }
+    /// One day of a repeating event made different: an event of its own, `newId`, takes that day.
+    static func changeEventDay(_ id: String, day: String, newId: String, _ changes: [String: Any]) -> ActionDraft {
+        planner("change_event_day", id, changes.merging(["day": day, "new_id": newId]) { _, own in own })
+    }
+    /// Takes `changeEventDay` back. The event's own row is the first the server wrote (#1); the rest is for the phone.
+    static func undoEventDay(_ actionId: String, eventId: String, day: String, newId: String) -> ActionDraft {
+        ActionDraft(type: "undo", data: ["audit_id": actionId + "#1", "event_id": eventId, "event_day": day, "new_id": newId])
+    }
+    /// A birthday's card swiped off Today, or put back.
+    static func wishEvent(_ id: String, day: String, done: Bool = true) -> ActionDraft {
+        planner("wish_event", id, ["day": day, "done": done])
+    }
 
     static func tickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "tick_deadline", data: ["deadline_key": key]) }
     static func untickDeadline(_ key: String) -> ActionDraft { ActionDraft(type: "untick_deadline", data: ["deadline_key": key]) }
@@ -219,6 +244,9 @@ final class ActionQueue {
     /// Days whose plan the server took since the last sync, whose answer does not know them yet.
     private var plannedSent = Set<String>()
 
+    /// The planner's events, deadlines and boards, with what waits here laid over them.
+    let planner: PlannerStore
+
     private let context: ModelContext
     private let api: APIClient
     private let now: () -> Date
@@ -247,10 +275,11 @@ final class ActionQueue {
         self.context = context
         self.api = api
         self.now = now
-        let waiting = (try? context.fetch(FetchDescriptor<QueuedAction>())) ?? []
+        let waiting = ((try? context.fetch(FetchDescriptor<QueuedAction>())) ?? []).sorted { $0.order < $1.order }
         self.nextOrder = (waiting.map { $0.order }.max() ?? 0) + 1
         self.pendingCount = waiting.count
         let state = (try? context.fetch(FetchDescriptor<SyncState>()))?.first
+        self.planner = PlannerStore(cached: state?.plannerJSON, waiting: waiting)
         if let saved = state?.actionTimesJSON {
             self.newestAt = (try? JSONDecoder().decode([String: Int64].self, from: saved)) ?? [:]
         } else {
@@ -370,6 +399,7 @@ final class ActionQueue {
         pendingCount += 1
         trackPlacing(action)
         if ActionQueue.changesBlocks(action) { onBlocksChanged?() }
+        if action.targetKind == QueuedAction.targetPlanner { planner.show(try pending()) }
         return action
     }
 
@@ -414,6 +444,13 @@ final class ActionQueue {
 
     /// Works out which cached row the action changes and what it sets there.
     private func describeTarget(of action: QueuedAction, data: [String: Any]) {
+        if PlannerRows.covers(type: action.type, data: data) {
+            action.targetKind = QueuedAction.targetPlanner
+            action.targetId = (data["id"] ?? data["event_id"]) as? String
+            // As it is called now: he may be renaming it.
+            action.targetTitle = action.targetId.flatMap { planner.rows.title(type: action.type, id: $0) } ?? data["title"] as? String
+            return
+        }
         switch action.type {
         case "tick_block", "untick_block", "not_needed_block", "start_block":
             action.targetKind = QueuedAction.targetBlock
@@ -440,6 +477,11 @@ final class ActionQueue {
             action.targetTitle = data["title"] as? String
             action.createdTarget = action.type == "add_task"
             action.optimisticValue = action.type == "untick_task" ? "" : action.atISO
+        case "edit_task":
+            action.targetKind = QueuedAction.targetTaskEdit
+            action.targetId = data["id"] as? String
+            // The fields are read from the data; this only marks that there is a change to show.
+            action.optimisticValue = action.atISO
         case "tick_deadline", "untick_deadline":
             action.targetKind = QueuedAction.targetDeadline
             action.targetId = data["deadline_key"] as? String
@@ -521,6 +563,11 @@ final class ActionQueue {
         try context.fetch(FetchDescriptor<Setting>()).first { $0.key == key }
     }
 
+    /// The fields of a to-do he can empty, by the name the server gives them.
+    private static let taskFields: [(String, ReferenceWritableKeyPath<PlannerTask, String?>)] = [
+        ("area", \.area), ("due_day", \.dueDay), ("anchor", \.anchor),
+    ]
+
     /// Makes the cache show the action as done, remembering what was there before.
     /// Does nothing when the row is not in the cache (for example after the plan was replaced).
     /// `replaying` when it is put back after a rewind, with the setting keys a sync just brought.
@@ -574,6 +621,20 @@ final class ActionQueue {
                     row.doneAt = value.isEmpty ? nil : value
                 }
             }
+        case QueuedAction.targetTaskEdit:
+            guard let row = try plannerTask(id) else { return }
+            action.targetTitle = row.title
+            let data = action.dataObject
+            var before: [String: String] = [:]
+            for (name, path) in ActionQueue.taskFields where data[name] != nil {
+                before[name] = row[keyPath: path] ?? ""
+                row[keyPath: path] = data[name] as? String
+            }
+            if let title = data["title"] as? String {
+                before["title"] = row.title
+                row.title = title
+            }
+            action.previousValue = (try? JSONEncoder().encode(before)).flatMap { String(data: $0, encoding: .utf8) }
         case QueuedAction.targetDeadline:
             guard let row = try deadline(id) else { return }
             action.targetTitle = row.title
@@ -655,6 +716,15 @@ final class ActionQueue {
             } else if (row.doneAt ?? "") == value {
                 row.doneAt = action.previousValue
             }
+        case QueuedAction.targetTaskEdit:
+            guard let row = try plannerTask(id), let saved = action.previousValue?.data(using: .utf8),
+                  let before = try? JSONDecoder().decode([String: String].self, from: saved) else { return }
+            let data = action.dataObject
+            for (name, path) in ActionQueue.taskFields {
+                guard let was = before[name], row[keyPath: path] == data[name] as? String else { continue }
+                row[keyPath: path] = was.isEmpty ? nil : was
+            }
+            if let was = before["title"], row.title == data["title"] as? String { row.title = was }
         case QueuedAction.targetDeadline:
             guard let row = try deadline(id), let before = action.previousValue else { return }
             if row.ticked == (value == "true") { row.ticked = (before == "true") }
@@ -815,7 +885,7 @@ final class ActionQueue {
     nonisolated static func dependencyKeys(type: String, data: [String: Any]) -> Set<String> {
         var keys = Set<String>()
         for name in ["id", "session_id", "timer_id", "block_id", "new_block_id", "pick_id", "task_id", "capture_id",
-                     "item_id", "chunk_id", "deadline_key", "path"] {
+                     "item_id", "chunk_id", "deadline_key", "path", "new_id", "event_id"] {
             if let value = data[name] as? String { keys.insert(value) }
         }
         // A replan's moves, and the chunks placed.
@@ -969,7 +1039,7 @@ final class ActionQueue {
             if batch.isEmpty { break }
 
             for action in batch { tried.insert(action.id) }
-            let payloads = batch.map { ActionPayload(id: $0.id, type: $0.type, at: $0.atISO, dataJSON: $0.dataJSON) }
+            let payloads = try batch.map { ActionPayload(id: $0.id, type: $0.type, at: $0.atISO, dataJSON: try wireData($0)) }
             let results: [ActionResult]
             do {
                 results = try await api.send(actions: payloads)
@@ -986,6 +1056,8 @@ final class ActionQueue {
             var resultById: [String: ActionResult] = [:]
             for result in results { resultById[result.id] = result }
             var blocksChanged = false
+            var plannerServer = planner.server
+            var plannerTouched = false
             do {
                 for action in batch {
                     var outcome = resultById[action.id]?.result ?? "error"
@@ -1006,10 +1078,21 @@ final class ActionQueue {
                         // That day may have had it already: then the server made no block, and the copy shown
                         // there must go.
                         if action.type == "missed_tomorrow", action.dataObject["shown_day"] != nil { try askForEverything() }
+                        let answer = resultById[action.id]
+                        if action.targetKind == QueuedAction.targetPlanner {
+                            plannerServer.settle(type: action.type, data: action.dataObject, at: action.atISO,
+                                                 version: answer?.version, newVersion: answer?.newVersion)
+                            plannerTouched = true
+                        } else if let version = answer?.version, let id = action.targetId,
+                                  [QueuedAction.targetPlannerTask, QueuedAction.targetTaskEdit].contains(action.targetKind) {
+                            // The next change to this to-do has to name it.
+                            try plannerTask(id)?.version = version
+                        }
                         choicesSent.add(type: action.type, data: action.dataObject)
                         if let day = ActionQueue.plannedDay(action) { plannedSent.insert(day) }
                         context.delete(action)
                     case "dropped":
+                        if action.targetKind == QueuedAction.targetPlanner { plannerTouched = true }
                         // The server never did it, so there is nothing of it to undo.
                         if let block = action.targetId { placings[block]?.removeAll { $0 == action.id } }
                         try undoRefused(action)
@@ -1030,6 +1113,9 @@ final class ActionQueue {
                         }
                     }
                 }
+                if plannerTouched, planner.isLoaded, plannerServer != planner.server {
+                    try SyncState.current(in: context).plannerJSON = PlannerStore.cacheData(plannerServer)
+                }
                 try context.save()
             } catch {
                 // Not half of it: with a change left undone the cache would show the wrong thing. The actions
@@ -1038,9 +1124,28 @@ final class ActionQueue {
                 throw error
             }
             pendingCount = try pending().count
+            if plannerTouched { planner.take(planner.isLoaded ? plannerServer : nil, waiting: try pending()) }
             if blocksChanged { onBlocksChanged?() }
         }
         publish(droppedLines + stuckLines)
+    }
+
+    /// An action's data as it goes out. A change to a planner row names the version it was made on: the one
+    /// the phone knows now, which an earlier change of his own may have moved on since he made it.
+    private func wireData(_ action: QueuedAction) throws -> Data {
+        guard let id = action.targetId else { return action.dataJSON }
+        let version: Int?
+        if action.targetKind == QueuedAction.targetTaskEdit {
+            version = try plannerTask(id)?.version
+        } else if action.targetKind == QueuedAction.targetPlanner, PlannerRows.needsVersion(action.type) {
+            version = planner.server.version(type: action.type, id: id)
+        } else {
+            return action.dataJSON
+        }
+        guard let version else { return action.dataJSON }
+        var data = action.dataObject
+        data["base_version"] = version
+        return try JSONSerialization.data(withJSONObject: data)
     }
 
     /// Undoes a refused action underneath the later ones: they come off, it is undone, and they go
@@ -1126,6 +1231,11 @@ final class ActionQueue {
             default: break
             }
         }
+        if type == "edit_task" || PlannerRows.covers(type: type, data: [:]) {
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
+            if reason == "stale" { return "\(name) had just been changed somewhere else, so it stays as it is there. Try yours again." }
+            if reason?.hasPrefix("no such") == true { return "\(name) isn't in the planner any more, so nothing changed." }
+        }
         if type == "untick_block", reason == "overlap" {
             return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was." // in a sentence
         }
@@ -1163,6 +1273,15 @@ final class ActionQueue {
         case "drop_small_task": what = "A dropped small task"
         case "add_task": what = "A new task"
         case "delete_task": what = "A deleted task"
+        case "add_event": what = "A new event"
+        case "add_deadline": what = "A new deadline"
+        case "add_chunk": what = "A new card"
+        case "add_step": what = "A new step"
+        case "finish_chunk", "tick_step", "done_deadline": what = "A tick"
+        case "reopen_chunk", "untick_step", "reopen_deadline": what = "An untick"
+        case "delete_event", "delete_deadline", "delete_chunk", "delete_step": what = "A delete"
+        case "restore_task", "restore_event", "restore_deadline", "restore_chunk", "restore_step", "restore_lane":
+            what = "Bringing it back"
         case "set_setting": what = "A setting change"
         case "set_day_times": what = "A new wake up or sleep time"
         case "start_timer", "extend_timer", "stop_timer": what = "A timer change"
@@ -1176,7 +1295,7 @@ final class ActionQueue {
         default: what = "A change"
         }
         guard let title, !title.isEmpty else { return what }
-        return what + (["add_small_task", "add_task", "add_pick"].contains(type) ? " '\(title)'" : " on '\(title)'")
+        return what + ((type.hasPrefix("add_") && type != "add_capture") ? " '\(title)'" : " on '\(title)'")
     }
     // labels on
 

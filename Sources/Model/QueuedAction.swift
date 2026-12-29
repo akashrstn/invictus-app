@@ -73,6 +73,10 @@ extension QueuedAction {
     /// The wake and sleep times of a day (set_day_times): `targetId` is the day, `previousValue`
     /// "wake|sleep" with nothing for the usual time.
     static let targetDayTimes = "day_times"
+    /// A to-do's name, area or due day (edit_task): `previousValue` holds the fields as they were, as JSON.
+    static let targetTaskEdit = "task_edit"
+    /// A change to an event, a deadline, a card or a step: shown by PlannerStore, not by a cached row.
+    static let targetPlanner = "planner"
     static let targetNone = "none"
 
     /// The `data` object, decoded. Empty when it cannot be read.

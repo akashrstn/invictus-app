@@ -87,7 +87,7 @@ enum ISOTime {
 
     /// Days from 1 Jan 1970 in the Gregorian calendar. The year is counted from March, so the leap
     /// day falls at its end.
-    private static func daysSince1970(year: Int, month: Int, day: Int) -> Int {
+    static func daysSince1970(year: Int, month: Int, day: Int) -> Int {
         let y = month <= 2 ? year - 1 : year
         let monthFromMarch = (month + 9) % 12
         let dayOfYear = (153 * monthFromMarch + 2) / 5 + day - 1

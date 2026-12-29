@@ -260,4 +260,49 @@ final class EvidenceUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    /// The planner's pages: a birthday on Today, the year ring, the calendar, deadlines, a board and the forms.
+    func testPlanPages() {
+        for scheme in ["dark", "light"] {
+            let app = launch(clock: "11:00", scheme: scheme, extra: ["-fixturePlannerTasks", "-fixturePlan"])
+            shot("plan-today-\(scheme)")
+            func back() {
+                app.navigationBars.buttons.firstMatch.tap()
+                Thread.sleep(forTimeInterval: 0.8)
+            }
+            app.buttons["you"].tap()
+            for page in ["specialDays", "calendar", "deadlines", "boards", "deleted"] {
+                let row = app.buttons["you.\(page)"]
+                guard row.waitForExistence(timeout: 10) else { continue }
+                TodayUITests.scrollTo(row, in: app)
+                if page == "specialDays" { shot("plan-you-\(scheme)") }
+                row.tap()
+                Thread.sleep(forTimeInterval: 1.5)
+                shot("plan-\(page)-\(scheme)")
+                let adds = ["specialDays": "special.add", "calendar": "calendar.add", "deadlines": "deadlines.add"]
+                if let add = adds[page] {
+                    app.buttons[add].tap()
+                    _ = app.buttons["form.save"].waitForExistence(timeout: 10)
+                    Thread.sleep(forTimeInterval: 0.8)
+                    shot("plan-\(page)-form-\(scheme)")
+                    app.buttons["form.cancel"].tap()
+                    Thread.sleep(forTimeInterval: 0.8)
+                }
+                if page == "boards" {
+                    app.buttons["board.education"].tap()
+                    Thread.sleep(forTimeInterval: 1)
+                    shot("plan-board-\(scheme)")
+                    app.buttons["card.card-read.open"].tap()
+                    _ = app.buttons["form.save"].waitForExistence(timeout: 10)
+                    Thread.sleep(forTimeInterval: 0.8)
+                    shot("plan-card-\(scheme)")
+                    app.buttons["form.cancel"].tap()
+                    Thread.sleep(forTimeInterval: 0.8)
+                    back()
+                }
+                back()
+            }
+            app.terminate()
+        }
+    }
 }
