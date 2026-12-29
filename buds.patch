@@ -219,6 +219,19 @@ index d4cbfa7..a2163e0 100644
 +        }
 +    }
 +}
+diff --git a/ios/Earshot/UI/SettingsView.swift b/ios/Earshot/UI/SettingsView.swift
+index 86ea3b2..8978a56 100644
+--- a/ios/Earshot/UI/SettingsView.swift
++++ b/ios/Earshot/UI/SettingsView.swift
+@@ -11,6 +11,8 @@ struct SettingsView: View {
+             } else {
+             Section("On your headphones") {
+                 Picker("Self Voice", selection: Binding(get: { store.saved.sidetone }, set: { store.updateSidetone($0) })) { Text("Off").tag(0); Text("Low").tag(3); Text("Medium").tag(2); Text("High").tag(1) }.disabled(!store.connected || !store.supports(1, 11) || store.sidetonePersist == nil)
++                Text("Self Voice: how much of your own voice you hear on calls, so you don't shout.").font(.caption).foregroundStyle(.secondary)
++                if store.supports(31, 3) { Text("ActiveSense is built into the Aware mode: it lets sound in, then softens sudden loud noises. Choose Aware on Home to use it.").font(.caption).foregroundStyle(.secondary) }
+                 if let persist = store.sidetonePersist {
+                     Toggle("Remember Self Voice setting", isOn: Binding(get: { persist }, set: { store.updateSidetonePersistence($0) }))
+                         .disabled(!store.connected || !store.supports(1, 11)).accessibilityIdentifier("sidetonePersistence")
 diff --git a/ios/EarshotTests/CompanionTests.swift b/ios/EarshotTests/CompanionTests.swift
 index 124f46b..bd52710 100644
 --- a/ios/EarshotTests/CompanionTests.swift
