@@ -11,7 +11,8 @@ struct FocusTimerActions {
 }
 
 /// Inside a block: its name, a dial with the time left, and the light of its area rising from the
-/// foot of the page. The dial turns: pulling the knob on gives the block more time, 5 minutes a
+/// foot of the page; or, in its place, a moving picture that fills the screen (TimerScene), with the
+/// time left in tall digits over it. The dial turns: pulling the knob on gives the block more time, 5 minutes a
 /// step. Under it when it ends, then +25 min and Done; Not needed and Replan are in the corner menu.
 ///
 /// Only the dial and the digits update every second (their own TimelineView); the title, the
@@ -28,8 +29,19 @@ struct FocusTimerView: View {
     /// Done, as on the Now card: the light fills the page, then the tick draws.
     @State private var flood: Double = 0
     @State private var tick: CGFloat = 0
+    @State private var scene: TimerScene
 
-    private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
+    init(state: FocusTimerState, actions: FocusTimerActions = FocusTimerActions(), fixedNow: Date? = nil,
+         scene: TimerScene? = nil) {
+        self.state = state
+        self.actions = actions
+        self.fixedNow = fixedNow
+        _scene = State(initialValue: scene ?? TimerScene.picked(for: BlockArea(rawValue: state.area) ?? .neutral))
+    }
+
+    private var isFilm: Bool { scene != .dial }
+    /// A picture is dark or bright by itself: over it everything is white, in light mode too.
+    private var palette: Tokens.Palette { Tokens.Palette.for(isFilm ? .dark : scheme) }
     private var area: BlockArea { BlockArea(rawValue: state.area) ?? .neutral }
 
     var body: some View {
@@ -37,14 +49,18 @@ struct FocusTimerView: View {
             bar
             GeometryReader { space in
                 ScrollView {
-                    VStack(spacing: Tokens.Space.s5) {
+                    VStack(spacing: isFilm ? Tokens.Space.s1 : Tokens.Space.s5) {
                         heading
-                        Spacer(minLength: 0)
-                        FocusClock(state: state, fixedNow: fixedNow, area: area, onExtend: actions.extend)
+                        if isFilm {
+                            SceneClock(state: state, fixedNow: fixedNow)
+                        } else {
+                            Spacer(minLength: 0)
+                            FocusClock(state: state, fixedNow: fixedNow, area: area, onExtend: actions.extend)
+                        }
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, Tokens.Space.s4)
-                    .padding(.vertical, Tokens.Space.s3)
+                    .padding(.vertical, isFilm ? 0 : Tokens.Space.s3)
                     .frame(maxWidth: .infinity, minHeight: space.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -66,9 +82,22 @@ struct FocusTimerView: View {
                 .accessibilityHidden(true)
         }
         .background {
-            AreaLight(area: area, level: 0.34, flood: flood, overPage: true).ignoresSafeArea()
+            AreaLight(area: area, level: isFilm ? 0 : 0.34, flood: flood, overPage: true)
+                .opacity(isFilm ? flood : 1)
+                .ignoresSafeArea()
+        }
+        .background {
+            if isFilm { TimerSceneView(scene: scene, state: state).ignoresSafeArea() }
         }
         .background(palette.paper.ignoresSafeArea())
+        .environment(\.colorScheme, isFilm ? .dark : scheme)
+    }
+
+    private var pick: Binding<TimerScene> {
+        Binding(get: { scene }, set: { new in
+            new.save(for: area)
+            withAnimation(Motion.screen(reduceMotion)) { scene = new }
+        })
     }
 
     /// The screen leaves as the tick lands.
@@ -103,6 +132,18 @@ struct FocusTimerView: View {
                 .accessibilityIdentifier("timer.close")
             Spacer()
             Menu {
+                if isFilm {
+                    Button("5 More Min", systemImage: "plus") { actions.extend(5) }
+                        .accessibilityIdentifier("timer.plus5")
+                }
+                Menu {
+                    Picker("Timer Look", selection: pick) {
+                        ForEach(TimerScene.allCases) { Text($0.title).tag($0) }
+                    }
+                } label: {
+                    Label("Timer Look", systemImage: "sparkles")
+                }
+                .accessibilityIdentifier("timer.look")
                 Button("Replan the Rest of Today", systemImage: "arrow.triangle.2.circlepath", action: actions.replan)
                     .accessibilityIdentifier("timer.replan")
                 Button("Not Needed", systemImage: "xmark", action: actions.notNeeded)
@@ -127,16 +168,17 @@ struct FocusTimerView: View {
     }
 
     private var heading: some View {
-        VStack(spacing: Tokens.Space.s2) {
+        VStack(spacing: isFilm ? 2 : Tokens.Space.s2) {
             Text(state.title)
-                .scaledDisplay(Tokens.Text.xl, relativeTo: .title2, digits: false)
+                .scaledDisplay(isFilm ? 19 : Tokens.Text.xl, relativeTo: .title2, digits: false)
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let step = state.firstStep, !step.isEmpty {
                 Text(step)
-                    .scaledFont(16, relativeTo: .callout)
-                    .foregroundStyle(palette.muted)
+                    .scaledFont(isFilm ? 15 : 16, relativeTo: .callout)
+                    .foregroundStyle(isFilm ? Color.white.opacity(0.85) : palette.muted)
+                    .lineLimit(isFilm ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("First step: " + step)
             }
@@ -144,6 +186,7 @@ struct FocusTimerView: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, Tokens.Space.s4)
         .frame(maxWidth: .infinity)
+        .shadow(color: isFilm ? Color.black.opacity(0.45) : .clear, radius: 8, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("timer.screen")
     }

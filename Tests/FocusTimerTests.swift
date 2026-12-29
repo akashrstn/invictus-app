@@ -1,6 +1,7 @@
 import XCTest
 import SwiftData
 import SwiftUI
+import WebKit
 @testable import Invictus
 
 /// The focus timer's state (pure) and the controller's queued actions. Nothing is sent: the
@@ -136,6 +137,59 @@ final class FocusTimerTests: XCTestCase {
         let view = FocusTimerView(state: timer, fixedNow: start.addingTimeInterval(32 * 60))
         let images = Snapshot.write(view, name: "timer")
         XCTAssertEqual(images.count, 2)
+    }
+
+    /// The same moment over each moving picture ("timer-trail-dark.png" and so on).
+    func testSceneSnapshots() {
+        for scene in TimerScene.allCases where scene != .dial {
+            XCTAssertNotNil(scene.poster, "no first picture for \(scene.rawValue)")
+            let view = FocusTimerView(state: state(planned: 90), fixedNow: start.addingTimeInterval(32 * 60), scene: scene)
+            XCTAssertEqual(Snapshot.write(view, name: "timer-\(scene.rawValue)").count, 2)
+        }
+    }
+
+    /// Each picture really draws in a web view, from the files in the app.
+    func testScenesDraw() async throws {
+        let page = SceneFiles.page()
+        page.frame = CGRect(origin: .zero, size: Snapshot.size)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.addSubview(page)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let moment = Date()
+        for kind in TimerScene.allCases where kind != .dial {
+            var last = "no answer"
+            for _ in 0..<120 {
+                try await Task.sleep(for: .milliseconds(250))
+                guard (try? await page.evaluateJavaScript("typeof Scene === 'object'")) as? Bool == true else { continue }
+                if last == "no answer" {
+                    let call = SceneFiles.call(kind, from: moment.addingTimeInterval(-600), to: moment.addingTimeInterval(900), calm: false)
+                    _ = try? await page.evaluateJavaScript(call + ";1")
+                }
+                last = (try? await page.evaluateJavaScript("JSON.stringify(Scene.state())")) as? String ?? "asked"
+                if last.contains("\"drawn\":true") { break }
+            }
+            print("scene \(last)")
+            XCTAssertTrue(last.contains("\"drawn\":true"), "\(kind.rawValue) drew nothing: \(last)")
+            if let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !folder.isEmpty,
+               let image = try? await page.takeSnapshot(configuration: nil), let data = image.pngData() {
+                try? data.write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("scene-\(kind.rawValue).png"))
+            }
+        }
+    }
+
+    func testScenePickAndFiles() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "scene.tests"))
+        defaults.removePersistentDomain(forName: "scene.tests")
+        XCTAssertEqual(TimerScene.picked(for: .education, in: defaults), .trail)
+        TimerScene.tide.save(for: .education, in: defaults)
+        XCTAssertEqual(TimerScene.picked(for: .education, in: defaults), .tide)
+        XCTAssertEqual(TimerScene.picked(for: .applications, in: defaults), .wind)
+        XCTAssertNil(SceneFiles.file(for: try XCTUnwrap(URL(string: "invictus-scene://app/../Info.plist"))))
+        let film = try XCTUnwrap(SceneFiles.file(for: try XCTUnwrap(URL(string: "invictus-scene://app/film.js"))))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: film.path))
+        XCTAssertEqual(SceneFiles.type(of: "s1.webp"), "image/webp")
     }
 
     // MARK: - Controller
