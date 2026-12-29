@@ -16,7 +16,8 @@ enum WidgetSync {
                                        areaHex: block.area.activityHex, firstStep: block.firstStep,
                                        started: started ? true : nil, id: block.id, place: block.kindText,
                                        symbol: block.symbol, light: block.area.light.hexes,
-                                       isPrivate: PrivateWords.found(in: block.title) ? true : nil)
+                                       isPrivate: PrivateWords.found(in: block.title) ? true : nil,
+                                       fixed: block.kind == "fixed" && block.linkType == "none" ? true : nil)
         }
     }
 
@@ -30,14 +31,41 @@ enum WidgetSync {
         }
     }
 
+    /// Study and applications count as focus, at the length of the blocks marked done.
+    static func focus(from blocks: [Block], timer: FocusTimerState?, now: Date, before: [WidgetSnapshot.FocusDay]) -> [WidgetSnapshot.FocusDay] {
+        let today = WidgetDay.start(of: now)
+        var days = Dictionary(before.map { ($0.day, $0.minutes) }, uniquingKeysWith: { $1 })
+        days[today] = 0
+        for block in blocks where block.state == Block.stateDone && [.education, .applications].contains(block.area) {
+            guard let span = NowSummary.span(block, timer: timer), WidgetDay.start(of: span.start) == today else { continue }
+            days[today, default: 0] += Int((span.end.timeIntervalSince(span.start) / 60).rounded())
+        }
+        return Array(days.map { WidgetSnapshot.FocusDay(day: $0.key, minutes: $0.value) }.sorted { $0.day < $1.day }.suffix(7))
+    }
+
+    /// The nearest deadline not yet met whose part of the board has two cards or more.
+    static func goal(from rows: PlannerRows, now: Date) -> WidgetSnapshot.Goal? {
+        let today = DayKey.key(for: now)
+        let ahead = rows.deadlines.values.filter { $0.doneAt == nil && $0.deletedAt == nil && $0.laneId != nil && ($0.dueDay ?? "") >= today }
+            .sorted { ($0.dueDay ?? "", $0.id) < ($1.dueDay ?? "", $1.id) }
+        for deadline in ahead {
+            let cards = rows.chunks.values.filter { $0.laneId == deadline.laneId && $0.deletedAt == nil && $0.recur == nil }
+            guard cards.count > 1, let day = deadline.dueDay, let due = DayKey.date(day: day, hour: 12, minute: 0) else { continue }
+            return WidgetSnapshot.Goal(title: deadline.title, due: WidgetDay.start(of: due), done: cards.filter(\.isDone).count, total: cards.count)
+        }
+        return nil
+    }
+
     /// Writes the snapshot into the App Group (when there is one) and asks the widget to redraw.
-    static func write(blocks: [Block], timer: FocusTimerState?, now: Date) {
+    static func write(blocks: [Block], timer: FocusTimerState?, goal: WidgetSnapshot.Goal? = nil, now: Date) {
         var snapshot = WidgetSnapshot.make(items: items(from: blocks, timer: timer), at: now)
         snapshot.ruler = ruler(from: blocks, timer: timer, now: now)
         let day = WidgetDay.start(of: now)
         snapshot.done = blocks.filter { block in
             block.state == Block.stateDone && NowSummary.span(block, timer: timer).map { WidgetDay.start(of: $0.start) == day } == true
         }.count
+        snapshot.focus = focus(from: blocks, timer: timer, now: now, before: WidgetSnapshotStore.read()?.focus ?? [])
+        snapshot.goal = goal
         if WidgetSnapshotStore.write(snapshot) {
             WidgetCenter.shared.reloadAllTimelines()
         }

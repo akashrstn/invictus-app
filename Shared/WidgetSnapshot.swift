@@ -22,6 +22,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var light: [String]? = nil
         /// About medication: not named on the Lock Screen.
         var isPrivate: Bool? = nil
+        /// It has a fixed time, so he may have to leave for it (nil in older snapshots).
+        var fixed: Bool? = nil
 
         /// The last moment it can be on now.
         var staysUntil: Date {
@@ -42,6 +44,9 @@ struct WidgetSnapshot: Codable, Equatable {
     var ruler: [Span]? = nil
     /// How many of the ruler's blocks are done (nil in older snapshots).
     var done: Int? = nil
+    /// Minutes of focus done, by day: the phone keeps today's blocks only, so the week builds up here.
+    var focus: [FocusDay]? = nil
+    var goal: Goal? = nil
 
     struct Span: Codable, Equatable {
         var start: Date

@@ -297,6 +297,33 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(sheet, name: "vivid-widgets", size: size), size: size)
     }
 
+    func testPlanWidgets() throws {
+        let now = try XCTUnwrap(DayKey.date(day: "2027-01-14", hour: 14, minute: 7))
+        var lab = item("c", "Lab, Room 2.14", "Fixed", "book", 95, 155, SnapshotTests.study, now: now)
+        lab.fixed = true
+        var full = WidgetSnapshot.make(items: [lab], at: now)
+        let today = WidgetDay.start(of: now)
+        full.focus = [(-3, 34), (-2, 52), (-1, 18), (0, 130)].compactMap { offset, minutes in
+            WidgetDay.calendar.date(byAdding: .day, value: offset, to: today).map { WidgetSnapshot.FocusDay(day: $0, minutes: minutes) }
+        }
+        full.goal = WidgetSnapshot.Goal(title: "Example Exam", due: today.addingTimeInterval(9 * 86400), done: 9, total: 16)
+        let empty = WidgetSnapshot.make(items: [], at: now), book = ReadingLog.Book(page: 212, began: now.addingTimeInterval(-12 * 86400))
+        func face(_ kind: PlanWidget, _ snapshot: WidgetSnapshot?, _ width: CGFloat, height: CGFloat = 158, book: ReadingLog.Book? = nil) -> some View {
+            PlanWidgetView(kind: kind, snapshot: snapshot, book: book, date: now).padding(16).frame(width: width, height: height)
+                .background { PlanWidgetView.background(kind) }.clipShape(RoundedRectangle(cornerRadius: 24))
+        }
+        let sheet = VStack(spacing: 14) {
+            face(.path, full, 338, height: 354)
+            face(.leave(travel: 30), full, 338)
+            HStack(spacing: 22) { face(.week, full, 158); face(.battery(hours: 4), full, 158) }
+            face(.reading(book: "Example Mechanics", pages: 476), full, 338, book: book)
+            face(.leave(travel: 30), empty, 338)
+            HStack(spacing: 22) { face(.week, empty, 158); face(.battery(hours: 2), full, 158) }
+        }
+        let size = CGSize(width: 393, height: 1420)
+        assertRendered(Snapshot.write(sheet, name: "plan-widgets", size: size), size: size)
+    }
+
     func testMoney() async throws {
         let model = try await filledModel()
         let payload = try moneyPayload()

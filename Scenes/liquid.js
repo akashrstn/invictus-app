@@ -60,6 +60,11 @@ vec3 shade(vec2 f){vec3 ro=vec3(0.,.28,-5.2),rd=normalize(vec3(f,2.15));float t=
  /* through the liquid, a little apart for each colour */
  vec3 tr;float len=0.;for(int j=0;j<3;j++){float io=j==0?.735:j==1?.752:.770;vec3 r=refract(rd,n,io);vec3 q=p-n*.02;float l=0.;for(int i=0;i<16;i++){float m=-map(q+r*l);l+=max(m,.03);if(m<.004)break;}q+=r*l;vec3 n2=-nor(q,.01);vec3 r2=refract(r,n2,1.33);if(dot(r2,r2)<.1)r2=reflect(r,n2);vec3 e=env(r2);tr[j]=e[j];len=l;}
  vec3 ab=exp(-len*vec3(.38,1.05,.16));vec3 body=mix(vec3(.55,.02,.75),vec3(.05,.10,.95),smoothstep(-.9,1.,p.x+n.x*.4));vec3 c=tr*ab*1.15+body*(1.-ab)*(.20+.35*max(n.y,0.)+.25*pow(max(1.-co,0.),2.));
+ /* ink turning slowly inside, and a few bubbles caught in it */
+ {vec3 r=refract(rd,n,.752);float cs=cos(T*.07),sn=sin(T*.07);vec3 ink=vec3(0.);for(int j=0;j<4;j++){vec3 q=(p+r*len*(float(j)+.6)/4.6-C)/max(RB,.2);q.xz=mat2(cs,sn,-sn,cs)*q.xz;vec2 u=q.xy*1.15+q.z*vec2(.8,-.5)+float(j)*.37;float a=fb(u*1.3+vec2(T*.03,-T*.045));float b=fb(u*1.7+a*2.6+vec2(-T*.02,T*.03));float d=smoothstep(.32,.74,b)*smoothstep(1.02,.45,length(q));float e=pow(1.-min(abs(b-.47)*4.,1.),2.)*smoothstep(1.,.5,length(q));
+  ink+=d*mix(vec3(1.35,.04,.50),vec3(.02,.55,1.5),smoothstep(-.45,.45,q.x+q.y*.5+a*.6-.3))*.34+e*mix(vec3(1.3,.35,.9),vec3(.25,1.2,1.5),a)*.15;}
+  c+=ink*smoothstep(.02,.5,co)*smoothstep(.0,.5,len);
+  vec2 bu=(p.xy-C.xy)/max(RB,.2)*7.+r.xy*2.;bu.y-=T*.10;vec2 bi=floor(bu);float bh=h1(bi+3.);vec2 bf=fract(bu)-.5-.28*vec2(h1(bi+9.)-.5,h1(bi+17.)-.5);float bs=.05+.10*fract(bh*37.),bd=length(bf);if(bh>.80)c+=(smoothstep(bs,bs*.86,bd)*smoothstep(bs*.55,bs,bd)*.55+smoothstep(bs*.30,0.,length(bf+bs*vec2(.4,-.4)))*1.5)*vec3(.7,.9,1.3)*smoothstep(.35,.8,co);}
  c=mix(c,rf*(.55+fi*1.1),clamp(fr+.12,0.,1.));c+=fi*fi*pow(max(1.-co,0.),2.2)*.42*vec3(1.,.55,1.1);
  float sp=pow(max(dot(reflect(rd,n),normalize(vec3(-.45,.75,-.5))),0.),260.);c+=sp*vec3(3.);c=mix(c,bg,smoothstep(6.5,12.,t));return c;}
 void main(){vec2 f=(s-.5)*vec2(asp,-1.)*2.;float z=asp<1.?1.0:.90;f*=z;f.y+=asp<1.?.02:.0;f.x-=asp<1.?.0:.34*asp;

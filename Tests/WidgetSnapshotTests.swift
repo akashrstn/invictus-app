@@ -168,6 +168,59 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetRuler.range(spans, date: at(90)).step * Double(WidgetRuler.count), 8 * 3600, accuracy: 0.001, "a short day is not stretched")
     }
 
+    func testFocusBuildsUpDayByDay() throws {
+        func block(_ id: String, _ kind: String, _ state: String) -> Block {
+            Block(id: id, day: "2027-01-15", startAt: ISOTime.string(from: at(0)), endAt: ISOTime.string(from: at(45)), title: id, kind: kind, state: state)
+        }
+        let today = WidgetDay.start(of: at(0)), yesterday = try XCTUnwrap(WidgetDay.calendar.date(byAdding: .day, value: -1, to: today))
+        let before = [WidgetSnapshot.FocusDay(day: yesterday, minutes: 30), WidgetSnapshot.FocusDay(day: today, minutes: 500)]
+        let focus = WidgetSync.focus(from: [block("a", "study", "done"), block("b", "health", "done"), block("c", "study", "planned")],
+                                     timer: nil, now: at(60), before: before)
+        XCTAssertEqual(focus, [WidgetSnapshot.FocusDay(day: yesterday, minutes: 30), WidgetSnapshot.FocusDay(day: today, minutes: 45)])
+        var snapshot = WidgetSnapshot.make(items: [], at: at(60))
+        snapshot.focus = focus
+        XCTAssertEqual(snapshot.focusToday(at: at(60)), 45)
+        let weekday = (WidgetDay.calendar.component(.weekday, from: today) + 5) % 7
+        XCTAssertEqual(snapshot.focusWeek(at: at(60))[weekday], 45)
+        XCTAssertEqual(snapshot.focusWeek(at: at(60) + 7 * 86400).reduce(0, +), 0, "last week is not this week")
+    }
+
+    func testTheGoalIsTheNearestDeadlineWithCards() {
+        var rows = PlannerRows()
+        func card(_ id: String, _ lane: String, _ col: String) { rows.chunks[id] = PlannerRows.Card(id: id, boardId: "education", laneId: lane, title: id, col: col) }
+        card("1", "m1", "done"); card("2", "m1", "todo"); card("3", "m1", "doing"); card("4", "m2", "todo")
+        rows.deadlines = ["x": PlannerRows.Deadline(id: "x", title: "One Card Only", dueDay: "2027-01-16", laneId: "m2"),
+                          "y": PlannerRows.Deadline(id: "y", title: "Exam", dueDay: "2027-01-20", laneId: "m1"),
+                          "z": PlannerRows.Deadline(id: "z", title: "Met", dueDay: "2027-01-17", laneId: "m1", doneAt: "2027-01-10")]
+        let goal = WidgetSync.goal(from: rows, now: at(0))
+        XCTAssertEqual(goal?.title, "Exam")
+        XCTAssertEqual(goal?.done, 1)
+        XCTAssertEqual(goal?.total, 3)
+    }
+
+    func testLeaveByIsOnlyForFixedTimes() {
+        var early = WidgetSnapshot.Item(title: "Read", start: at(30), end: at(60), areaHex: "#FFFFFF")
+        var lab = WidgetSnapshot.Item(title: "Lab", start: at(120), end: at(180), areaHex: "#FFFFFF")
+        lab.fixed = true
+        early.fixed = nil
+        let leaving = WidgetSnapshot.make(items: [early, lab], at: at(0)).leaving(at: at(0), travel: 30)
+        XCTAssertEqual(leaving?.item.title, "Lab")
+        XCTAssertEqual(leaving?.by, at(90))
+    }
+
+    func testPagesReadStayInsideTheBook() {
+        var log = ReadingLog()
+        log.read(-5, of: "A", pages: 100, at: at(0))
+        XCTAssertEqual(log.books["A"], ReadingLog.Book())
+        log.read(25, of: "A", pages: 100, at: at(0))
+        XCTAssertNil(log.books["A"]?.finishDay(pages: 100, at: at(0)), "one day is no pace yet")
+        log.read(25, of: "A", pages: 100, at: at(0) + 86400)
+        let book = log.books["A"]
+        XCTAssertEqual(book?.finishDay(pages: 100, at: at(0) + 86400), WidgetDay.calendar.date(byAdding: .day, value: 3, to: WidgetDay.start(of: at(0))))
+        log.read(500, of: "A", pages: 100, at: at(0) + 86400)
+        XCTAssertEqual(log.books["A"]?.page, 100)
+    }
+
     /// His day runs from 04:00: a block at 00:30 is still tonight's.
     func testTheWidgetsDayTurnsAtFour() throws {
         func at(_ text: String) throws -> Date { try XCTUnwrap(ISOTime.parse(text)) }

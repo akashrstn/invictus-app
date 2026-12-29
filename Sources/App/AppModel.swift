@@ -473,8 +473,9 @@ final class AppModel {
         let known = PlanKnowledge(night: night, lock: (try? context.fetch(FetchDescriptor<LockCache>()))?.first,
                                   openDay: OpenDay.shown(settings: settings, days: dayRows, now: Date()),
                                   queued: engine?.queue.plannedDays ?? [])
+        let goal = engine.flatMap { WidgetSync.goal(from: $0.queue.planner.rows, now: Date()) }
         let signature = AppModel.scheduleSignature(blocks: blocks, specialDates: night.specialDates, now: Date(),
-                                                   known: known, dayTimes: dayTimes, timer: focus.timer)
+                                                   known: known, dayTimes: dayTimes, timer: focus.timer) + "\(goal as Any)"
         if signature == lastScheduleSignature { return }
         lastScheduleSignature = signature
         if let notifications {
@@ -485,7 +486,7 @@ final class AppModel {
         }
         // The home screen widget's blocks (not when hosting unit tests).
         if !options.isUnitTestHost {
-            WidgetSync.write(blocks: blocks, timer: focus.timer, now: Date())
+            WidgetSync.write(blocks: blocks, timer: focus.timer, goal: goal, now: Date())
         }
     }
 

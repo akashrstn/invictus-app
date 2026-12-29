@@ -11,6 +11,7 @@ struct InvictusWidgetBundle: WidgetBundle {
         FreeAtWidget()
         NextUpWidget()
         BloomWidget()
+        PlanWidgets().body
         GlanceWidget()
         QuickAddWidget()
         QuickAddControl()
