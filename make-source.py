@@ -12,8 +12,8 @@ print(json.dumps({
         "name": "Buds",
         "bundleIdentifier": bundle,
         "developerName": "HellzYeahh, bdupreez and contributors",
-        "localizedDescription": "Bose earbud controls. Built from bdupreez/earshot-ios (MIT) with our own changes.",
-        "iconURL": "https://raw.githubusercontent.com/bdupreez/earshot-ios/e1609320cc4a2872b124b5cd62b2e35491523e87/ios/Earshot/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+        "localizedDescription": "Controls for Bose QC Ultra Earbuds: modes, battery for each earbud and the case, touch off, Back to phone, Control Centre and widgets. Built on Earshot for iOS (MIT).",
+        "iconURL": "https://raw.githubusercontent.com/akashrstn/invictus-app/claude/project-thread-x6rtdz/assets/buds-icon.png",
         "versions": [{
             "version": version,
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
