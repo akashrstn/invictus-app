@@ -30,7 +30,7 @@ struct FocusLiveActivity: Widget {
                         .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    CardBody(card: card, isOver: isOver, barColour: main)
+                    CardBody(card: card, isOver: isOver)
                         .padding(.horizontal, 4)
                         .padding(.top, 2)
                 }

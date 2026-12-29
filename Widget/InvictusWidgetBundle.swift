@@ -7,6 +7,10 @@ import SwiftUI
 struct InvictusWidgetBundle: WidgetBundle {
     var body: some Widget {
         NowWidget()
+        StretchWidget()
+        FreeAtWidget()
+        NextUpWidget()
+        BloomWidget()
         GlanceWidget()
         QuickAddWidget()
         QuickAddControl()

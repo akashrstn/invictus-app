@@ -99,41 +99,28 @@ struct CardClock: View {
     }
 }
 
-/// Time gone, as the 45 ticks of the Now card. iOS moves its own bar by itself; the ticks are cut from it.
-struct CardTicks: View {
+/// The time gone as one solid bar in the block's colour. iOS moves its own bar by itself; this is that bar, made tall.
+struct CardStretch: View {
     let from: Date
     let to: Date
     var isOver = false
-    var colour: Color = .white
-
-    static let count = 45
-
-    private var shape: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<CardTicks.count, id: \.self) { index in
-                if index > 0 { Spacer(minLength: 0) }
-                Capsule().frame(width: 3)
-            }
-        }
-    }
+    let light: [String]?
 
     var body: some View {
         ZStack {
-            shape.foregroundStyle(CardInk.faint)
-            Group {
-                if isOver {
-                    colour
-                } else {
-                    ProgressView(timerInterval: min(from, to)...to, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                        .progressViewStyle(.linear)
-                        .tint(colour)
-                        // The bar is 4 points high; the ticks are 14.
-                        .scaleEffect(x: 1, y: 6)
-                }
+            CardInk.colour(light, .main).opacity(0.26)
+            if isOver {
+                CardInk.colour(light, .main)
+            } else {
+                ProgressView(timerInterval: min(from, to)...to, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.linear)
+                    .tint(CardInk.colour(light, .main))
+                    .scaleEffect(x: 1, y: 6)
             }
-            .mask { shape }
+            LinearGradient(colors: [.white.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
         }
         .frame(height: 14)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .accessibilityHidden(true)
     }
 }

@@ -88,7 +88,6 @@ struct CardNumber: View {
 struct CardBody: View {
     let card: CardState
     let isOver: Bool
-    let barColour: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -129,7 +128,7 @@ struct CardBody: View {
                 case .steps: CardSteps(done: card.step - 1, count: card.steps, colour: CardInk.colour(card.light, .main))
                 // It has not begun, so there is no time gone to show.
                 case .due: EmptyView()
-                case .block, .rest: CardTicks(from: card.startedAt, to: card.endsAt, isOver: isOver, colour: barColour)
+                case .block, .rest: CardStretch(from: card.startedAt, to: card.endsAt, isOver: isOver, light: card.light)
                 }
             }
         }
@@ -153,7 +152,7 @@ struct LiveCardView: View {
                     .frame(maxWidth: 124, alignment: .trailing)
             }
             .frame(height: 36)
-            CardBody(card: card, isOver: isOver, barColour: .white)
+            CardBody(card: card, isOver: isOver)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)

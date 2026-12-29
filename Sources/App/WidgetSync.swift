@@ -34,6 +34,10 @@ enum WidgetSync {
     static func write(blocks: [Block], timer: FocusTimerState?, now: Date) {
         var snapshot = WidgetSnapshot.make(items: items(from: blocks, timer: timer), at: now)
         snapshot.ruler = ruler(from: blocks, timer: timer, now: now)
+        let day = WidgetDay.start(of: now)
+        snapshot.done = blocks.filter { block in
+            block.state == Block.stateDone && NowSummary.span(block, timer: timer).map { WidgetDay.start(of: $0.start) == day } == true
+        }.count
         if WidgetSnapshotStore.write(snapshot) {
             WidgetCenter.shared.reloadAllTimelines()
         }

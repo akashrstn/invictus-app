@@ -271,6 +271,32 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(sheet, name: "day-widgets", size: size), size: size)
     }
 
+    func testVividWidgets() throws {
+        let day = DayKey.key(for: Date())
+        let now = try XCTUnwrap(DayKey.date(day: day, hour: 14, minute: 7))
+        let items = [item("c", "Lab Write-Up", "ABCD0001", "book", -30, 45, SnapshotTests.study, now: now),
+                     item("d", "Gym: Pull", "Gym", "dumbbell", 75, 135, SnapshotTests.health, now: now),
+                     item("e", "Night Teeth", "Routine", "drop", 400, 407, SnapshotTests.health, now: now)]
+        var full = WidgetSnapshot.make(items: items, at: now)
+        full.ruler = [WidgetSnapshot.Span(start: now.addingTimeInterval(-240 * 60), end: now.addingTimeInterval(-150 * 60), hex: SnapshotTests.study[1]),
+                      WidgetSnapshot.Span(start: now.addingTimeInterval(-150 * 60), end: now.addingTimeInterval(-90 * 60), hex: SnapshotTests.health[1])]
+            + items.map { WidgetSnapshot.Span(start: $0.start, end: $0.end, hex: $0.areaHex) }
+        full.done = 2
+        let empty = WidgetSnapshot.make(items: [], at: now)
+        func face(_ kind: VividWidget, _ snapshot: WidgetSnapshot?, _ width: CGFloat) -> some View {
+            VividWidgetView(kind: kind, snapshot: snapshot, date: now).padding(16).frame(width: width, height: 158)
+                .background { VividWidgetView.background(kind, snapshot) }.clipShape(RoundedRectangle(cornerRadius: 24))
+        }
+        let sheet = VStack(spacing: 14) {
+            face(.stretch, full, 338); face(.freeAt, full, 338)
+            HStack(spacing: 22) { face(.nextUp, full, 158); face(.bloom, full, 158) }
+            face(.stretch, empty, 338); face(.freeAt, empty, 338)
+            HStack(spacing: 22) { face(.nextUp, empty, 158); face(.bloom, nil, 158) }
+        }
+        let size = CGSize(width: 393, height: 1080)
+        assertRendered(Snapshot.write(sheet, name: "vivid-widgets", size: size), size: size)
+    }
+
     func testMoney() async throws {
         let model = try await filledModel()
         let payload = try moneyPayload()

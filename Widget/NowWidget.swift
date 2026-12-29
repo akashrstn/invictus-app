@@ -20,6 +20,7 @@ struct NowProvider: TimelineProvider {
         let items = [item("Read Chapter 2", "Study", "book", -20, 40, blue), item("Lunch", "Meal", "fork.knife", 100, 130, green),
                      item("Gym: Pull", "Gym", "dumbbell", 240, 300, green)]
         var sample = WidgetSnapshot.make(items: items, at: now)
+        sample.done = 0
         sample.ruler = items.map { WidgetSnapshot.Span(start: $0.start, end: $0.end, hex: $0.areaHex) }
         return sample
     }
@@ -38,8 +39,8 @@ struct NowProvider: TimelineProvider {
         let saved = WidgetSnapshotStore.read()
         // At 04:00 "Tomorrow" stops being true, so the widget redraws then too.
         var changes = saved.map { $0.changeDates(after: now) + WidgetDay.turns(after: now) } ?? []
-        // The large one's ruler has a mark for now, which moves by the quarter hour.
-        if context.family == .systemLarge { changes += (1...48).map { now.addingTimeInterval(TimeInterval($0) * 900) } }
+        // The day as a line or a bar has a mark for now, which moves by the quarter hour.
+        if context.family != .systemSmall { changes += (1...48).map { now.addingTimeInterval(TimeInterval($0) * 900) } }
         let moments = [now] + Set(changes).sorted()
         let entries = moments.map { NowEntry(date: $0, snapshot: saved) }
         // The app reloads the timeline after each sync; this is a fallback.
@@ -93,6 +94,55 @@ private struct GlanceWidgetView: View {
     var body: some View {
         GlanceView(snapshot: entry.snapshot, date: entry.date, family: family)
             .containerBackground(.clear, for: .widget)
+            .widgetURL(CardLink.timer.url)
+    }
+}
+
+/// Today as one bar of colour.
+struct StretchWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Stretch", provider: NowProvider()) { VividEntryView(kind: .stretch, entry: $0) }
+            .configurationDisplayName("Today, Stretched")
+            .description("Your whole day as one bar that fills as it goes.")
+            .supportedFamilies([.systemMedium])
+    }
+}
+
+struct FreeAtWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "FreeAt", provider: NowProvider()) { VividEntryView(kind: .freeAt, entry: $0) }
+            .configurationDisplayName("Free At")
+            .description("When your last block of the day ends.")
+            .supportedFamilies([.systemMedium])
+    }
+}
+
+struct NextUpWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "NextUp", provider: NowProvider()) { VividEntryView(kind: .nextUp, entry: $0) }
+            .configurationDisplayName("Next Up")
+            .description("Start the next block with one tap.")
+            .supportedFamilies([.systemSmall])
+    }
+}
+
+struct BloomWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Bloom", provider: NowProvider()) { VividEntryView(kind: .bloom, entry: $0) }
+            .configurationDisplayName("Day Bloom")
+            .description("A flower that opens as you finish your blocks.")
+            .supportedFamilies([.systemSmall])
+    }
+}
+
+private struct VividEntryView: View {
+    let kind: VividWidget
+    let entry: NowEntry
+
+    var body: some View {
+        VividWidgetView(kind: kind, snapshot: entry.snapshot, date: entry.date)
+            .containerBackground(for: .widget) { VividWidgetView.background(kind, entry.snapshot) }
+            .environment(\.colorScheme, .dark)
             .widgetURL(CardLink.timer.url)
     }
 }

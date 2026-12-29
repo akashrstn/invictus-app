@@ -23,6 +23,31 @@ final class WidgetSnapshotTests: XCTestCase {
         ]
     }
 
+    /// Overlaps are cut, short gaps are not shown, and routines do not hold back when he is free.
+    func testTheDayAsOneBar() {
+        var snapshot = WidgetSnapshot.make(items: day, at: at(60))
+        snapshot.ruler = [(180, 480), (0, 30), (20, 40), (50, 150)].map { WidgetSnapshot.Span(start: at($0.0), end: at($0.1), hex: "#A39B92") }
+        let parts = snapshot.parts()
+        XCTAssertEqual(parts.map { $0.start }, [at(0), at(30), at(50), at(150), at(180)])
+        XCTAssertEqual(parts.map { $0.hex == nil }, [false, false, false, true, false])
+        XCTAssertEqual(parts[2].gone(at: at(100)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(snapshot.minutesLeft(at: at(100)), 350)
+        XCTAssertEqual(WidgetPicture.bloom(done: 0, of: 0), "widget-bloom-0")
+        XCTAssertEqual(WidgetPicture.bloom(done: 5, of: 5), "widget-bloom-7")
+        XCTAssertNotEqual(WidgetPicture.bloom(done: 4, of: 5), "widget-bloom-7")
+    }
+
+    func testFreeAtLeavesOutRoutines() {
+        let now = at(0)
+        func one(_ title: String, _ from: Int, _ to: Int, _ place: String) -> WidgetSnapshot.Item {
+            var item = item(title, from, to); item.place = place; return item
+        }
+        let snapshot = WidgetSnapshot.make(items: [one("Lab", 10, 60, "ABCD0001"), one("Teeth", 90, 95, "Routine")], at: now)
+        XCTAssertEqual(snapshot.freeAt(now)?.time, at(60))
+        XCTAssertEqual(snapshot.freeAt(now)?.blocks, 1)
+        XCTAssertNil(snapshot.freeAt(at(61)))
+    }
+
     func testCurrentAndNextDuringABlock() {
         let snapshot = WidgetSnapshot.make(items: day, at: at(90))
         XCTAssertEqual(snapshot.current?.title, "Module A: read chapter 2")

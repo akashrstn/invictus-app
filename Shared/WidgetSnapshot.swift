@@ -40,6 +40,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var later: [Item]? = nil
     /// Every block of the day it was written on, done ones too, for the ruler.
     var ruler: [Span]? = nil
+    /// How many of the ruler's blocks are done (nil in older snapshots).
+    var done: Int? = nil
 
     struct Span: Codable, Equatable {
         var start: Date
