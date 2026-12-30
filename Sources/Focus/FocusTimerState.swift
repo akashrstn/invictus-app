@@ -17,8 +17,15 @@ struct FocusTimerState: Codable, Equatable {
     var plannedMinutes: Int
     var extendedMinutes: Int
     /// Opened on a block that had already run over, so the server has not been told: a timer that begins
-    /// after its block's end would count as extra time. +25 min tells it. Nil in older saves.
+    /// after its block's end would count as extra time. +25 min tells it. Nil in older saves. False: a
+    /// server that counts it itself was told, and until it answers the time left here is a guess.
     var isUntold: Bool? = nil
+    /// It stands still from here. Nil in older saves, as the two below.
+    var pausedAt: Date? = nil
+    /// Begun elsewhere: the server's times are the truth.
+    var isFromServer: Bool? = nil
+    /// The server has named this id.
+    var isKnown: Bool? = nil
 
     static let extendStep = 25
     static let defaultMinutes = 25
@@ -27,19 +34,22 @@ struct FocusTimerState: Codable, Equatable {
 
     var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(totalMinutes * 60)) }
 
+    /// When it will be over, for planning around it: a paused one still needs all its time left.
+    func end(at now: Date) -> Date {
+        pausedAt == nil ? endsAt : now.addingTimeInterval(remaining(at: now))
+    }
+
     /// The time it takes, which is not free for anything else.
-    var span: DayMoves.Span { (start: startedAt, end: endsAt) }
+    func span(at now: Date) -> DayMoves.Span { (start: startedAt, end: end(at: now)) }
 
     /// Seconds left, never below 0.
     func remaining(at date: Date) -> TimeInterval {
-        max(0, endsAt.timeIntervalSince(date))
+        max(0, endsAt.timeIntervalSince(pausedAt ?? date))
     }
 
     /// "24:37", or "1:05:00" from an hour up; "0:00" once the time is up.
     func clockLeft(at date: Date) -> String {
-        let total = Int(max(0, remaining(at: date)).rounded(.up))
-        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        CardTime.countdown(remaining(at: date))
     }
 
     /// Whole minutes left, a part minute counting as one.
@@ -53,14 +63,15 @@ struct FocusTimerState: Codable, Equatable {
     func spokenLeft(at date: Date) -> String {
         if isOver(at: date) { return "Time is up" } // spoken
         let minutes = minutesLeft(at: date)
-        return "\(minutes) \(minutes == 1 ? "minute" : "minutes") left, until \(TimelineLayout.clock(endsAt))" // spoken
+        let left = "\(minutes) \(minutes == 1 ? "minute" : "minutes") left" // spoken
+        return pausedAt == nil ? "\(left), until \(TimelineLayout.clock(endsAt))" : "Paused, \(left)" // spoken
     }
 
     /// How much of the time has gone, 0 at the start to 1 at the end, clamped.
     func progress(at date: Date) -> Double {
         let total = endsAt.timeIntervalSince(startedAt)
         guard total > 0 else { return 1 }
-        let gone = date.timeIntervalSince(startedAt) / total
+        let gone = (pausedAt ?? date).timeIntervalSince(startedAt) / total
         return min(1, max(0, gone))
     }
 
@@ -69,8 +80,9 @@ struct FocusTimerState: Codable, Equatable {
         1 - progress(at: date)
     }
 
+    /// Never while it is paused.
     func isOver(at date: Date) -> Bool {
-        date >= endsAt
+        pausedAt == nil && date >= endsAt
     }
 
     /// Adds minutes and returns how many were added. Once the time is up they count from now, so

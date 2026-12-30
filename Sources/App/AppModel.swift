@@ -236,6 +236,8 @@ final class AppModel {
         case .more: if (focus.timer?.blockId ?? "") == blockId { focus.extend() }
         case .next: tickFromCard(blockId, step: step)
         case .skip: rest.stop()
+        case .pause: if focus.timer?.blockId == blockId, canPauseTimer { focus.pause() }
+        case .resume: if (focus.timer?.blockId ?? "") == blockId { focus.resume() }
         }
         refreshSchedule()
         refreshCard()
@@ -245,6 +247,26 @@ final class AppModel {
             if engine?.isSyncing != true { break }
         }
     }
+
+    /// "Show Laptop Timer" in Shortcuts: a sync, then the card, with the app shut and the phone locked. iOS
+    /// takes the time from the app when this returns, so it waits until the sync is in, 20 seconds at most;
+    /// with one already running, `syncNow` returns at once and that one goes round again.
+    func showLaptopTimer() async {
+        guard let engine else { return }
+        let asked = SyncAsked()
+        Task {
+            await engine.syncNow(force: true)
+            asked.returned = true
+        }
+        for _ in 0..<100 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if asked.returned, !engine.isSyncing { break }
+        }
+        refreshCard()
+        await card?.settle()
+    }
+
+    private final class SyncAsked { var returned = false }
 
     /// The card can be older than the day: a block ended elsewhere is left as it is.
     private func finishFromCard(_ id: String) {
@@ -265,10 +287,17 @@ final class AppModel {
         if info.doneStep == step || routines.tickedCount(info, day: block.day) == info.steps.count { finishBlock(id) }
     }
 
-    /// A tap on the card or a widget, not on a button.
+    /// The link to the timer was tapped, so for this long one that comes with a sync opens, from any tab.
+    static let timerAskLasts: TimeInterval = 30
+    @ObservationIgnored private var timerAskedAt: Date?
+
+    /// A tap on the card, a widget or the server's message, not on a button.
     func open(_ url: URL) {
         switch CardLink(url) {
-        case .timer: if focus.timer != nil { focus.isPresented = true }
+        case .timer:
+            if focus.timer != nil { focus.isPresented = true }
+            timerAskedAt = Date()
+            Task { await engine?.syncNow(force: true) }
         case .log:
             focus.close()
             gymRequest = rest.rest?.set
@@ -300,7 +329,7 @@ final class AppModel {
             light: { [gym] split in
                 GymAccent.light(for: split, index: gym.payload.splits.firstIndex { $0.name == split } ?? 0).hexes
             },
-            now: AppClock.now(),
+            now: AppClock.now(), canPause: canPauseTimer,
             steps: { [routines] block in
                 routines.payload.steps(for: block).map { info in
                     CardPlan.Steps(info: info, ticked: Set((1...max(1, info.steps.count)).filter {
@@ -352,6 +381,7 @@ final class AppModel {
         guard let actions = focus.actions else { return }
         let block = cachedBlock(id)
         let running = focus.timer?.blockId == id ? focus.timer : nil
+        timerAskedAt = nil // what comes next has not been asked for
         endedTimer = running
         let wasStarted = block?.state == Block.stateStarted
         let isDone = intent == .done(id)
@@ -380,8 +410,9 @@ final class AppModel {
         if let block, block.state == Block.stateDone { markMeal(block, eaten: false) }
         // A Done is taken back first, on its card and its board too; then it is started as it was.
         if !wasStarted || block?.state != Block.stateNotNeeded { actions.notDone(id) }
-        if wasStarted { actions.start(id) }
+        // The timer first: a block started after it keeps the time already spent, on the server too.
         if let timer { focus.restore(timer) }
+        if wasStarted { actions.start(id) }
     }
 
     private func markMeal(_ block: Block, eaten: Bool) {
@@ -429,9 +460,27 @@ final class AppModel {
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
+        followServer()
         stopEndedTimer()
         refreshSchedule()
         refreshCard()
+    }
+
+    /// The timer as the sync named it, from a server that can.
+    private func followServer() {
+        guard let engine, engine.can.contains("timer") else { return }
+        let before = focus.timer?.id
+        focus.follow(engine.serverTimer, block: { cachedBlock($0) }, isWaiting: engine.queue.timerWaits)
+        if let id = focus.timer?.id, id != before, let asked = timerAskedAt, Date().timeIntervalSince(asked) < AppModel.timerAskLasts {
+            focus.isPresented = true
+        }
+    }
+
+    /// Pause is offered: a server that counts it, on a block he has started.
+    var canPauseTimer: Bool {
+        guard focus.followsServer(), let timer = focus.timer, timer.isUntold != true, timer.pausedAt == nil,
+              !timer.isOver(at: AppClock.now()), let id = timer.blockId else { return false }
+        return cachedBlock(id)?.state == Block.stateStarted
     }
 
     @ObservationIgnored private var refreshWaits = false
@@ -516,7 +565,11 @@ final class AppModel {
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
         for n in dayTimes.nudges(after: now) { parts.append("bed\u{1F}\(n.day)\u{1F}\(ISOTime.string(from: n.at))") }
-        if let timer { parts.append("timer\u{1F}\(timer.id)\u{1F}\(timer.totalMinutes)") }
+        if let timer {
+            let moments: [Date?] = [timer.startedAt, timer.endsAt, timer.pausedAt]
+            let times: [String] = moments.map { String($0?.timeIntervalSince1970 ?? 0) }
+            parts.append((["timer", timer.id] + times).joined(separator: "\u{1F}"))
+        }
         return parts.joined(separator: "\u{1E}")
     }
 
@@ -540,6 +593,7 @@ final class AppModel {
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
+        focus.followsServer = { [weak made] in made?.can.contains("timer") ?? false }
         focus.onChange = { [weak self] in self?.refreshScheduleSoon() }
         let gymStore = gym
         made.onTimers = { [weak self] rows in self?.focus.serverTimers(rows) }
@@ -579,6 +633,7 @@ final class AppModel {
         engine = nil
         focus.actions = nil
         focus.onChange = nil
+        focus.followsServer = { false }
         gym.perform = nil
         money.fetch = nil
         goals.fetch = nil

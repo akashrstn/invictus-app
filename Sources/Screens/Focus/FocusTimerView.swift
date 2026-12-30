@@ -8,11 +8,14 @@ struct FocusTimerActions {
     var done: () -> Void = {}
     var notNeeded: () -> Void = {}
     var close: () -> Void = {}
+    /// Nil where it cannot be paused.
+    var pause: (() -> Void)? = nil
+    var resume: () -> Void = {}
 }
 
 /// Inside a block: its name, a dial with the time left, and the light of its area rising from the
 /// foot of the page. The dial turns: pulling the knob on gives the block more time, 5 minutes a
-/// step. Under it when it ends, then +25 min and Done; Not needed and Replan are in the corner menu.
+/// step. Under it when it ends, then Pause, +25 min and Done (paused: Resume and Done); Not needed and Replan are in the corner menu.
 ///
 /// Only the dial and the digits update every second (their own TimelineView); the title, the
 /// buttons, Today underneath, the notifications and the widget are not touched by the tick.
@@ -28,6 +31,8 @@ struct FocusTimerView: View {
     /// Done, as on the Now card: the light fills the page, then the tick draws.
     @State private var flood: Double = 0
     @State private var tick: CGFloat = 0
+    /// Its time ran out while this screen was open: there is nothing left to pause.
+    @State private var hasEnded = false
 
     private var palette: Tokens.Palette { Tokens.Palette.for(scheme) }
     private var area: BlockArea { BlockArea(rawValue: state.area) ?? .neutral }
@@ -69,6 +74,13 @@ struct FocusTimerView: View {
             AreaLight(area: area, level: 0.34, flood: flood, overPage: true).ignoresSafeArea()
         }
         .background(palette.paper.ignoresSafeArea())
+        .task(id: state) {
+            let now = fixedNow ?? AppClock.now()
+            hasEnded = state.isOver(at: now)
+            guard fixedNow == nil, !hasEnded, state.pausedAt == nil else { return }
+            try? await Task.sleep(for: .seconds(state.remaining(at: now)))
+            if !Task.isCancelled { hasEnded = true }
+        }
     }
 
     /// The screen leaves as the tick lands.
@@ -152,15 +164,36 @@ struct FocusTimerView: View {
         let stacked = typeSize.isAccessibilitySize
         let row = stacked ? AnyLayout(VStackLayout(spacing: Tokens.Space.s2)) : AnyLayout(HStackLayout(spacing: Tokens.Space.s2))
         return row {
-            Button {
-                Haptics.play(.drop)
-                actions.extend(FocusTimerState.extendStep)
-            } label: {
-                Label("25 Min", systemImage: "plus")
+            if state.pausedAt != nil {
+                Button {
+                    Haptics.play(.drop)
+                    actions.resume()
+                } label: {
+                    Label("Resume", systemImage: "play.fill")
+                }
+                .buttonStyle(GlowButtonStyle(primary: false))
+                .accessibilityIdentifier("timer.resume")
+            } else {
+                if let pause = actions.pause, !hasEnded {
+                    Button {
+                        Haptics.play(.drop)
+                        pause()
+                    } label: {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                    .buttonStyle(GlowButtonStyle(primary: false))
+                    .accessibilityIdentifier("timer.pause")
+                }
+                Button {
+                    Haptics.play(.drop)
+                    actions.extend(FocusTimerState.extendStep)
+                } label: {
+                    Label("25 Min", systemImage: "plus")
+                }
+                .buttonStyle(GlowButtonStyle(primary: false))
+                .accessibilityLabel("Add 25 minutes")
+                .accessibilityIdentifier("timer.plus25")
             }
-            .buttonStyle(GlowButtonStyle(primary: false))
-            .accessibilityLabel("Add 25 minutes")
-            .accessibilityIdentifier("timer.plus25")
             Button(action: finish) {
                 Label("Done", systemImage: "checkmark")
             }
@@ -238,7 +271,8 @@ struct FocusClock: View {
         let palette = Tokens.Palette.for(scheme)
         let left = state.remaining(at: now) / 60
         let shown = turned ?? left
-        let end = turned == nil ? state.endsAt : now.addingTimeInterval(FocusClock.stepped(shown, from: left) * 60)
+        let isPaused = state.pausedAt != nil
+        let end = turned == nil ? state.end(at: now) : now.addingTimeInterval(FocusClock.stepped(shown, from: left) * 60)
         let over = state.isOver(at: now) && turned == nil
         return VStack(spacing: Tokens.Space.s5) {
             ZStack {
@@ -257,7 +291,7 @@ struct FocusClock: View {
                         .minimumScaleFactor(0.5)
                         .foregroundStyle(palette.ink)
                         .accessibilityIdentifier("timer.remaining")
-                    Text(over ? "Time Is Up" : (turned == nil ? "Left" : "Min Left"))
+                    Text(over ? "Time Is Up" : (isPaused ? "Paused" : (turned == nil ? "Left" : "Min Left")))
                         .scaledFont(16, relativeTo: .callout)
                         .foregroundStyle(over ? Tokens.warningText(scheme) : palette.muted)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -267,7 +301,7 @@ struct FocusClock: View {
             .frame(width: FocusClock.size, height: FocusClock.size)
             // Only the ring turns: the middle is left to the page.
             .contentShape(Circle().inset(by: FocusClock.line / 2).stroke(lineWidth: 56))
-            .highPriorityGesture(turning(left: left))
+            .highPriorityGesture(turning(left: left), including: isPaused ? .subviews : .all)
             .onChange(of: isHeld) { _, held in
                 // The touch was taken away (a call, Control Centre): no end was reported, so nothing is added.
                 if !held, turned != nil { withAnimation(Motion.settle(reduceMotion)) { turn.cancel() } }

@@ -336,6 +336,14 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now))
         XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now.addingTimeInterval(86_400)))
         XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [SpecialDate(date: "2027-01-13", title: "A day")], now: now))
+        // The timer's times too: the laptop can pause it under the same id.
+        var timer = FocusTimerState(id: "t", blockId: "b1", title: "Read", firstStep: nil, area: "education", areaHex: "#E3175B",
+                                    startedAt: now, plannedMinutes: 50, extendedMinutes: 0)
+        let running = AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)
+        timer.pausedAt = now
+        let paused = AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)
+        timer.startedAt = now.addingTimeInterval(-60)
+        XCTAssertEqual(Set([base, running, paused, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)]).count, 4)
     }
 
     // MARK: - 1. Offline: queue, then flush
@@ -1127,6 +1135,91 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(seen.map(\.id), ["t1"])
         XCTAssertEqual(seen.first?.extendedMinutes, 15)
         XCTAssertNil(seen.first?.endedAt)
+    }
+
+    /// A server that names the timer itself: that is the truth, and its sessions are not handed on.
+    func testTheTimerTheServerNamesIsKept() throws {
+        let server = FixtureServer()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api)
+        var handedOn = 0
+        engine.onTimers = { handedOn += $0.count }
+        let timer = #"{"id": "t1", "block_id": "b1", "state": "paused", "counts_from": "2027-01-12T08:00:00.000Z", "ends_at": "2027-01-12T09:30:00.000Z", "paused_at": "2027-01-12T08:20:00.000Z"}"#
+        let sessions = #""changed": {"timer_sessions": [{"id": "t1", "extended_minutes": 15}]}, "gone": {}"#
+        try engine.apply(answer(#"{"marker": 1, "full": false, "can": ["timer"], "timer": \#(timer), \#(sessions)}"#))
+        XCTAssertEqual(engine.serverTimer, ServerTimer(id: "t1", blockId: "b1", state: "paused", countsFrom: "2027-01-12T08:00:00.000Z",
+                                                       endsAt: "2027-01-12T09:30:00.000Z", pausedAt: "2027-01-12T08:20:00.000Z"))
+        try engine.apply(answer(#"{"marker": 2, "full": false, "can": ["timer"], "timer": null, \#(sessions)}"#))
+        XCTAssertNil(engine.serverTimer)
+        XCTAssertEqual(handedOn, 0)
+        // An older server: its sessions as before.
+        try engine.apply(answer(#"{"marker": 3, "full": false, "can": [], \#(sessions)}"#))
+        XCTAssertEqual(handedOn, 1)
+    }
+
+    /// A second device plays the laptop: the look at the timer syncs once for each change, and else not at all.
+    func testTheLookAtTheTimerSyncsOnlyWhenItChanged() async throws {
+        let phone = try Rig(server: FixtureServer(supportsTimer: true))
+        let laptop = try Rig(server: phone.server)
+        await laptop.engine.syncNow()
+        await phone.engine.syncNow()
+        let block = try XCTUnwrap(laptop.block(titled: "Module A: read chapter 2"))
+        XCTAssertNil(phone.engine.serverTimer)
+
+        func look() async -> Int {
+            let before = phone.server.syncRequestCount
+            let answered = await phone.engine.checkTimer()
+            XCTAssertTrue(answered)
+            return phone.server.syncRequestCount - before
+        }
+        let quiet = await look()
+        XCTAssertEqual(quiet, 0)
+
+        try laptop.queue.enqueue(.startBlock(block.id))
+        try laptop.queue.enqueue(.startTimer(id: "lap", blockId: block.id, minutes: 90))
+        await laptop.engine.syncNow(force: true)
+        let begun = await look()
+        XCTAssertEqual(begun, 1)
+        XCTAssertEqual(phone.engine.serverTimer?.id, "lap")
+        XCTAssertEqual(phone.engine.serverTimer?.state, "running")
+        let same = await look()
+        XCTAssertEqual(same, 0)
+
+        try laptop.queue.enqueue(.stopTimer(id: "lap", outcome: "stopped"))
+        await laptop.engine.syncNow(force: true)
+        let paused = await look()
+        XCTAssertEqual(paused, 1)
+        XCTAssertEqual(phone.engine.serverTimer?.state, "paused")
+
+        phone.server.goOffline()
+        let answered = await phone.engine.checkTimer()
+        XCTAssertFalse(answered)
+    }
+
+    /// The fixture's laptop, one press a request: it starts, pauses and ends its timer.
+    func testTheFixtureLaptopPlaysItsTimer() async throws {
+        let clock = TestClock()
+        let server = FixtureServer(laptopTimer: true, now: { clock.now })
+        let rig = try Rig(server: server)
+        await rig.engine.syncNow()
+        XCTAssertNil(rig.engine.serverTimer)
+        var states: [String?] = []
+        for wait in [7.0, 19.0, 20.0] {
+            clock.advance(wait)
+            await rig.engine.checkTimer()
+            states.append(rig.engine.serverTimer?.state)
+        }
+        XCTAssertEqual(states, ["running", "paused", nil])
+        XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.state, Block.stateDone)
+    }
+
+    func testAnOlderServerIsNeverAskedForTheTimer() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let answered = await rig.engine.checkTimer()
+        XCTAssertTrue(answered)
+        XCTAssertEqual(rig.server.timerRequestCount, 0)
+        XCTAssertFalse(rig.engine.can.contains("timer"))
     }
 
     /// The other side: a changed row, a row gone and a full answer all still arrive.

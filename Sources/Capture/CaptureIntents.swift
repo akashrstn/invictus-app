@@ -64,5 +64,9 @@ struct InvictusShortcuts: AppShortcutsProvider {
                     phrases: ["Open \(.applicationName) Capture"],
                     shortTitle: "Open Capture",
                     systemImageName: "camera")
+        AppShortcut(intent: ShowLaptopTimerIntent(),
+                    phrases: ["Show My Laptop Timer in \(.applicationName)"],
+                    shortTitle: "Show Laptop Timer",
+                    systemImageName: "timer")
     }
 }

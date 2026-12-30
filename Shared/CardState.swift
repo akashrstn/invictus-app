@@ -20,6 +20,8 @@ struct CardState: Codable, Hashable {
         case rest
         /// A block's time has come and it has not been started.
         case due
+        /// A timer stands still.
+        case paused
     }
 
     var kind: Kind
@@ -41,6 +43,10 @@ struct CardState: Codable, Hashable {
     var steps = 0
     /// About medication: the Lock Screen does not say so.
     var isPrivate = false
+    /// Where a paused one stands still. Optional, as the next: a card that an older app put up is still read.
+    var pausedAt: Date? = nil
+    /// A running block offers Pause, as its screen does.
+    var canPause: Bool? = nil
 
     /// Words for a phone anyone can look at.
     var forLockScreen: CardState {

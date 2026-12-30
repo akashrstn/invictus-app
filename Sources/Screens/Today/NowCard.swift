@@ -58,7 +58,7 @@ struct NowSummary: Equatable {
             // Two at the same time: the other one still has time left.
             if current != nil, now < end { return false }
             // Blocks waiting behind the one that runs over, or that he started early, are not missed yet.
-            if let started { return start < (span(started.0, timer: timer)?.start ?? started.1) }
+            if let started { return start < (span(started.0, timer: timer, at: now)?.start ?? started.1) }
             return true
         }.map { $0.0.id }
         if let current {
@@ -75,10 +75,10 @@ struct NowSummary: Equatable {
 
     /// When the block on now runs: its planned time, or its timer's once one runs on it, which can
     /// have begun before or after that. A fixed block keeps its own time.
-    static func span(_ block: Block, timer: FocusTimerState?) -> (start: Date, end: Date)? {
+    static func span(_ block: Block, timer: FocusTimerState?, at now: Date = AppClock.now()) -> (start: Date, end: Date)? {
         guard let start = block.start, let end = block.end else { return nil }
         guard let timer, timer.blockId == block.id, block.kind != "fixed" else { return (start, end) }
-        return (timer.startedAt < end ? min(start, timer.startedAt) : timer.startedAt, timer.endsAt)
+        return (timer.startedAt < end ? min(start, timer.startedAt) : timer.startedAt, timer.end(at: now))
     }
 
     /// The block the card shows, if any.
@@ -132,7 +132,7 @@ struct NowCard: View {
     private var isFixed: Bool { block.kind == "fixed" }
     private var isRunning: Bool { block.state == Block.stateStarted || timer != nil }
     /// The times the card counts by.
-    private var span: (start: Date, end: Date)? { NowSummary.span(block, timer: isCurrent ? timer : nil) }
+    private var span: (start: Date, end: Date)? { NowSummary.span(block, timer: isCurrent ? timer : nil, at: now) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -275,7 +275,7 @@ struct NowCard: View {
 
     @ViewBuilder
     private var count: some View {
-        if let timer, isRunning, !timer.isOver(at: now), !isSnapshot {
+        if let timer, isRunning, timer.pausedAt == nil, !timer.isOver(at: now), !isSnapshot {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 countRow(Count(number: timer.clockLeft(at: AppClock.shifted(context.date)), unit: "Left"))
             }
@@ -307,6 +307,7 @@ struct NowCard: View {
             return NowCard.length(wait, unit: "to Go") // in a sentence
         }
         if isFixed { return Count(number: TimelineLayout.clock(end), unit: "Ends") }
+        if let timer, timer.pausedAt != nil { return Count(number: timer.clockLeft(at: now), unit: "Paused") }
         if now >= end {
             let over = Int(now.timeIntervalSince(end) / 60)
             return over < 1 ? Count(number: "0", unit: "Min Left") : NowCard.length(over, unit: "Over")
@@ -326,6 +327,9 @@ struct NowCard: View {
         if isCurrent {
             let item = TimelineLayout.Item(id: block.id, start: start, end: end)
             if isFixed { return ("Now, Until \(TimelineLayout.clock(end))", "") }
+            if let timer, timer.pausedAt != nil {
+                return ("Now, Paused", "\(ReplanPlanner.lengthText(minutes: timer.minutesLeft(at: now))) Left")
+            }
             if now >= end {
                 let over = Int(now.timeIntervalSince(end) / 60)
                 return ("Now, Planned Until \(TimelineLayout.clock(end))", over < 1 ? "Time's Up" : "\(ReplanPlanner.lengthText(minutes: over)) Over")
@@ -339,6 +343,7 @@ struct NowCard: View {
     /// How far through its time the block on now is.
     private var progress: CGFloat? {
         guard isCurrent, let (start, end) = span, end > start else { return nil }
+        if !isFixed, let timer, timer.pausedAt != nil { return CGFloat(timer.progress(at: now)) }
         return min(max(CGFloat(now.timeIntervalSince(start) / end.timeIntervalSince(start)), 0), 1)
     }
 

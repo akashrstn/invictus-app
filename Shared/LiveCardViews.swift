@@ -9,6 +9,11 @@ struct CardButton: View {
 
     var body: some View {
         switch card.kind {
+        case .paused:
+            Button(intent: CardButtonIntent(.done, blockId: card.blockId)) {
+                CardPill(title: "Done", symbol: "checkmark", isQuiet: true, fills: fills)
+            }
+            .buttonStyle(.plain)
         case .block: press(.done, "Done", "checkmark")
         case .due: press(.start, "Start", "play.fill")
         case .steps:
@@ -45,6 +50,7 @@ struct CardHeading: View {
         switch card.kind {
         case .block: return isOver ? ("Time Is Up", card.place) : (card.place, until)
         case .steps: return (card.place, until)
+        case .paused: return ("Paused", card.place)
         case .rest: return (isOver ? "Rest Is Over" : "Rest", card.place)
         case .due: return (isOver ? "Planned" : "Now", "\(CardTime.clock(card.startedAt)) \(until)")
         }
@@ -76,6 +82,15 @@ struct CardNumber: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .foregroundStyle(colour)
+        } else if card.kind == .paused {
+            // It stands still, so it is only text.
+            Text(CardTime.countdown(card.endsAt.timeIntervalSince(card.pausedAt ?? card.startedAt)))
+                .font(.system(size: size, weight: .semibold))
+                .monospacedDigit()
+                .tracking(-size * 0.03)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(colour)
         } else if card.kind != .due, !isOver {
             CardClock(from: card.startedAt, to: card.endsAt, size: size, colour: colour)
                 .multilineTextAlignment(.trailing)
@@ -92,17 +107,24 @@ struct CardBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            if card.kind == .block && isOver {
+            if card.kind == .paused || (card.kind == .block && isOver) {
                 Text(card.title)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(CardInk.ink)
                     .lineLimit(2)
                 HStack(spacing: 9) {
-                    Button(intent: CardButtonIntent(.more, blockId: card.blockId)) {
-                        CardPill(title: "25 Min", symbol: "plus", isQuiet: true, fills: true)
+                    if card.kind == .paused {
+                        Button(intent: CardButtonIntent(.resume, blockId: card.blockId)) {
+                            CardPill(title: "Resume", symbol: "play.fill", fills: true)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button(intent: CardButtonIntent(.more, blockId: card.blockId)) {
+                            CardPill(title: "25 Min", symbol: "plus", isQuiet: true, fills: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("25 minutes more")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("25 minutes more")
                     CardButton(card: card, isOver: isOver, fills: true)
                 }
             } else {
@@ -121,14 +143,28 @@ struct CardBody: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    CardButton(card: card, isOver: isOver)
-                        .fixedSize()
+                    HStack(spacing: 9) {
+                        if card.kind == .block, card.canPause == true {
+                            Button(intent: CardButtonIntent(.pause, blockId: card.blockId)) {
+                                Image(systemName: "pause.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Circle().fill(.white.opacity(0.16)))
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Pause")
+                        }
+                        CardButton(card: card, isOver: isOver)
+                    }
+                    .fixedSize()
                 }
                 .frame(minHeight: 44)
                 switch card.kind {
                 case .steps: CardSteps(done: card.step - 1, count: card.steps, colour: CardInk.colour(card.light, .main))
                 // It has not begun, so there is no time gone to show.
-                case .due: EmptyView()
+                case .due, .paused: EmptyView()
                 case .block, .rest: CardTicks(from: card.startedAt, to: card.endsAt, isOver: isOver, colour: barColour)
                 }
             }
@@ -172,6 +208,13 @@ enum CardTime {
         formatter.timeZone = WidgetDay.calendar.timeZone
         formatter.dateFormat = format
         return formatter.string(from: date)
+    }
+
+    /// "24:37", or "1:05:00" from an hour up; "0:00" once there is none left.
+    static func countdown(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds).rounded(.up))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
     /// "45 Min", "1 Hr 20 Min"

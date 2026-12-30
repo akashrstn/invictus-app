@@ -40,15 +40,22 @@ final class APIClient {
         _ = try await perform(request)
     }
 
-    /// GET /app/v1/sync?since=<marker>&caps=tasks1,plan1. `database` is the id the last answer carried: when
+    /// GET /app/v1/sync?since=<marker>&caps=tasks1,plan1,timer1. `database` is the id the last answer carried: when
     /// the server's data has been restored from a backup since, the id differs and it sends everything.
     func sync(since: Int, database: String? = nil) async throws -> SyncResponse {
         var query = [URLQueryItem(name: "since", value: String(since)),
-                     URLQueryItem(name: "caps", value: "tasks1,plan1")]
+                     URLQueryItem(name: "caps", value: "tasks1,plan1,timer1")]
         if let database { query.append(URLQueryItem(name: "db", value: database)) }
         let request = try makeRequest("GET", path: "sync", query: query)
         let data = try await perform(request)
         return try decode(SyncResponse.self, from: data)
+    }
+
+    /// GET /app/v1/timer: the timer that runs or is paused, or nil. Only from a server whose `can` has `timer`.
+    func timer() async throws -> ServerTimer? {
+        let request = try makeRequest("GET", path: "timer")
+        let data = try await perform(request)
+        return try decode(TimerAnswer.self, from: data).timer
     }
 
     /// POST /app/v1/actions. One result comes back for each action sent.
@@ -249,6 +256,21 @@ struct ActionResult: Decodable, Equatable {
     var sentOn: [SentOn]? = nil
 }
 
+/// The timer as the server counts it, the same on every device. Times are ISO 8601 text.
+struct ServerTimer: Decodable, Equatable {
+    let id: String
+    let blockId: String?
+    /// running | paused
+    let state: String
+    let countsFrom: String
+    let endsAt: String
+    let pausedAt: String?
+}
+
+struct TimerAnswer: Decodable {
+    let timer: ServerTimer?
+}
+
 struct UploadResponse: Decodable {
     let name: String
 }
@@ -283,10 +305,12 @@ struct SyncResponse: Decodable {
     let restart: RestartPayload?
     /// What this server can do beyond the caps, by name ("missed_day"). Missing on an older server.
     let can: [String]?
+    /// The timer that runs or is paused, from a server whose `can` has `timer`.
+    let timer: ServerTimer?
 
     // Keys the app reads; another top-level key (such as `lock`) is added here with its property.
     enum CodingKeys: String, CodingKey {
-        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week, restart, can
+        case marker, full, changed, gone, deadlines, due, serverTime, night, settings, lock, gym, routines, meals, week, restart, can, timer
         case database = "db"
     }
 
@@ -310,6 +334,7 @@ struct SyncResponse: Decodable {
         week = try? c.decodeIfPresent(WeekPayload.self, forKey: .week)
         restart = try? c.decodeIfPresent(RestartPayload.self, forKey: .restart)
         can = try? c.decodeIfPresent([String].self, forKey: .can)
+        timer = try? c.decodeIfPresent(ServerTimer.self, forKey: .timer)
     }
 }
 

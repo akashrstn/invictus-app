@@ -14,7 +14,9 @@ final class FixtureServer: @unchecked Sendable {
         supportsDayTimes: ProcessInfo.processInfo.arguments.contains("-fixtureDayTimes"),
         tomorrow: ProcessInfo.processInfo.arguments.contains("-fixtureTomorrow"),
         away: ProcessInfo.processInfo.arguments.contains("-fixtureAway"),
-        supportsPlan: ProcessInfo.processInfo.arguments.contains("-fixturePlan"))
+        supportsPlan: ProcessInfo.processInfo.arguments.contains("-fixturePlan"),
+        supportsTimer: ProcessInfo.processInfo.arguments.contains("-fixtureTimer"),
+        laptopTimer: ProcessInfo.processInfo.arguments.contains("-fixtureLaptopTimer"))
 
     /// A session that talks to the shared fixture server.
     static func session() -> URLSession { shared.makeSession() }
@@ -32,6 +34,14 @@ final class FixtureServer: @unchecked Sendable {
     private let supportsDayTimes: Bool
     /// Events, deadlines and boards of the planner's own (cap `plan1`; Sources/Fixture/FixturePlan.swift).
     private let supportsPlan: Bool
+    /// Names the timer that runs (cap `timer1`; Sources/Fixture/FixtureTimer.swift).
+    private let supportsTimer: Bool
+    /// A laptop starts, pauses and ends a timer by itself: when it began, and what it has done.
+    private let laptopTimer: Bool
+    private var laptopFrom: Date?
+    private var laptopDone = 0
+    private var delay: TimeInterval = 0
+    private var timerRequests = 0
     /// The rows a change_event_day skipped a day of, by action id: what its undo puts back.
     private var changedDays: [String: (event: String, day: String, new: String)] = [:]
 
@@ -93,12 +103,14 @@ final class FixtureServer: @unchecked Sendable {
 
     /// `tomorrow`: the day after already holds its routines and fixed event, but nothing of his own.
     init(supportsPlannerTasks: Bool = true, supportsDayTimes: Bool = true, tomorrow: Bool = false, away: Bool = false,
-         supportsPlan: Bool = false, now: @escaping () -> Date = { AppClock.now() }) {
+         supportsPlan: Bool = false, supportsTimer: Bool = false, laptopTimer: Bool = false, now: @escaping () -> Date = { AppClock.now() }) {
         self.clock = now
         self.supportsPlannerTasks = supportsPlannerTasks
         self.supportsDayTimes = supportsDayTimes
         self.away = away
         self.supportsPlan = supportsPlan
+        self.supportsTimer = supportsTimer || laptopTimer
+        self.laptopTimer = laptopTimer
         let number = FixtureServer.nextNumber()
         self.host = "fixture-\(number).invalid"
         self.baseURL = URL(string: "https://fixture-\(number).invalid") ?? URL(fileURLWithPath: "/")
@@ -162,6 +174,9 @@ final class FixtureServer: @unchecked Sendable {
     /// Answers the next sync, then goes offline (`-fixtureOffline`: the UI tests' offline day).
     func goOfflineAfterFirstSync() { locked { offlineAfterSync = true } }
 
+    /// Every answer takes this long.
+    func setDelay(_ seconds: TimeInterval) { locked { delay = seconds } }
+
     /// While true, every action gets the result `error` (the server could not take it just now).
     func setFailActions(_ fail: Bool) { locked { failActions = fail } }
 
@@ -194,6 +209,8 @@ final class FixtureServer: @unchecked Sendable {
     var actionRequestCount: Int { locked { actionRequests } }
     /// Requests to /sync that were answered.
     var syncRequestCount: Int { locked { syncRequests } }
+    /// GET /app/v1/timer calls (tests).
+    var timerRequestCount: Int { locked { timerRequests } }
     /// GET /app/v1/money calls (tests).
     var moneyRequestCount: Int { locked { moneyRequests } }
     /// Actions that got the result `applied`.
@@ -255,6 +272,8 @@ final class FixtureServer: @unchecked Sendable {
     }
 
     func handle(_ request: URLRequest, body: Data) -> Answer {
+        let wait = locked { delay }
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
         lock.lock()
         defer { lock.unlock() }
         requests += 1
@@ -273,18 +292,27 @@ final class FixtureServer: @unchecked Sendable {
         case ("GET", "/app/v1/sync"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             syncRequests += 1
+            playLaptopLocked()
             let query = URLComponents(url: request.url ?? baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let since = Int(query.first { $0.name == "since" }?.value ?? "") ?? 0
             let caps = query.first { $0.name == "caps" }?.value ?? ""
             let asksTasks = caps.split(separator: ",").contains("tasks1")
             let reply = answer(200, syncLocked(since: since, includeTasks: supportsPlannerTasks && asksTasks,
                                                includeDayTimes: supportsDayTimes && asksTasks,
-                                               includePlan: supportsPlan && caps.split(separator: ",").contains("plan1")))
+                                               includePlan: supportsPlan && caps.split(separator: ",").contains("plan1"),
+                                               includeTimer: supportsTimer && caps.split(separator: ",").contains("timer1")))
+            if laptopFrom == nil { laptopFrom = clock() }
             if offlineAfterSync {
                 offlineAfterSync = false
                 offline = true
             }
             return reply
+        case ("GET", "/app/v1/timer"):
+            guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
+            guard supportsTimer else { return answer(404, ["error": "not found"]) }
+            timerRequests += 1
+            playLaptopLocked()
+            return answer(200, ["timer": timerLocked()])
         case ("GET", "/app/v1/money"):
             guard authorisedLocked(request) else { return answer(401, ["error": "unauthorised"]) }
             moneyRequests += 1
@@ -361,7 +389,27 @@ final class FixtureServer: @unchecked Sendable {
 
     // MARK: - Sync
 
-    private func syncLocked(since: Int, includeTasks: Bool, includeDayTimes: Bool, includePlan: Bool) -> [String: Any] {
+    private func timerLocked() -> Any {
+        if let timer = FixtureTimer.shown(sessions: tables["timer_sessions"] ?? [], blocks: tables["blocks"] ?? []) { return timer }
+        return NSNull()
+    }
+
+    /// The laptop's next press, once its time has come. One for each request, so a slow simulator sees them all.
+    private func playLaptopLocked() {
+        guard laptopTimer, let from = laptopFrom, laptopDone < FixtureTimer.laptopPlay.count else { return }
+        let next = FixtureTimer.laptopPlay[laptopDone]
+        guard clock().timeIntervalSince(from) >= next.at,
+              let block = todayBlocksLocked().first(where: { $0["title"] as? String == FixtureTimer.laptopBlock })?["id"] as? String
+        else { return }
+        laptopDone += 1
+        func press(_ type: String, _ data: [String: Any]) {
+            _ = actLocked(["id": UUID().uuidString.lowercased(), "type": type, "data": data])
+        }
+        if next.type == "start_timer" { press("start_block", ["block_id": block]) }
+        press(next.type, next.type == "stop_timer" ? ["timer_id": FixtureTimer.laptopId] : ["id": FixtureTimer.laptopId, "block_id": block])
+    }
+
+    private func syncLocked(since: Int, includeTasks: Bool, includeDayTimes: Bool, includePlan: Bool, includeTimer: Bool) -> [String: Any] {
         let full = since <= 0 || since > seq
         let names = FixtureServer.tableNames + (includeTasks ? ["tasks"] : []) + (includeDayTimes ? ["day_settings"] : [])
             + (includePlan ? FixturePlan.tables : [])
@@ -397,8 +445,9 @@ final class FixtureServer: @unchecked Sendable {
             settings["rhythm_wake"] = FixtureServer.usualWake
             settings["rhythm_sleep"] = FixtureServer.usualSleep
         }
-        return [
-            "can": includePlan ? ["missed_day"] : [String](),
+        let can: [String] = (includePlan ? ["missed_day"] : []) + (includeTimer ? ["timer"] : [])
+        var out: [String: Any] = [
+            "can": can,
             "since": since, "marker": seq, "full": full,
             "changed": changed, "gone": gone, "lock": lockState,
             "night": nightLocked(),
@@ -411,6 +460,8 @@ final class FixtureServer: @unchecked Sendable {
             // Fixture-only feed: the real server does not send deadlines yet.
             "deadlines": deadlines,
         ]
+        if includeTimer { out["timer"] = timerLocked() }
+        return out
     }
 
     /// The welcome back, until something is started or ticked today; null when there is none.
@@ -611,6 +662,12 @@ final class FixtureServer: @unchecked Sendable {
             dropped = setSettingLocked(data)
         case "start_timer":
             if let timerId = data["id"] as? String {
+                // One at a time, as on the real server.
+                for var other in tables["timer_sessions"] ?? [] where supportsTimer && other["ended_at"] == nil {
+                    other["ended_at"] = stamp()
+                    other["state"] = "stopped"
+                    put(other, in: "timer_sessions")
+                }
                 var timer: [String: Any] = [
                     "id": timerId, "started_at": stamp(), "extended_minutes": 0, "state": "running",
                 ]

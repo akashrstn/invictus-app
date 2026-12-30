@@ -76,9 +76,9 @@ final class LiveCard {
 
     private func end(_ card: Card) async { await card.end(nil, dismissalPolicy: .immediate) }
 
-    /// At its end iOS draws the card again: that is when "Time Is Up" comes.
+    /// At its end iOS draws the card again: that is when "Time Is Up" comes. A paused one has no end.
     private func content(_ state: CardState) -> ActivityContent<CardState> {
-        ActivityContent(state: state, staleDate: state.endsAt)
+        ActivityContent(state: state, staleDate: state.kind == .paused ? nil : state.endsAt)
     }
 
     /// The cards that have been up. The newest few are enough.

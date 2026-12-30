@@ -56,6 +56,15 @@ final class FocusTimerController {
     /// The timer began, was made longer or ended: the card and the widget show its time.
     @ObservationIgnored var onChange: (() -> Void)?
 
+    /// The server names the timer that runs and counts it (`timer` in its `can`). Set by AppModel.
+    @ObservationIgnored var followsServer: @MainActor () -> Bool = { false }
+
+    /// The last timer that came running from elsewhere on another block than the one before: TabShell
+    /// opens its screen where that disturbs nothing.
+    private(set) var arrivedId: String?
+    /// The block of the last timer here, once that has gone.
+    @ObservationIgnored private var lastBlockId: String?
+
     /// A saved timer too old to show again. It is stopped on the server as soon as the queue is
     /// there, and stays saved until then.
     @ObservationIgnored private var forgotten: FocusTimerState?
@@ -91,9 +100,9 @@ final class FocusTimerController {
     /// The timer screen is up.
     var isShowing: Bool { timer != nil && isPresented }
 
-    /// A timer is counting down (not just kept after its time ran out).
+    /// A timer is counting down (not paused, nor just kept after its time ran out).
     func isRunning(at date: Date) -> Bool {
-        guard let timer else { return false }
+        guard let timer, timer.pausedAt == nil else { return false }
         return !timer.isOver(at: date)
     }
 
@@ -107,6 +116,8 @@ final class FocusTimerController {
     /// Starts a timer for the block, or shows the one already running for it. A block that was already
     /// started (`resuming`) and is past its end opens at "Time is up", with +25 there, not on a whole
     /// new length.
+    /// A server that counts the timers gives a late start the block's whole length, and one opened again
+    /// the time it had left; it is told at once, and `follow` puts right what the phone could not know.
     func start(block: Block, resuming: Bool = false) {
         if let running = timer, running.blockId == block.id {
             isPresented = true
@@ -119,31 +130,96 @@ final class FocusTimerController {
         let area = block.area
         // Counted from the block's own start, so the timer is over by now.
         let over: Date? = resuming ? block.end.flatMap { $0 <= moment ? block.start : nil } : nil
-        let state = FocusTimerState(
+        let follows = followsServer()
+        var state = FocusTimerState(
             id: UUID().uuidString.lowercased(), blockId: block.id, title: block.title,
             firstStep: block.firstStep, area: area.rawValue, areaHex: area.activityHex,
             startedAt: over ?? moment,
             plannedMinutes: FocusTimerState.plannedMinutes(blockStart: block.start, blockEnd: block.end, now: over ?? moment),
-            extendedMinutes: 0, isUntold: over == nil ? nil : true)
+            extendedMinutes: 0, isUntold: over == nil ? nil : !follows)
+        if follows, !resuming, let from = block.start, let to = block.end, to > from {
+            // As the laptop counts: all of it, from the whole minute.
+            state.startedAt = Date(timeIntervalSince1970: (moment.timeIntervalSince1970 / 60).rounded(.down) * 60)
+            state.plannedMinutes = max(1, Int((to.timeIntervalSince(from) / 60).rounded()))
+        }
         timer = state
         isPresented = true
         save()
-        if over == nil { tellStart(state) }
+        if state.isUntold != true { tellStart(state) }
         scheduleEnd(state)
+    }
+
+    /// Stands still here and on the server; its block stays started.
+    func pause() {
+        guard var state = timer, state.pausedAt == nil else { return }
+        state.pausedAt = now()
+        timer = state
+        save()
+        actions?.perform(draft: .stopTimer(id: state.id, outcome: "stopped"))
+        scheduleEnd(state)
+    }
+
+    /// Runs on with the time it had left. The server has ended the old one, so it goes there as a new
+    /// one, and it is this phone's own from here.
+    func resume() {
+        guard let old = timer, old.pausedAt != nil else { return }
+        let state = runningAgain(old)
+        timer = state
+        save()
+        tellStart(state, minutes: state.minutesLeft(at: now()))
+        scheduleEnd(state)
+    }
+
+    /// The timer as a server that counts it last named it, after each sync. `isWaiting`: a change of his
+    /// own is still on its way there, and beats an older answer.
+    func follow(_ server: ServerTimer?, block: (String) -> Block?, isWaiting: Bool) {
+        if isWaiting { return }
+        guard let server else {
+            // One the server never named stays.
+            if timer?.isKnown == true { clear() }
+            return
+        }
+        guard let from = ISOTime.parse(server.countsFrom), let end = ISOTime.parse(server.endsAt) else { return }
+        var next: FocusTimerState
+        var arrives = false
+        if let mine = timer, mine.id == server.id {
+            next = mine
+        } else {
+            guard let blockId = server.blockId, let found = block(blockId) else { return }
+            let area = found.area
+            next = FocusTimerState(id: server.id, blockId: blockId, title: found.title, firstStep: found.firstStep,
+                                   area: area.rawValue, areaHex: area.activityHex, startedAt: from,
+                                   plannedMinutes: 0, extendedMinutes: 0, isFromServer: true)
+            arrives = server.state == "running" && blockId != (timer?.blockId ?? lastBlockId)
+        }
+        next.plannedMinutes = max(0, Int((end.timeIntervalSince(from) / 60).rounded()))
+        next.extendedMinutes = 0
+        // The end is what he sees, so a part of a minute goes to the start.
+        next.startedAt = end.addingTimeInterval(-TimeInterval(next.plannedMinutes * 60))
+        next.pausedAt = server.state == "paused" ? server.pausedAt.flatMap { ISOTime.parse($0) } : nil
+        next.isKnown = true
+        next.isUntold = nil
+        guard next != timer else { return }
+        timer = next
+        save()
+        scheduleEnd(next)
+        if arrives { arrivedId = next.id }
     }
 
     /// +25 min.
     func extend(by minutes: Int = FocusTimerState.extendStep) {
-        guard var state = timer else { return }
+        guard var state = timer, state.pausedAt == nil else { return }
         let added = state.extend(by: minutes, at: now())
         let wasUntold = state.isUntold == true
-        state.isUntold = nil
+        let isGuess = state.isUntold == false
+        if wasUntold { state.isUntold = nil }
         timer = state
         save()
         // More time on a block that had run over: from here on it counts like any other timer.
         if wasUntold { tellStart(state) }
         // The server takes 1 to 120 minutes at a time.
-        var left = added
+        // The overrun of a guess is no real one: the server adds the minutes to the time it knows of.
+        var left = isGuess ? minutes : added
         while left > 0 {
             actions?.perform(draft: .extendTimer(id: state.id, minutes: min(left, 120)))
             left -= 120
@@ -173,15 +249,14 @@ final class FocusTimerController {
     /// has ended the old one, so it goes there as a new one.
     func restore(_ old: FocusTimerState) {
         guard timer == nil else { return }
-        var state = old
-        state.id = UUID().uuidString.lowercased()
+        var state = runningAgain(old)
         // The server's new one begins with nothing added, so what the laptop adds counts from there.
         state.plannedMinutes = state.totalMinutes
         state.extendedMinutes = 0
         timer = state
         save()
         if state.isUntold != true {
-            actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, state.minutesLeft(at: now()))))
+            tellStart(state, minutes: state.minutesLeft(at: now()))
         }
         scheduleEnd(state)
     }
@@ -232,13 +307,35 @@ final class FocusTimerController {
 
     // MARK: - Pieces
 
-    private func tellStart(_ state: FocusTimerState) {
-        actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: state.plannedMinutes))
+    private func tellStart(_ state: FocusTimerState, minutes: Int? = nil) {
+        actions?.perform(draft: .startTimer(id: state.id, blockId: state.blockId, minutes: max(1, minutes ?? state.plannedMinutes)))
+    }
+
+    /// The same timer under a new id, as this phone's own. What it stood still is given back.
+    private func runningAgain(_ old: FocusTimerState) -> FocusTimerState {
+        var state = old
+        state.id = UUID().uuidString.lowercased()
+        if let pausedAt = old.pausedAt { state.startedAt += now().timeIntervalSince(pausedAt) }
+        state.pausedAt = nil
+        state.isFromServer = nil
+        state.isKnown = nil
+        return state
+    }
+
+    /// Off this phone, with nothing said to the server.
+    private func clear() {
+        lastBlockId = timer?.blockId
+        timer = nil
+        isPresented = false
+        save()
+        cancelEnd()
     }
 
     private func stopForgotten() {
         guard let old = forgotten, let actions else { return }
-        guard old.isUntold == true || actions.perform(draft: .stopTimer(id: old.id, outcome: "stopped")) else { return }
+        // One that is paused, or was begun elsewhere, is not this phone's to stop.
+        guard old.isUntold == true || old.pausedAt != nil || old.isFromServer == true
+                || actions.perform(draft: .stopTimer(id: old.id, outcome: "stopped")) else { return }
         forgotten = nil
         if timer == nil { defaults?.removeObject(forKey: FocusTimerController.defaultsKey) }
     }
@@ -246,10 +343,9 @@ final class FocusTimerController {
     private func finish(outcome: String, then: (String?) -> Void) {
         guard let state = timer else { return }
         // First: what follows rebuilds the alerts, which would put the end of this timer back.
-        timer = nil
-        isPresented = false
-        save()
-        if state.isUntold != true { actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome)) }
+        clear()
+        // A paused one has ended there already.
+        if state.isUntold != true, state.pausedAt == nil { actions?.perform(draft: .stopTimer(id: state.id, outcome: outcome)) }
         then(state.blockId)
         cancelEnd()
     }
@@ -270,6 +366,8 @@ final class FocusTimerController {
         guard systemFeatures else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [FocusTimerController.endNotificationId])
+        // The laptop may stop its own while the phone sleeps, and the alert would then be false.
+        guard state.pausedAt == nil, state.isFromServer != true else { return }
         let seconds = state.endsAt.timeIntervalSince(now())
         guard seconds > 0 else { return }
         let message = UNMutableNotificationContent()
