@@ -644,7 +644,10 @@ final class SyncEngine {
     func checkTimer() async -> Bool {
         guard can.contains("timer"), !isSyncing, !needsPairing else { return true }
         do {
-            if try await api.timer() != serverTimer { await syncNow() }
+            if try await api.timer() != serverTimer {
+                await syncNow()
+                return !isOffline && !syncFailed
+            }
             return true
         } catch {
             return false

@@ -381,6 +381,7 @@ final class AppModel {
         guard let actions = focus.actions else { return }
         let block = cachedBlock(id)
         let running = focus.timer?.blockId == id ? focus.timer : nil
+        timerAskedAt = nil // what comes next has not been asked for
         endedTimer = running
         let wasStarted = block?.state == Block.stateStarted
         let isDone = intent == .done(id)
@@ -409,8 +410,9 @@ final class AppModel {
         if let block, block.state == Block.stateDone { markMeal(block, eaten: false) }
         // A Done is taken back first, on its card and its board too; then it is started as it was.
         if !wasStarted || block?.state != Block.stateNotNeeded { actions.notDone(id) }
-        if wasStarted { actions.start(id) }
+        // The timer first: a block started after it keeps the time already spent, on the server too.
         if let timer { focus.restore(timer) }
+        if wasStarted { actions.start(id) }
     }
 
     private func markMeal(_ block: Block, eaten: Bool) {

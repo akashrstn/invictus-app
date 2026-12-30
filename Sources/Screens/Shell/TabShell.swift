@@ -246,12 +246,14 @@ struct TabShell: View {
 
     private var focusActions: FocusTimerActions {
         let app = model, focus = model.focus
+        // The block on the screen now: Done waits for its animation, and a sync may bring another meanwhile.
+        let block = focus.timer?.blockId
         return FocusTimerActions(
             extend: { focus.extend(by: $0) },
             replan: { focus.replan() },
             // The same Done and Not needed as on Today; a timer with no block only stops.
-            done: { if let id = focus.timer?.blockId { app.finishBlock(id) } else { focus.done() } },
-            notNeeded: { if let id = focus.timer?.blockId { app.removeBlock(id) } else { focus.notNeeded() } },
+            done: { if let block { app.finishBlock(block) } else { focus.done() } },
+            notNeeded: { if let block { app.removeBlock(block) } else { focus.notNeeded() } },
             close: { focus.close() },
             pause: app.canPauseTimer ? { if app.canPauseTimer { focus.pause() } } : nil,
             resume: { focus.resume() }

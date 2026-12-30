@@ -373,7 +373,7 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(after.endsAt, before.endsAt)
         XCTAssertFalse(model.focus.isShowing)
         XCTAssertEqual(try types(queue), ["start_block", "start_timer", "stop_timer", "tick_block",
-                                          "untick_block", "start_block", "start_timer"])
+                                          "untick_block", "start_timer", "start_block"])
     }
 
     func testUndoOfDoneOnAPlannedBlockPlansItAgain() throws {
@@ -396,7 +396,7 @@ final class FocusTimerTests: XCTestCase {
         model.undo.undo()
         XCTAssertEqual(block.state, Block.stateStarted)
         XCTAssertNotNil(model.focus.timer)
-        XCTAssertEqual(try types(queue).suffix(3), ["not_needed_block", "start_block", "start_timer"])
+        XCTAssertEqual(try types(queue).suffix(3), ["not_needed_block", "start_timer", "start_block"])
     }
 
     /// Whichever button or alert asks: a shift would then "run over" for 3 hours after it.
