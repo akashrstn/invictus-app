@@ -27,6 +27,8 @@ final class SyncEngine {
     /// What the server can do beyond the usual, as its last answer said: "missed_day" is a day and a time
     /// for a block sent on.
     private(set) var can: Set<String> = []
+    /// The timer the last sync named, when the server can.
+    private(set) var serverTimer: ServerTimer?
 
     let queue: ActionQueue
 
@@ -63,7 +65,8 @@ final class SyncEngine {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
-    /// Called with the focus timers a sync brings (FocusTimerController takes them).
+    /// Called with the focus timers a sync brings (FocusTimerController takes them). Not when the server
+    /// names the timer itself: `serverTimer` is then the truth.
     @ObservationIgnored var onTimers: (@MainActor ([TimerRow]) -> Void)?
     /// Called with each gym object a sync brings (GymStore takes it).
     @ObservationIgnored var onGym: (@MainActor (GymPayload) -> Void)?
@@ -511,7 +514,10 @@ final class SyncEngine {
         // Only now: a store that saves something of its own must not save half an answer.
         if night != nightNow { night = nightNow }
         queue.reviewListArrived()
-        if let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
+        let namesTimer = canNow.contains("timer")
+        if !namesTimer, let timers = changed?.timerSessions, !timers.isEmpty { onTimers?(timers) }
+        let timerNow = namesTimer ? response.timer : nil
+        if serverTimer != timerNow { serverTimer = timerNow }
         if restart != restartNow { restart = restartNow }
         if can != Set(canNow) { can = Set(canNow) }
         if let gym = response.gym { onGym?(gym) }

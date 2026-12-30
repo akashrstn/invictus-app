@@ -35,7 +35,7 @@ struct CardPlan: Equatable {
             plan.now = open.map { due($0.0, start: $0.1) }
         }
         if let next = waiting.first(where: { $0.1 > now }), next.1 < now.addingTimeInterval(86_400),
-           next.1 > timer?.endsAt ?? now {
+           next.1 > timer?.end(at: now) ?? now {
             plan.due = due(next.0, start: next.1)
         }
         return plan

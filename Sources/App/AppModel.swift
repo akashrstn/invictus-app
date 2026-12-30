@@ -429,9 +429,23 @@ final class AppModel {
     private func syncFinished() {
         // Online again: an image waiting in the outbox can go now.
         if capture.waiting > 0 { Task { await capture.drain() } }
+        followServer()
         stopEndedTimer()
         refreshSchedule()
         refreshCard()
+    }
+
+    /// The timer as the sync named it, from a server that can.
+    private func followServer() {
+        guard let engine, engine.can.contains("timer") else { return }
+        focus.follow(engine.serverTimer, block: { cachedBlock($0) }, isWaiting: engine.queue.timerWaits)
+    }
+
+    /// Pause is offered: a server that counts it, on a block he has started.
+    var canPauseTimer: Bool {
+        guard focus.followsServer(), let timer = focus.timer, timer.isUntold != true, timer.pausedAt == nil,
+              !timer.isOver(at: AppClock.now()), let id = timer.blockId else { return false }
+        return cachedBlock(id)?.state == Block.stateStarted
     }
 
     @ObservationIgnored private var refreshWaits = false
@@ -516,7 +530,11 @@ final class AppModel {
         }
         for d in specialDates { parts.append("special\u{1F}\(d.date)\u{1F}\(d.title)") }
         for n in dayTimes.nudges(after: now) { parts.append("bed\u{1F}\(n.day)\u{1F}\(ISOTime.string(from: n.at))") }
-        if let timer { parts.append("timer\u{1F}\(timer.id)\u{1F}\(timer.totalMinutes)") }
+        if let timer {
+            let moments: [Date?] = [timer.startedAt, timer.endsAt, timer.pausedAt]
+            let times: [String] = moments.map { String($0?.timeIntervalSince1970 ?? 0) }
+            parts.append((["timer", timer.id] + times).joined(separator: "\u{1F}"))
+        }
         return parts.joined(separator: "\u{1E}")
     }
 
@@ -540,6 +558,7 @@ final class AppModel {
         capture.engine = made
         engine = made
         focus.actions = BlockActions(engine: made)
+        focus.followsServer = { [weak made] in made?.can.contains("timer") ?? false }
         focus.onChange = { [weak self] in self?.refreshScheduleSoon() }
         let gymStore = gym
         made.onTimers = { [weak self] rows in self?.focus.serverTimers(rows) }
@@ -579,6 +598,7 @@ final class AppModel {
         engine = nil
         focus.actions = nil
         focus.onChange = nil
+        focus.followsServer = { false }
         gym.perform = nil
         money.fetch = nil
         goals.fetch = nil

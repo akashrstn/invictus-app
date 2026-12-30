@@ -213,7 +213,7 @@ struct NightView: View {
         return VStack(alignment: .leading, spacing: Tokens.Space.s2) {
             NightHeading(text: "The Day", id: "night.day.heading")
             AgendaList(blocks: day, now: AppClock.now(), freeFrom: hours.start, freeUntil: hours.end,
-                       timerEnd: model.focus.timer?.endsAt, moves: moves) { block in
+                       timerEnd: model.focus.timer?.end(at: AppClock.now()), moves: moves) { block in
                 // Tapping a block offers another time: nothing on it can be started or ticked yet.
                 BlockCard(block: block, height: 0, role: .plain, expanded: false, now: AppClock.now(),
                           tapHint: canMove(block) ? "Reschedules It" : "",
@@ -256,7 +256,7 @@ struct NightView: View {
             return (start, end)
         }
         // A timer that runs past midnight, or into a day being planned while it is on.
-        let running = model.focus.timer.map { [$0.span] } ?? []
+        let running = model.focus.timer.map { [$0.span(at: AppClock.now())] } ?? []
         // The server only sends the events of the day being planned.
         if day != target { return spans + running }
         return spans + running + missingEvents(held).map { (start: $0.start, end: $0.end) }

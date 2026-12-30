@@ -363,7 +363,7 @@ struct TodayView: View {
         .overlay(alignment: .top) {
             if let onNowBlock {
                 NowPillOverlay(sight: sight, block: onNowBlock,
-                               end: NowSummary.span(onNowBlock, timer: model.focus.timer)?.end, now: now)
+                               end: NowSummary.span(onNowBlock, timer: model.focus.timer, at: now)?.end, now: now)
             }
         }
     }
@@ -562,7 +562,7 @@ struct TodayView: View {
         let early = dayKey > DayKey.key(for: now)
         let freeFrom = early ? DayTimes(rows: dayRows, settings: settings).wakeDate(dayKey) ?? timed.first?.start : nil
         return AgendaList(blocks: timed, now: now, hiddenId: onNow, freeFrom: freeFrom,
-                          freeUntil: dayEnd(dayKey), timerEnd: model.focus.timer?.endsAt, moves: moves(dayKey: dayKey)) { block in
+                          freeUntil: dayEnd(dayKey), timerEnd: model.focus.timer?.end(at: now), moves: moves(dayKey: dayKey)) { block in
             let role: BlockCard.Role = block.id == current ? .current : (block.id == firstOpen ? .firstOpen : .plain)
             let open = TodayView.isOpen(role: role, finished: block.isFinished, mode: openMode,
                                         tapped: toggled.contains(block.id), featured: block.id == summary.featuredId)
@@ -648,7 +648,7 @@ struct TodayView: View {
     private func otherDay(_ day: String, now: Date) -> ReplanPlanner.Day {
         let times = DayTimes(rows: dayRows, settings: settings)
         let hours = NightPlan.window(day: day, wake: times.wake(day), sleep: times.sleep(day), now: now)
-        var busy = QuickWhen.taken(blocks, day: day, timer: model.focus.timer)
+        var busy = QuickWhen.taken(blocks, day: day, timer: model.focus.timer, now: now)
         for event in model.planner?.rows.events(on: day) ?? [] {
             guard let from = event.startTime, let start = NightPlan.moment(from, day: day) else { continue }
             let end = event.endTime.flatMap { NightPlan.moment($0, day: day) } ?? start
@@ -770,7 +770,7 @@ struct TodayView: View {
         guard let start = block.start, let end = block.end else { return nil }
         let now = currentNow
         return DayMoves.landing(near: near, length: end.timeIntervalSince(start),
-                                busy: QuickWhen.busy(blocks, day: block.day, except: block.id, timer: model.focus.timer),
+                                busy: QuickWhen.busy(blocks, day: block.day, except: block.id, timer: model.focus.timer, now: now),
                                 earliest: QuickWhen.earliest(on: block.day, now: now),
                                 latest: QuickWhen.end(of: block.day, after: now))
     }
@@ -819,7 +819,7 @@ struct TodayView: View {
             guard let start = other.start, let end = other.end else { return nil }
             return (start: start, end: end)
         }
-        if let timer = model.focus.timer { busy.append(timer.span) }
+        if let timer = model.focus.timer { busy.append(timer.span(at: AppClock.now())) }
         return NightPlan.opening(for: block, on: day, held: held, busy: busy, routines: model.routines.payload,
                                  times: DayTimes(rows: dayRows, settings: settings), now: AppClock.now())
     }
@@ -887,7 +887,7 @@ struct TodayView: View {
                 // Later than it is now, so "next" always moves it.
                 let from = max(QuickWhen.earliest(on: block.day, now: now), start.addingTimeInterval(DayMoves.step))
                 let next = DayMoves.nextFree(length: end.timeIntervalSince(start), from: from,
-                                             busy: QuickWhen.busy(blocks, day: block.day, except: id, timer: model.focus.timer),
+                                             busy: QuickWhen.busy(blocks, day: block.day, except: id, timer: model.focus.timer, now: now),
                                              latest: QuickWhen.end(of: block.day, after: now))
                 RescheduleSheet(title: block.title, minutes: Int(end.timeIntervalSince(start) / 60), start: start, nextFree: next,
                                 landing: { landing(block, near: $0) },
@@ -957,7 +957,7 @@ struct TodayView: View {
         let now = currentNow
         guard let ended = blocks.first(where: { $0.id == id }), ended.isFinished,
               let start = ended.start, let end = ended.end,
-              let ran = NowSummary.span(ended, timer: model.endedTimer), ended.day == openDay(now) else { return }
+              let ran = NowSummary.span(ended, timer: model.endedTimer, at: now), ended.day == openDay(now) else { return }
         let items = pushItems(day: ended.day)
         guard DayPush.shouldAsk(items, planned: (start: start, end: end), ran: ran, now: now) else { return }
         ranOver = RanOver(id: id, title: ended.title, start: DayPush.began(items, planned: (start: start, end: end), ran: ran))
@@ -982,7 +982,7 @@ struct TodayView: View {
         }
         // A timer on another block: nothing is pushed onto the time it uses.
         if let timer = model.focus.timer {
-            items.append(DayPush.Item(id: timer.id, title: timer.title, start: timer.startedAt, end: timer.endsAt, movable: false))
+            items.append(DayPush.Item(id: timer.id, title: timer.title, start: timer.startedAt, end: timer.end(at: currentNow), movable: false))
         }
         return items
     }

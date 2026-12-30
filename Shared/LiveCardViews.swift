@@ -174,6 +174,13 @@ enum CardTime {
         return formatter.string(from: date)
     }
 
+    /// "24:37", or "1:05:00" from an hour up; "0:00" once there is none left.
+    static func countdown(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds).rounded(.up))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
     /// "45 Min", "1 Hr 20 Min"
     static func length(_ minutes: Int) -> String {
         let hours = minutes / 60, rest = minutes % 60

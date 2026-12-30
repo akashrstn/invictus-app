@@ -336,6 +336,14 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now))
         XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now.addingTimeInterval(86_400)))
         XCTAssertNotEqual(base, AppModel.scheduleSignature(blocks: [a], specialDates: [SpecialDate(date: "2027-01-13", title: "A day")], now: now))
+        // The timer's times too: the laptop can pause it under the same id.
+        var timer = FocusTimerState(id: "t", blockId: "b1", title: "Read", firstStep: nil, area: "education", areaHex: "#E3175B",
+                                    startedAt: now, plannedMinutes: 50, extendedMinutes: 0)
+        let running = AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)
+        timer.pausedAt = now
+        let paused = AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)
+        timer.startedAt = now.addingTimeInterval(-60)
+        XCTAssertEqual(Set([base, running, paused, AppModel.scheduleSignature(blocks: [a], specialDates: [], now: now, timer: timer)]).count, 4)
     }
 
     // MARK: - 1. Offline: queue, then flush
@@ -1127,6 +1135,26 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(seen.map(\.id), ["t1"])
         XCTAssertEqual(seen.first?.extendedMinutes, 15)
         XCTAssertNil(seen.first?.endedAt)
+    }
+
+    /// A server that names the timer itself: that is the truth, and its sessions are not handed on.
+    func testTheTimerTheServerNamesIsKept() throws {
+        let server = FixtureServer()
+        let api = APIClient(baseURL: server.baseURL, session: server.makeSession(), token: { nil })
+        let engine = SyncEngine(container: try makeContainer(inMemory: true), api: api)
+        var handedOn = 0
+        engine.onTimers = { handedOn += $0.count }
+        let timer = #"{"id": "t1", "block_id": "b1", "state": "paused", "counts_from": "2027-01-12T08:00:00.000Z", "ends_at": "2027-01-12T09:30:00.000Z", "paused_at": "2027-01-12T08:20:00.000Z"}"#
+        let sessions = #""changed": {"timer_sessions": [{"id": "t1", "extended_minutes": 15}]}, "gone": {}"#
+        try engine.apply(answer(#"{"marker": 1, "full": false, "can": ["timer"], "timer": \#(timer), \#(sessions)}"#))
+        XCTAssertEqual(engine.serverTimer, ServerTimer(id: "t1", blockId: "b1", state: "paused", countsFrom: "2027-01-12T08:00:00.000Z",
+                                                       endsAt: "2027-01-12T09:30:00.000Z", pausedAt: "2027-01-12T08:20:00.000Z"))
+        try engine.apply(answer(#"{"marker": 2, "full": false, "can": ["timer"], "timer": null, \#(sessions)}"#))
+        XCTAssertNil(engine.serverTimer)
+        XCTAssertEqual(handedOn, 0)
+        // An older server: its sessions as before.
+        try engine.apply(answer(#"{"marker": 3, "full": false, "can": [], \#(sessions)}"#))
+        XCTAssertEqual(handedOn, 1)
     }
 
     /// The other side: a changed row, a row gone and a full answer all still arrive.

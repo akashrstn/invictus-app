@@ -7,9 +7,9 @@ enum WidgetSync {
     /// The blocks not yet finished, with readable times, as the widget's items: every day the phone
     /// has, so tomorrow morning is right before the app is opened. The snapshot leaves out the past.
     /// The block the timer runs on has the timer's times, as on the Now card.
-    static func items(from blocks: [Block], timer: FocusTimerState? = nil) -> [WidgetSnapshot.Item] {
+    static func items(from blocks: [Block], timer: FocusTimerState? = nil, now: Date = AppClock.now()) -> [WidgetSnapshot.Item] {
         blocks.compactMap { block in
-            guard !block.isFinished, let span = NowSummary.span(block, timer: timer) else { return nil }
+            guard !block.isFinished, let span = NowSummary.span(block, timer: timer, at: now) else { return nil }
             // A fixed block ends when it ends: it never runs over.
             let started = block.kind != "fixed" && (block.state == Block.stateStarted || timer?.blockId == block.id)
             return WidgetSnapshot.Item(title: block.titleWords, start: span.start, end: span.end,
@@ -26,7 +26,7 @@ enum WidgetSync {
     static func ruler(from blocks: [Block], timer: FocusTimerState?, now: Date) -> [WidgetSnapshot.Span] {
         let day = WidgetDay.start(of: now)
         return blocks.compactMap { block in
-            guard block.state != Block.stateNotNeeded, let span = NowSummary.span(block, timer: timer),
+            guard block.state != Block.stateNotNeeded, let span = NowSummary.span(block, timer: timer, at: now),
                   WidgetDay.start(of: span.start) == day else { return nil }
             return WidgetSnapshot.Span(start: span.start, end: span.end, hex: block.area.activityHex, done: block.state == Block.stateDone, area: block.area.rawValue)
         }
@@ -38,7 +38,7 @@ enum WidgetSync {
         var days = Dictionary(before.map { ($0.day, $0.minutes) }, uniquingKeysWith: { $1 })
         days[today] = 0
         for block in blocks where block.state == Block.stateDone && [.education, .applications].contains(block.area) {
-            guard let span = NowSummary.span(block, timer: timer), WidgetDay.start(of: span.start) == today else { continue }
+            guard let span = NowSummary.span(block, timer: timer, at: now), WidgetDay.start(of: span.start) == today else { continue }
             days[today, default: 0] += Int((span.end.timeIntervalSince(span.start) / 60).rounded())
         }
         return Array(days.map { WidgetSnapshot.FocusDay(day: $0.key, minutes: $0.value) }.sorted { $0.day < $1.day }.suffix(15))
@@ -110,7 +110,7 @@ enum WidgetSync {
 
     /// Writes the snapshot into the App Group (when there is one) and asks the widget to redraw.
     static func write(blocks: [Block], timer: FocusTimerState?, goal: WidgetSnapshot.Goal? = nil, more: WidgetSnapshot.More? = nil, now: Date) {
-        var snapshot = WidgetSnapshot.make(items: items(from: blocks, timer: timer), at: now)
+        var snapshot = WidgetSnapshot.make(items: items(from: blocks, timer: timer, now: now), at: now)
         snapshot.ruler = ruler(from: blocks, timer: timer, now: now)
         snapshot.focus = focus(from: blocks, timer: timer, now: now, before: WidgetSnapshotStore.read()?.focus ?? [])
         snapshot.goal = goal

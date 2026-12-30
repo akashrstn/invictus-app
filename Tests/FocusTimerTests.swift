@@ -480,6 +480,226 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(try types(bench.queue).count, 2)
     }
 
+    // MARK: - Paused
+
+    func testAPausedTimerStandsStill() {
+        var timer = state(planned: 60)
+        timer.pausedAt = start.addingTimeInterval(20 * 60)
+        let later = start.addingTimeInterval(90 * 60)
+        XCTAssertEqual(timer.clockLeft(at: later), "40:00")
+        XCTAssertEqual(timer.progress(at: later), 1.0 / 3, accuracy: 0.0001)
+        XCTAssertFalse(timer.isOver(at: later))
+        XCTAssertEqual(timer.end(at: later), later.addingTimeInterval(40 * 60), "it still needs its time")
+        XCTAssertEqual(timer.spokenLeft(at: later), "Paused, 40 minutes left")
+        // Paused after its end: nothing left, and still not over.
+        timer.pausedAt = start.addingTimeInterval(70 * 60)
+        XCTAssertEqual(timer.clockLeft(at: later), "0:00")
+        XCTAssertFalse(timer.isOver(at: later))
+    }
+
+    func testTheTimeAPausedTimerStillNeedsIsTaken() throws {
+        var timer = state(planned: 60)
+        timer.pausedAt = start.addingTimeInterval(20 * 60)
+        let now = start.addingTimeInterval(3 * 3600)
+        let end = now.addingTimeInterval(40 * 60)
+        XCTAssertEqual(QuickWhen.taken([], day: "2027-01-15", timer: timer, now: now).first?.end, end)
+        let bench = try makeBench(now: start)
+        XCTAssertEqual(NowSummary.span(bench.block, timer: timer, at: now)?.end, end)
+        let card = NowCard(block: bench.block, isCurrent: true, now: now, timer: timer)
+        XCTAssertEqual(card.countNow, NowCard.Count(number: "40:00", unit: "Paused"))
+    }
+
+    /// An older save has none of the new fields, and a new one keeps them.
+    func testAPausedTimerIsKept() throws {
+        var timer = state()
+        let plain = String(decoding: try JSONEncoder().encode(timer), as: UTF8.self)
+        for field in ["pausedAt", "isFromServer", "isKnown"] { XCTAssertFalse(plain.contains(field)) }
+        timer.pausedAt = start
+        timer.isFromServer = true
+        timer.isKnown = true
+        XCTAssertEqual(try JSONDecoder().decode(FocusTimerState.self, from: try JSONEncoder().encode(timer)), timer)
+    }
+
+    func testPauseAndResumeKeepTheTimeLeft() throws {
+        let bench = try makeBench(now: start)
+        var moment = start
+        let controller = FocusTimerController(defaults: nil, systemFeatures: false, now: { moment })
+        controller.actions = BlockActions(queue: bench.queue)
+        controller.start(block: bench.block)
+        let first = try XCTUnwrap(controller.timer)
+        for round in 1...3 {
+            moment += 5 * 60
+            controller.pause()
+            XCTAssertFalse(controller.isRunning(at: moment))
+            controller.extend()
+            XCTAssertEqual(controller.timer?.extendedMinutes, 0, "no more time while it stands still")
+            moment += 30 * 60
+            controller.resume()
+            XCTAssertEqual(controller.timer?.minutesLeft(at: moment), 50 - 5 * round)
+            XCTAssertTrue(controller.isRunning(at: moment))
+        }
+        let pending = try bench.queue.pending()
+        XCTAssertEqual(pending.map { $0.type }, ["start_timer", "stop_timer", "start_timer", "stop_timer", "start_timer",
+                                                 "stop_timer", "start_timer"])
+        XCTAssertEqual(pending[1].dataObject["timer_id"] as? String, first.id)
+        XCTAssertEqual(pending[1].dataObject["outcome"] as? String, "stopped")
+        XCTAssertEqual(pending[2].dataObject["minutes"] as? Int, 45)
+        XCTAssertNotEqual(controller.timer?.id, first.id)
+        XCTAssertEqual(bench.block.state, Block.statePlanned, "only the timer changes")
+    }
+
+    func testDoneOnAPausedTimerDoesNotStopItTwice() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.pause()
+        bench.controller.done()
+        XCTAssertEqual(try types(bench.queue), ["start_timer", "stop_timer", "tick_block"])
+    }
+
+    func testAForgottenPausedOrLaptopTimerIsOnlyDropped() throws {
+        let bench = try makeBench(now: start)
+        for isPaused in [true, false] {
+            var old = state()
+            if isPaused { old.pausedAt = start } else { old.isFromServer = true }
+            bench.defaults.set(try JSONEncoder().encode(old), forKey: FocusTimerController.defaultsKey)
+            let nextDay = FocusTimerController(defaults: bench.defaults, systemFeatures: false,
+                                               now: { self.start.addingTimeInterval(24 * 3600) })
+            nextDay.actions = BlockActions(queue: bench.queue)
+            XCTAssertNil(nextDay.timer)
+            XCTAssertNil(bench.defaults.data(forKey: FocusTimerController.defaultsKey))
+        }
+        XCTAssertEqual(try types(bench.queue), [])
+    }
+
+    /// Undo of a Done on a paused timer: it runs again, with the time it had.
+    func testUndoOfDoneOnAPausedTimerRunsIt() throws {
+        let bench = try makeBench(now: start)
+        var old = state(planned: 60)
+        old.pausedAt = start.addingTimeInterval(-30 * 60)
+        old.startedAt = start.addingTimeInterval(-50 * 60)
+        old.isFromServer = true
+        old.isKnown = true
+        bench.controller.restore(old)
+        let back = try XCTUnwrap(bench.controller.timer)
+        XCTAssertNil(back.pausedAt)
+        XCTAssertNil(back.isFromServer)
+        XCTAssertNil(back.isKnown)
+        XCTAssertEqual(back.minutesLeft(at: start), 40)
+        XCTAssertEqual(try bench.queue.pending().map { $0.dataObject["minutes"] as? Int }, [40])
+    }
+
+    // MARK: - The timer from the server
+
+    private func server(_ id: String, _ block: String = "b1", from: Int = 0, minutes: Int = 60, paused: Int? = nil) -> ServerTimer {
+        func text(_ minute: Int) -> String { ISOTime.string(from: start.addingTimeInterval(TimeInterval(minute * 60))) }
+        return ServerTimer(id: id, blockId: block, state: paused == nil ? "running" : "paused", countsFrom: text(from),
+                           endsAt: text(from + minutes), pausedAt: paused.map(text))
+    }
+
+    private func follow(_ bench: Bench, _ timer: ServerTimer?, isWaiting: Bool = false) {
+        bench.controller.follow(timer, block: { $0 == "b1" || $0 == "b2" ? bench.block : nil }, isWaiting: isWaiting)
+    }
+
+    func testTheLaptopsTimerComesPausesAndGoes() throws {
+        let bench = try makeBench(now: start)
+        follow(bench, server("lap", from: -10))
+        var timer = try XCTUnwrap(bench.controller.timer)
+        XCTAssertEqual(timer.id, "lap")
+        XCTAssertEqual(timer.title, bench.block.title)
+        XCTAssertEqual(timer.minutesLeft(at: start), 50)
+        XCTAssertEqual(timer.isFromServer, true)
+        XCTAssertEqual(bench.controller.arrivedId, "lap")
+        XCTAssertFalse(bench.controller.isPresented, "whether to open is for the screen to say")
+
+        follow(bench, server("lap", from: -10, paused: 0))
+        timer = try XCTUnwrap(bench.controller.timer)
+        XCTAssertEqual(timer.pausedAt, start)
+        XCTAssertEqual(timer.minutesLeft(at: start.addingTimeInterval(3600)), 50)
+
+        // Resumed there: a new id on the same block, which opens nothing.
+        follow(bench, server("lap2", from: 5))
+        XCTAssertEqual(bench.controller.timer?.id, "lap2")
+        XCTAssertEqual(bench.controller.arrivedId, "lap")
+
+        follow(bench, nil)
+        XCTAssertNil(bench.controller.timer)
+        follow(bench, server("lap3", from: 5))
+        XCTAssertEqual(bench.controller.arrivedId, "lap", "the same block again")
+        follow(bench, server("lap4", "b2", from: 5))
+        XCTAssertEqual(bench.controller.arrivedId, "lap4")
+        XCTAssertEqual(try types(bench.queue), [], "nothing is sent back")
+    }
+
+    func testHisOwnWaitingChangeBeatsTheServersAnswer() throws {
+        let bench = try makeBench(now: start)
+        XCTAssertFalse(bench.queue.timerWaits)
+        bench.controller.start(block: bench.block)
+        let mine = try XCTUnwrap(bench.controller.timer)
+        XCTAssertTrue(bench.queue.timerWaits)
+        follow(bench, server("lap", "b2"), isWaiting: true)
+        XCTAssertEqual(bench.controller.timer, mine)
+        // Turned down again and again, it holds nothing back any more.
+        try XCTUnwrap(try bench.queue.pending().first).errorAnswers = ActionQueue.stuckAfter
+        XCTAssertFalse(bench.queue.timerWaits)
+        // One the server never named stays, and once named it takes the server's times.
+        follow(bench, nil)
+        XCTAssertEqual(bench.controller.timer, mine)
+        follow(bench, server(mine.id, from: 1, minutes: 75))
+        XCTAssertEqual(bench.controller.timer?.minutesLeft(at: start), 76)
+        XCTAssertNil(bench.controller.timer?.isFromServer, "still begun here")
+        XCTAssertTrue(bench.controller.isPresented)
+        follow(bench, nil)
+        XCTAssertNil(bench.controller.timer)
+    }
+
+    func testATimerOnABlockThePhoneDoesNotHaveIsLeftAlone() throws {
+        let bench = try makeBench(now: start)
+        follow(bench, server("lap", "elsewhere"))
+        XCTAssertNil(bench.controller.timer)
+    }
+
+    /// A server that counts the timers gives a late start the whole length, from the whole minute; an
+    /// older one, what is left of the block (testStartQueuesStartTimerAndShowsTheTimer).
+    func testALateStartKeepsTheWholeLengthWhenTheServerCounts() throws {
+        let late = start.addingTimeInterval(30)
+        let bench = try makeBench(now: start)
+        let controller = FocusTimerController(defaults: nil, systemFeatures: false, now: { late })
+        controller.actions = BlockActions(queue: bench.queue)
+        controller.followsServer = { true }
+        controller.start(block: bench.block)
+        XCTAssertEqual(controller.timer?.startedAt, start)
+        XCTAssertEqual(controller.timer?.plannedMinutes, 60)
+        XCTAssertEqual(try bench.queue.pending().first?.dataObject["minutes"] as? Int, 60)
+    }
+
+    /// A was started late and paused by starting B on the laptop. Opened here after its planned end, it
+    /// runs on at once, with the time the server says it had left.
+    func testOpeningAStartedBlockPastItsEndResumesIt() throws {
+        let late = start.addingTimeInterval(80 * 60)
+        let bench = try makeBench(now: start)
+        let controller = FocusTimerController(defaults: nil, systemFeatures: false, now: { late })
+        controller.actions = BlockActions(queue: bench.queue)
+        controller.followsServer = { true }
+        let other = Block(id: "b2", day: "2027-01-15", startAt: bench.block.startAt, endAt: bench.block.endAt, title: "B", kind: "study")
+        let find: (String) -> Block? = { $0 == "b2" ? other : bench.block }
+        controller.follow(server("lap", "b2", from: 60), block: find, isWaiting: false)
+
+        controller.start(block: bench.block, resuming: true)
+        let mine = try XCTUnwrap(controller.timer)
+        XCTAssertNotEqual(mine.isUntold, true)
+        XCTAssertEqual(try types(bench.queue), ["stop_timer", "start_timer"])
+        controller.follow(server("lap", "b2", from: 60), block: find, isWaiting: bench.queue.timerWaits)
+        XCTAssertEqual(controller.timer?.blockId, "b1", "B does not come back over it")
+        // Only a guess until the server answers, so its overrun is not sent.
+        controller.extend()
+        XCTAssertEqual(try bench.queue.pending().last?.dataObject["minutes"] as? Int, 25)
+
+        controller.follow(server(mine.id, from: 45, minutes: 85), block: find, isWaiting: false)
+        XCTAssertEqual(controller.timer?.id, mine.id)
+        XCTAssertEqual(controller.timer?.minutesLeft(at: late), 50)
+        XCTAssertNil(controller.timer?.isUntold)
+    }
+
     func testClockLeftCountsSeconds() {
         let timer = state(planned: 25)
         XCTAssertEqual(timer.clockLeft(at: start), "25:00")

@@ -337,6 +337,16 @@ final class ActionQueue {
         try context.fetch(FetchDescriptor<QueuedAction>()).sorted { $0.order < $1.order }
     }
 
+    private static let timerTypes: Set<String> = ["start_timer", "extend_timer", "stop_timer", "start_block", "tick_block",
+                                                  "untick_block", "not_needed_block", "undo"]
+
+    /// A change that says which timer runs is still on its way, so the server's answer is older than it.
+    var timerWaits: Bool {
+        ((try? pending()) ?? []).contains {
+            ActionQueue.timerTypes.contains($0.type) && ($0.errorAnswers ?? 0) < ActionQueue.stuckAfter
+        }
+    }
+
     /// The rows that queued actions point at, so a sync does not delete what the phone just made.
     func queuedTargetIds(kind: String, createdOnly: Bool) throws -> Set<String> {
         var ids = Set<String>()

@@ -252,7 +252,7 @@ extension ReplanPlanner {
         let items = held.compactMap { Item($0, isRoutine: isRoutine($0)) }
         let summary = NowSummary.make(held, now: now, timer: timer)
         let asked = Set(summary.missed + (withWaiting ? summary.waiting : []))
-        let running: DayMoves.Span? = timer.map { (start: $0.startedAt, end: DayMoves.roundedUp($0.endsAt)) }
+        let running: DayMoves.Span? = timer.map { (start: $0.startedAt, end: DayMoves.roundedUp($0.end(at: now))) }
         // Hours before 04:00 belong to the day key, so 00:00 is the midnight that ends it.
         let midnight = DayKey.date(day: day, hour: 0, minute: 0) ?? now.addingTimeInterval(24 * 3600)
         let end = QuickWhen.end(of: day, after: now)
