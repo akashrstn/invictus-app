@@ -1196,6 +1196,23 @@ final class SyncTests: XCTestCase {
         XCTAssertFalse(answered)
     }
 
+    /// The fixture's laptop, one press a request: it starts, pauses and ends its timer.
+    func testTheFixtureLaptopPlaysItsTimer() async throws {
+        let clock = TestClock()
+        let server = FixtureServer(laptopTimer: true, now: { clock.now })
+        let rig = try Rig(server: server)
+        await rig.engine.syncNow()
+        XCTAssertNil(rig.engine.serverTimer)
+        var states: [String?] = []
+        for wait in [7.0, 19.0, 20.0] {
+            clock.advance(wait)
+            await rig.engine.checkTimer()
+            states.append(rig.engine.serverTimer?.state)
+        }
+        XCTAssertEqual(states, ["running", "paused", nil])
+        XCTAssertEqual(try rig.block(titled: "Module A: read chapter 2")?.state, Block.stateDone)
+    }
+
     func testAnOlderServerIsNeverAskedForTheTimer() async throws {
         let rig = try Rig()
         await rig.engine.syncNow()

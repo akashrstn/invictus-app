@@ -121,6 +121,33 @@ final class EvidenceUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The card on the Lock Screen while the timer runs, with Pause, and then paused. Started on the phone:
+    /// the laptop in the fixture server would end it while the phone is locked. On macos-26, as above.
+    func testLaptopCard() {
+        let app = launch(clock: "08:20", scheme: "dark", extra: ["-liveCard", "-fixtureTimer"])
+        let start = PerfUITests.timerButton(in: app)
+        guard start.waitForExistence(timeout: 10) else { return XCTFail("nothing to start") }
+        start.tap()
+        XCTAssertTrue(app.buttons["timer.pause"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        Thread.sleep(forTimeInterval: 25)
+        let lock = NSSelectorFromString("pressLockButton")
+        guard XCUIDevice.shared.responds(to: lock) else { return XCTFail("this simulator cannot be locked") }
+        XCUIDevice.shared.perform(lock)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        shot("laptop-1-running")
+        let pause = springboard.buttons["Pause"].firstMatch
+        guard pause.waitForExistence(timeout: 20) else { return XCTFail("the card has no Pause") }
+        pause.tap()
+        XCTAssertTrue(springboard.buttons["Resume"].firstMatch.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 3)
+        shot("laptop-2-paused")
+        app.terminate()
+    }
+
     /// Wake Up in the evening: tomorrow's, on the sheet and then on Today.
     func testWakeTomorrow() {
         for scheme in ["light", "dark"] {
