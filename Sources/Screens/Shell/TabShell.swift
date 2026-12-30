@@ -276,6 +276,15 @@ struct TabShell: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Duration.micro), value: selection)
         .onChange(of: selection, initial: true) { _, tab in visited.insert(tab) }
+        .onChange(of: model.focus.arrivedId) { _, _ in openArrived() }
+    }
+
+    /// A timer begun on the laptop opens by itself only over Today, with nothing being added; anywhere
+    /// else it stays quiet, and Today shows it.
+    private func openArrived() {
+        let isAdding = showingAdd || showingCapture || newEvent != nil || newDeadline != nil
+        guard selection == .today, !isAdding, !model.lockHoldsScreen, model.focus.timer?.id == model.focus.arrivedId else { return }
+        model.focus.isPresented = true
     }
 
     @ViewBuilder

@@ -1157,6 +1157,54 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(handedOn, 1)
     }
 
+    /// A second device plays the laptop: the look at the timer syncs once for each change, and else not at all.
+    func testTheLookAtTheTimerSyncsOnlyWhenItChanged() async throws {
+        let phone = try Rig(server: FixtureServer(supportsTimer: true))
+        let laptop = try Rig(server: phone.server)
+        await laptop.engine.syncNow()
+        await phone.engine.syncNow()
+        let block = try XCTUnwrap(laptop.block(titled: "Module A: read chapter 2"))
+        XCTAssertNil(phone.engine.serverTimer)
+
+        func look() async -> Int {
+            let before = phone.server.syncRequestCount
+            let answered = await phone.engine.checkTimer()
+            XCTAssertTrue(answered)
+            return phone.server.syncRequestCount - before
+        }
+        let quiet = await look()
+        XCTAssertEqual(quiet, 0)
+
+        try laptop.queue.enqueue(.startBlock(block.id))
+        try laptop.queue.enqueue(.startTimer(id: "lap", blockId: block.id, minutes: 90))
+        await laptop.engine.syncNow(force: true)
+        let begun = await look()
+        XCTAssertEqual(begun, 1)
+        XCTAssertEqual(phone.engine.serverTimer?.id, "lap")
+        XCTAssertEqual(phone.engine.serverTimer?.state, "running")
+        let same = await look()
+        XCTAssertEqual(same, 0)
+
+        try laptop.queue.enqueue(.stopTimer(id: "lap", outcome: "stopped"))
+        await laptop.engine.syncNow(force: true)
+        let paused = await look()
+        XCTAssertEqual(paused, 1)
+        XCTAssertEqual(phone.engine.serverTimer?.state, "paused")
+
+        phone.server.goOffline()
+        let answered = await phone.engine.checkTimer()
+        XCTAssertFalse(answered)
+    }
+
+    func testAnOlderServerIsNeverAskedForTheTimer() async throws {
+        let rig = try Rig()
+        await rig.engine.syncNow()
+        let answered = await rig.engine.checkTimer()
+        XCTAssertTrue(answered)
+        XCTAssertEqual(rig.server.timerRequestCount, 0)
+        XCTAssertFalse(rig.engine.can.contains("timer"))
+    }
+
     /// The other side: a changed row, a row gone and a full answer all still arrive.
     func testChangedAndGoneRowsStillArrive() throws {
         let server = FixtureServer()

@@ -5,11 +5,15 @@ import SwiftData
 
 /// Keeps the cache in step with the server. `syncNow` sends the queued actions first, then asks
 /// for what changed since the saved marker. It runs when the app comes to the front, when the
-/// network comes back, and every 5 minutes while the app is in front.
+/// network comes back, and every 5 minutes while the app is in front. In front it also asks every few
+/// seconds which timer runs, so that one started on the laptop shows here by itself.
 @MainActor
 @Observable
 final class SyncEngine {
     static let interval: TimeInterval = 300
+    /// Between two looks at the timer, and after one that got no answer.
+    static let timerInterval: TimeInterval = 4
+    static let timerRetry: TimeInterval = 20
 
     /// True after a request got no answer; false again after one that did.
     private(set) var isOffline = false
@@ -63,6 +67,7 @@ final class SyncEngine {
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var pathWasSatisfied = true
     @ObservationIgnored private var timerTask: Task<Void, Never>?
+    @ObservationIgnored private var watchTask: Task<Void, Never>?
     /// Called after every sync that reached the server and wrote its answer (notifications hang off it).
     @ObservationIgnored var onSynced: (@MainActor () -> Void)?
     /// Called with the focus timers a sync brings (FocusTimerController takes them). Not when the server
@@ -621,12 +626,38 @@ final class SyncEngine {
                 await self?.syncNow()
             }
         }
+        watchTask?.cancel()
+        watchTask = Task { [weak self] in
+            var wait = SyncEngine.timerInterval
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                let answered = await self?.checkTimer() ?? false
+                wait = answered ? SyncEngine.timerInterval : SyncEngine.timerRetry
+            }
+        }
     }
 
-    /// Call when scenePhase leaves active: stops the 5 minute timer. A sync under way finishes.
+    /// Asks which timer runs, and syncs when it is not the one the last sync named. False when no
+    /// answer came. Asks nothing of a server that cannot tell.
+    @discardableResult
+    func checkTimer() async -> Bool {
+        guard can.contains("timer"), !isSyncing, !needsPairing else { return true }
+        do {
+            if try await api.timer() != serverTimer { await syncNow() }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Call when scenePhase leaves active: stops the 5 minute timer and the looks at the focus timer. A
+    /// sync under way finishes.
     func sceneBecameInactive() {
         timerTask?.cancel()
         timerTask = nil
+        watchTask?.cancel()
+        watchTask = nil
     }
 
     /// Watches the network; when it comes back, the queue is flushed and a sync runs.

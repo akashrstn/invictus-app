@@ -265,10 +265,17 @@ final class AppModel {
         if info.doneStep == step || routines.tickedCount(info, day: block.day) == info.steps.count { finishBlock(id) }
     }
 
-    /// A tap on the card or a widget, not on a button.
+    /// The link to the timer was tapped, so for this long one that comes with a sync opens, from any tab.
+    static let timerAskLasts: TimeInterval = 30
+    @ObservationIgnored private var timerAskedAt: Date?
+
+    /// A tap on the card, a widget or the server's message, not on a button.
     func open(_ url: URL) {
         switch CardLink(url) {
-        case .timer: if focus.timer != nil { focus.isPresented = true }
+        case .timer:
+            if focus.timer != nil { focus.isPresented = true }
+            timerAskedAt = Date()
+            Task { await engine?.syncNow(force: true) }
         case .log:
             focus.close()
             gymRequest = rest.rest?.set
@@ -438,7 +445,11 @@ final class AppModel {
     /// The timer as the sync named it, from a server that can.
     private func followServer() {
         guard let engine, engine.can.contains("timer") else { return }
+        let before = focus.timer?.id
         focus.follow(engine.serverTimer, block: { cachedBlock($0) }, isWaiting: engine.queue.timerWaits)
+        if let id = focus.timer?.id, id != before, let asked = timerAskedAt, Date().timeIntervalSince(asked) < AppModel.timerAskLasts {
+            focus.isPresented = true
+        }
     }
 
     /// Pause is offered: a server that counts it, on a block he has started.

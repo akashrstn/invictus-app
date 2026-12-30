@@ -304,6 +304,45 @@ final class FocusTimerTests: XCTestCase {
                      endAt: ISOTime.string(from: now.addingTimeInterval(3000)), title: "Module A", kind: "study", state: state)
     }
 
+    /// A model on the fixture server, handed what the real server answers (synchronously: the fixture's own
+    /// answer names no timer).
+    private func makePairedModel() throws -> AppModel {
+        AppModel(container: try makeContainer(inMemory: true),
+                 options: LaunchOptions(arguments: ["-fixtureServer"], environment: ["XCTestConfigurationFilePath": "x"]),
+                 tokens: TokenStore(useKeychain: false))
+    }
+
+    private func bring(_ timer: String?, to model: AppModel, marker: Int = 1) throws {
+        let now = AppClock.now()
+        func at(_ minutes: Double) -> String { ISOTime.string(from: now.addingTimeInterval(minutes * 60)) }
+        let block = #"{"id": "b1", "day": "\#(DayKey.key(for: now))", "start_at": "\#(at(-10))", "end_at": "\#(at(50))", "title": "Module A", "kind": "study", "state": "started"}"#
+        let named = timer.map { #"{"id": "\#($0)", "block_id": "b1", "state": "running", "counts_from": "\#(at(-10))", "ends_at": "\#(at(50))", "paused_at": null}"# } ?? "null"
+        let json = #"{"marker": \#(marker), "full": false, "can": ["timer"], "timer": \#(named), "changed": {"blocks": [\#(block)]}, "gone": {}}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let engine = try XCTUnwrap(model.engine)
+        try engine.apply(try decoder.decode(SyncResponse.self, from: Data(json.utf8)))
+        engine.onSynced?()
+    }
+
+    /// Without a tap the model only says that a timer arrived (Today decides); after the link was tapped
+    /// it opens, whatever was in front.
+    func testTheLinkOpensTheTimerTheSyncBrings() throws {
+        let quiet = try makePairedModel()
+        try bring("lap", to: quiet)
+        XCTAssertEqual(quiet.focus.timer?.id, "lap")
+        XCTAssertEqual(quiet.focus.arrivedId, "lap")
+        XCTAssertFalse(quiet.focus.isShowing)
+
+        let asked = try makePairedModel()
+        asked.open(try XCTUnwrap(URL(string: "invictus://timer")))
+        XCTAssertFalse(asked.focus.isShowing, "there is none yet")
+        try bring(nil, to: asked)
+        XCTAssertFalse(asked.focus.isShowing)
+        try bring("lap", to: asked, marker: 2)
+        XCTAssertTrue(asked.focus.isShowing)
+    }
+
     /// Done from the timer has Undo, and Undo puts the block back to started with its timer.
     func testUndoOfDoneOnARunningBlockStartsItAgainWithItsTimer() throws {
         let block = blockNow()
