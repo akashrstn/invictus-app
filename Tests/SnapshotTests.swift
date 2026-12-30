@@ -213,7 +213,11 @@ final class SnapshotTests: XCTestCase {
         due.kind = .due; due.title = "Afternoon Water"; due.place = "Routine"; due.detail = "Routine · 1 Min"
         due.symbol = "drop"; due.light = SnapshotTests.health
         block.isPrivate = false
-        let cards: [(CardState, Bool)] = [(block, false), (block, true), (due, false), (steps, false), (hidden, false), (rest, false), (rest, true)]
+        var pausable = block
+        pausable.canPause = true
+        var paused = block
+        paused.kind = .paused; paused.pausedAt = now
+        let cards: [(CardState, Bool)] = [(block, false), (pausable, false), (paused, false), (block, true), (due, false), (steps, false), (hidden, false), (rest, false), (rest, true)]
         for (index, card) in cards.enumerated() {
             let view = LiveCardView(card: card.0, isOver: card.1).frame(width: 371)
             let host = UIHostingController(rootView: view)
@@ -224,7 +228,7 @@ final class SnapshotTests: XCTestCase {
                 LiveCardView(card: card.0, isOver: card.1).frame(width: 371).clipShape(RoundedRectangle(cornerRadius: 26))
             }
         }
-        let size = CGSize(width: 393, height: 1150)
+        let size = CGSize(width: 393, height: 1480)
         assertRendered(Snapshot.write(sheet, name: "live-cards", size: size), size: size)
     }
 

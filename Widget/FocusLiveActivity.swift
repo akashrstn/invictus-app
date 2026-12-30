@@ -48,11 +48,14 @@ struct FocusLiveActivity: Widget {
                 } else {
                     CardNumber(card: card, isOver: isOver, size: 14, colour: bright)
                         // A clock that counts by itself takes all the width it is given.
-                        .frame(maxWidth: card.kind == .steps ? nil : FocusLiveActivity.width(card))
+                        .frame(maxWidth: card.kind == .steps || card.kind == .paused ? nil : FocusLiveActivity.width(card))
                 }
             } minimal: {
                 if card.kind == .steps {
                     Text("\(card.step)").font(.system(size: 14, weight: .semibold)).foregroundStyle(bright)
+                } else if card.kind == .paused {
+                    Image(systemName: "pause.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(bright)
+                        .accessibilityLabel("Paused")
                 } else if card.kind == .due || isOver {
                     Image(systemName: card.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(bright)
                 } else {
@@ -69,7 +72,7 @@ struct FocusLiveActivity: Widget {
 
     /// iOS draws the card again at its end (staleDate); drawn late for another reason, the clock says so.
     private static func isOver(_ context: ActivityViewContext<FocusActivityAttributes>) -> Bool {
-        context.isStale || Date() >= context.state.endsAt
+        context.state.kind != .paused && (context.isStale || Date() >= context.state.endsAt)
     }
 
     private static func link(_ card: CardState) -> URL {

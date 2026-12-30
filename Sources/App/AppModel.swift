@@ -236,6 +236,8 @@ final class AppModel {
         case .more: if (focus.timer?.blockId ?? "") == blockId { focus.extend() }
         case .next: tickFromCard(blockId, step: step)
         case .skip: rest.stop()
+        case .pause: if focus.timer?.blockId == blockId, canPauseTimer { focus.pause() }
+        case .resume: if (focus.timer?.blockId ?? "") == blockId { focus.resume() }
         }
         refreshSchedule()
         refreshCard()
@@ -245,6 +247,26 @@ final class AppModel {
             if engine?.isSyncing != true { break }
         }
     }
+
+    /// "Show Laptop Timer" in Shortcuts: a sync, then the card, with the app shut and the phone locked. iOS
+    /// takes the time from the app when this returns, so it waits until the sync is in, 20 seconds at most;
+    /// with one already running, `syncNow` returns at once and that one goes round again.
+    func showLaptopTimer() async {
+        guard let engine else { return }
+        let asked = SyncAsked()
+        Task {
+            await engine.syncNow(force: true)
+            asked.returned = true
+        }
+        for _ in 0..<100 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if asked.returned, !engine.isSyncing { break }
+        }
+        refreshCard()
+        await card?.settle()
+    }
+
+    private final class SyncAsked { var returned = false }
 
     /// The card can be older than the day: a block ended elsewhere is left as it is.
     private func finishFromCard(_ id: String) {
@@ -307,7 +329,7 @@ final class AppModel {
             light: { [gym] split in
                 GymAccent.light(for: split, index: gym.payload.splits.firstIndex { $0.name == split } ?? 0).hexes
             },
-            now: AppClock.now(),
+            now: AppClock.now(), canPause: canPauseTimer,
             steps: { [routines] block in
                 routines.payload.steps(for: block).map { info in
                     CardPlan.Steps(info: info, ticked: Set((1...max(1, info.steps.count)).filter {

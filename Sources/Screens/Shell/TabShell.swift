@@ -252,7 +252,9 @@ struct TabShell: View {
             // The same Done and Not needed as on Today; a timer with no block only stops.
             done: { if let id = focus.timer?.blockId { app.finishBlock(id) } else { focus.done() } },
             notNeeded: { if let id = focus.timer?.blockId { app.removeBlock(id) } else { focus.notNeeded() } },
-            close: { focus.close() }
+            close: { focus.close() },
+            pause: app.canPauseTimer ? { if app.canPauseTimer { focus.pause() } } : nil,
+            resume: { focus.resume() }
         )
     }
 

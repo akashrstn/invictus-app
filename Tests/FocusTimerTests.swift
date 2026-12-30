@@ -138,6 +138,15 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(images.count, 2)
     }
 
+    /// With Pause offered, and paused ("timer-pause-light.png", "timer-paused-light.png").
+    func testPausedTimerSnapshot() {
+        var timer = state(planned: 90)
+        let now = start.addingTimeInterval(32 * 60)
+        XCTAssertEqual(Snapshot.write(FocusTimerView(state: timer, actions: FocusTimerActions(pause: {}), fixedNow: now), name: "timer-pause").count, 2)
+        timer.pausedAt = now
+        XCTAssertEqual(Snapshot.write(FocusTimerView(state: timer, fixedNow: now), name: "timer-paused").count, 2)
+    }
+
     // MARK: - Controller
 
     private struct Bench {

@@ -5,7 +5,7 @@ import Foundation
 
 /// What a button on the card or the widget does.
 enum CardPress: String {
-    case start, done, more, next, skip
+    case start, done, more, next, skip, pause, resume
 }
 
 /// The app listens here; in the widget's own process nobody does.

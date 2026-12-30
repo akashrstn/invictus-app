@@ -21,8 +21,8 @@ final class CardPlanTests: XCTestCase {
     }
 
     private func plan(_ blocks: [Block], timer: FocusTimerState? = nil, rest: GymRest? = nil, at minute: Int,
-                      steps: [String] = [], ticked: Set<Int> = []) -> CardPlan {
-        CardPlan.make(blocks: blocks, timer: timer, rest: rest, light: { _ in [] }, now: at(minute)) { _ in
+                      steps: [String] = [], ticked: Set<Int> = [], canPause: Bool = false) -> CardPlan {
+        CardPlan.make(blocks: blocks, timer: timer, rest: rest, light: { _ in [] }, now: at(minute), canPause: canPause) { _ in
             steps.isEmpty ? nil : CardPlan.Steps(info: RoutineInfo(name: "R", steps: steps), ticked: ticked)
         }
     }
@@ -69,6 +69,52 @@ final class CardPlanTests: XCTestCase {
         XCTAssertEqual(card?.step, 2)
         XCTAssertEqual(plan(morning, timer: running, at: 5, steps: ["Water", "Teeth"], ticked: [1]).now?.detail, "Last Step")
         XCTAssertEqual(plan(morning, timer: running, at: 5, steps: ["Water", "Teeth"], ticked: [1, 2]).now?.kind, .block)
+    }
+
+    /// Paused, it keeps its card, standing still; a routine shows its own name, as its steps wait too.
+    func testAPausedTimerKeepsItsCard() throws {
+        var still = timer(on: "a", from: 0, minutes: 60)
+        still.pausedAt = at(20)
+        let made = plan([block("a", 0, 60, state: "started"), block("b", 90, 120)], timer: still, at: 200, canPause: true)
+        let card = try XCTUnwrap(made.now)
+        XCTAssertEqual(card.kind, .paused)
+        XCTAssertEqual(card.pausedAt, at(20))
+        XCTAssertEqual(card.endsAt.timeIntervalSince(try XCTUnwrap(card.pausedAt)), 40 * 60)
+        XCTAssertNil(card.canPause)
+        XCTAssertEqual(made.shifted(by: 60).now?.pausedAt, at(21))
+        XCTAssertNil(plan([block("a", 0, 60, state: "started")], timer: timer(on: "a", from: 0, minutes: 60), at: 5)
+            .shifted(by: 60).now?.pausedAt)
+
+        var routine = timer(on: "m", from: 0, minutes: 30)
+        routine.pausedAt = at(5)
+        let morning = [block("m", 0, 30, title: "Morning Routine", kind: "health", link: "routine", state: "started")]
+        let waiting = plan(morning, timer: routine, at: 6, steps: ["Water", "Teeth"], ticked: [1]).now
+        XCTAssertEqual(waiting?.kind, .paused)
+        XCTAssertEqual(waiting?.title, "Morning")
+        XCTAssertEqual(waiting?.steps, 0)
+        let tablets = [block("m", 0, 30, title: "Take the tablets", kind: "health", state: "started")]
+        XCTAssertEqual(plan(tablets, timer: routine, at: 6).now?.forLockScreen.title, "Next Step")
+    }
+
+    /// Pause stands beside a block's Done only; a routine's card has its Next alone.
+    func testOnlyABlocksCardOffersPause() {
+        let blocks = [block("a", 0, 60, state: "started")]
+        let running = timer(on: "a", from: 0, minutes: 60)
+        XCTAssertEqual(plan(blocks, timer: running, at: 5, canPause: true).now?.canPause, true)
+        XCTAssertNil(plan(blocks, timer: running, at: 5).now?.canPause)
+        let morning = [block("a", 0, 60, title: "Morning", kind: "health", link: "routine", state: "started")]
+        let steps = plan(morning, timer: running, at: 5, steps: ["Water", "Teeth"], canPause: true).now
+        XCTAssertEqual(steps?.kind, .steps)
+        XCTAssertNil(steps?.canPause)
+    }
+
+    /// A card that an older app put up is still read after the update.
+    func testAnOlderCardIsStillRead() throws {
+        let old = #"{"kind": "block", "id": "t", "blockId": "a", "title": "Module A", "place": "Now", "symbol": "book", "light": [], "startedAt": 0, "endsAt": 60, "step": 0, "steps": 0, "isPrivate": false}"#
+        let card = try JSONDecoder().decode(CardState.self, from: Data(old.utf8))
+        XCTAssertEqual(card.kind, .block)
+        XCTAssertNil(card.pausedAt)
+        XCTAssertNil(card.canPause)
     }
 
     func testMedicationIsNotNamedOnTheLockScreen() throws {
@@ -139,6 +185,47 @@ final class CardPlanTests: XCTestCase {
         await model.press(.done, blockId: "b1", step: 0)
         XCTAssertEqual(block.state, Block.stateDone)
         XCTAssertNil(model.focus.timer)
+    }
+
+    func testPauseAndResumeFromTheCard() async throws {
+        let (model, queue) = try makeModel(blockNow())
+        await model.press(.start, blockId: "b1", step: 0)
+        await model.press(.pause, blockId: "b1", step: 0)
+        XCTAssertNil(model.focus.timer?.pausedAt, "an older server cannot count a pause")
+        model.focus.followsServer = { true }
+        await model.press(.pause, blockId: "another", step: 0)
+        XCTAssertNil(model.focus.timer?.pausedAt)
+        await model.press(.pause, blockId: "b1", step: 0)
+        XCTAssertNotNil(model.focus.timer?.pausedAt)
+        await model.press(.resume, blockId: "another", step: 0)
+        XCTAssertNotNil(model.focus.timer?.pausedAt)
+        await model.press(.resume, blockId: "b1", step: 0)
+        XCTAssertNotNil(model.focus.timer)
+        XCTAssertNil(model.focus.timer?.pausedAt)
+        XCTAssertEqual(try queue.pending().map(\.type), ["start_block", "start_timer", "stop_timer", "start_timer"])
+    }
+
+    /// iOS takes the app's time away when the shortcut returns: not before a slow sync is in, nor, with one
+    /// already running, before that one has gone round again.
+    func testTheShortcutWaitsForTheSync() async throws {
+        let model = AppModel(container: try makeContainer(inMemory: true),
+                             options: LaunchOptions(arguments: ["-fixtureServer"], environment: ["XCTestConfigurationFilePath": "x"]),
+                             tokens: TokenStore(useKeychain: false))
+        let engine = try XCTUnwrap(model.engine)
+        FixtureServer.shared.setDelay(0.6)
+        defer { FixtureServer.shared.setDelay(0) }
+        var synced = 0
+        engine.onSynced = { synced += 1 }
+        await model.showLaptopTimer()
+        XCTAssertEqual(synced, 1)
+        XCTAssertFalse(engine.isSyncing)
+
+        let running = Task { await engine.syncNow() }
+        while !engine.isSyncing { await Task.yield() }
+        await model.showLaptopTimer()
+        XCTAssertEqual(synced, 3)
+        XCTAssertFalse(engine.isSyncing)
+        await running.value
     }
 
     func testNextTicksTheStepAndTheLastOneEndsTheRoutine() async throws {

@@ -44,6 +44,7 @@ struct InvictusApp: App {
         CardButtons.pressed = { [weak model] press, blockId, step in
             await model?.press(press, blockId: blockId, step: step)
         }
+        ShowLaptopTimerIntent.show = { [weak model] in await model?.showLaptopTimer() }
     }
 
     var body: some Scene {

@@ -19,7 +19,7 @@ struct CardPlan: Equatable {
     /// A rest comes before the block it is part of, and hands back to it. With nothing running, the
     /// block whose time it is.
     @MainActor static func make(blocks: [Block], timer: FocusTimerState?, rest: GymRest?, light: (String) -> [String],
-                     now: Date, steps: (Block) -> Steps?) -> CardPlan {
+                     now: Date, canPause: Bool = false, steps: (Block) -> Steps?) -> CardPlan {
         var plan = CardPlan()
         let waiting = blocks.filter { $0.state == Block.statePlanned && $0.kind != "fixed" }
             .compactMap { block in block.start.map { (block, $0) } }.sorted { $0.1 < $1.1 }
@@ -28,6 +28,8 @@ struct CardPlan: Equatable {
         } else if let timer {
             let block = blocks.first { $0.id == timer.blockId }
             plan.now = card(timer: timer, block: block, steps: block.flatMap(steps))
+            // A routine's card has its Next alone.
+            if canPause, plan.now?.kind == .block { plan.now?.canPause = true }
         } else if !blocks.contains(where: { $0.state == Block.stateStarted && ($0.end ?? now) > now }) {
             let open = waiting.last { block, start in
                 start <= now && now < max(block.end ?? start, start.addingTimeInterval(dueLasts))
@@ -48,7 +50,10 @@ struct CardPlan: Equatable {
                              light: area.light.hexes, startedAt: timer.startedAt, endsAt: timer.endsAt)
         // Steps to walk through: a routine's and a recipe's. A study block's one first step stays under its title.
         let walks = block.map { ["routine", "recipe"].contains($0.linkType) } ?? false
-        if walks, let steps, steps.info.steps.count > 1,
+        if let pausedAt = timer.pausedAt {
+            card.kind = .paused
+            card.pausedAt = pausedAt
+        } else if walks, let steps, steps.info.steps.count > 1,
            let index = steps.info.steps.indices.first(where: { !steps.ticked.contains($0 + 1) }) {
             let next = steps.info.steps[(index + 1)...].first
             card.kind = .steps
@@ -86,6 +91,7 @@ struct CardPlan: Equatable {
             guard var card else { return nil }
             card.startedAt += offset
             card.endsAt += offset
+            card.pausedAt = card.pausedAt.map { $0 + offset }
             return card
         }
         return CardPlan(now: moved(now), due: moved(due))
