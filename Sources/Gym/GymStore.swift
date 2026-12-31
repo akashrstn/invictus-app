@@ -29,6 +29,18 @@ struct LocalGymState: Codable, Equatable {
     var earlier: [LocalGymSession]
     /// Optional for a state saved before choices could wait.
     var waiting: [WaitingGymChoice]? = nil
+    var marks: GymMarks? = nil
+}
+
+/// What he set aside, paired or warmed up for today. Only on this phone: the server hears of sets.
+struct GymMarks: Codable, Equatable {
+    var day: String
+    /// "split|slot"
+    var skipped: Set<String> = []
+    /// "split|slot"
+    var warmed: Set<String> = []
+    /// "split|group"
+    var paired: Set<String> = []
 }
 
 /// A name picked for a pick-one exercise on a split with no session yet. Looking at a day starts
@@ -71,6 +83,7 @@ final class GymStore {
     private(set) var earlier: [LocalGymSession] = []
     /// Choices made with no session on their split, at most one a slot.
     private var waiting: [WaitingGymChoice] = []
+    private var marks: GymMarks?
     private var openDaySetting: String?
     private var wakeTimes: [String: String] = [:]
 
@@ -95,6 +108,7 @@ final class GymStore {
                 current = saved.current
                 past = saved.earlier
                 choices = saved.waiting ?? []
+                marks = saved.marks
             } else {
                 // Saved before earlier sessions were kept: the one session alone.
                 current = try? JSONDecoder().decode(LocalGymSession.self, from: data)
@@ -147,10 +161,11 @@ final class GymStore {
     /// A session is running on this phone (counts for the 22:00 lock, D57).
     var isRunning: Bool { session?.isRunning ?? false }
 
-    /// The split to show first: the running session's, then today's, tomorrow's, then the first.
+    /// The split to show first: the one he is on or has done today, then today's, tomorrow's, the one
+    /// that follows the last he trained, then the first.
     var defaultSplit: String? {
-        if let running = session, running.isRunning { return running.split }
-        return payload.todaySplit ?? payload.tomorrowSplit ?? payload.splits.first?.name
+        if let session, session.isRunning || !session.sets.isEmpty { return session.split }
+        return payload.todaySplit ?? payload.tomorrowSplit ?? payload.nextSplit ?? payload.splits.first?.name
     }
 
     func exercise(_ name: String) -> GymExercise {
@@ -188,9 +203,92 @@ final class GymStore {
     func nextSlot(_ split: GymSplit) -> (group: GymGroup, slot: GymSlot)? {
         let sessions = shownSessions
         for group in split.groups {
-            for slot in group.slots where !isDone(slot, split: split.name, in: sessions) { return (group, slot) }
+            for slot in group.slots where !isDone(slot, split: split.name, in: sessions) && !isSkipped(slot, split: split.name) {
+                return (group, slot)
+            }
         }
         return nil
+    }
+
+    // MARK: - The order of the day
+
+    /// The set to do after `spot`, or the first one left; nil when the day is done.
+    func nextSpot(after spot: GymSpot? = nil, in split: GymSplit) -> GymSpot? {
+        let sessions = shownSessions
+        var done: Set<GymSpot> = []
+        for slot in split.slots {
+            if isSkipped(slot, split: split.name) {
+                for setNo in 1...slot.plannedSets { done.insert(GymSpot(slot: slot.key, setNo: setNo)) }
+            } else {
+                for set in loggedSets(chosen(slot, in: sessions), split: split.name, in: sessions) {
+                    done.insert(GymSpot(slot: slot.key, setNo: set.setNo))
+                }
+            }
+        }
+        return GymPlan.next(after: spot, in: split, paired: { isPaired($0, split: split.name) }, isDone: { done.contains($0) })
+    }
+
+    /// Seconds between two sets by his note: 0 to go straight on, nil when it does not say.
+    func rest(after spot: GymSpot, before next: GymSpot, in split: GymSplit) -> Int? {
+        GymPlan.rest(after: spot, before: next, in: split, paired: { isPaired($0, split: split.name) })
+    }
+
+    /// Planned sets done and in all, without the exercises he skipped.
+    /// The set to open an exercise on: its first not done, else its first.
+    func firstOpen(_ slot: GymSlot, split: String) -> GymSpot {
+        let done = Set(loggedSets(chosen(slot), split: split).map(\.setNo))
+        return GymSpot(slot: slot.key, setNo: (1...slot.plannedSets).first { !done.contains($0) } ?? 1)
+    }
+
+    func setCount(_ split: GymSplit) -> (done: Int, all: Int) { setCount(split.slots, split: split.name) }
+
+    func setCount(_ slots: [GymSlot], split: String) -> (done: Int, all: Int) {
+        let sessions = shownSessions
+        var done = 0, all = 0
+        for slot in slots {
+            let logged = loggedSets(chosen(slot, in: sessions), split: split, in: sessions).count
+            done += logged
+            all += isSkipped(slot, split: split) ? logged : max(slot.plannedSets, logged)
+        }
+        return (done, all)
+    }
+
+    private func mark(_ set: KeyPath<GymMarks, Set<String>>, _ key: String) -> Bool {
+        guard let marks, marks.day == today else { return false }
+        return marks[keyPath: set].contains(key)
+    }
+
+    private func setMark(_ set: WritableKeyPath<GymMarks, Set<String>>, _ key: String, _ on: Bool) {
+        var now = marks?.day == today ? marks! : GymMarks(day: today)
+        if on { now[keyPath: set].insert(key) } else { now[keyPath: set].remove(key) }
+        marks = now
+        save()
+    }
+
+    func isSkipped(_ slot: GymSlot, split: String) -> Bool { mark(\.skipped, "\(split)|\(slot.key)") }
+    func isWarmedUp(_ slot: GymSlot, split: String) -> Bool { mark(\.warmed, "\(split)|\(slot.key)") }
+    /// Two machines he said are both free, so he takes them in turns.
+    func isPaired(_ group: GymGroup, split: String) -> Bool { mark(\.paired, "\(split)|\(group.name)") }
+
+    func skip(_ slot: GymSlot, split: String, _ on: Bool = true) { setMark(\.skipped, "\(split)|\(slot.key)", on) }
+    func warmUp(_ slot: GymSlot, split: String, _ on: Bool = true) { setMark(\.warmed, "\(split)|\(slot.key)", on) }
+    func pair(_ group: GymGroup, split: String, _ on: Bool = true) { setMark(\.paired, "\(split)|\(group.name)", on) }
+
+    /// The names a slot can be done as: its own, then, when the machine is taken, his other exercises
+    /// for the same muscle that the day does not have already.
+    func offers(for slot: GymSlot, in split: GymSplit) -> [String] {
+        let muscle = exercise(slot.options.first ?? "").muscle
+        guard !muscle.isEmpty else { return slot.options }
+        let used = Set(split.slots.flatMap(\.options))
+        let others = payload.exercises.values.filter { $0.muscle == muscle && !$0.missing && !used.contains($0.name) }
+        // The ones he has done come first: he knows them.
+        return slot.options + others.sorted { ($0.trend.isEmpty ? 1 : 0, $0.name) < ($1.trend.isEmpty ? 1 : 0, $1.name) }.map(\.name)
+    }
+
+    private func isOffered(_ name: String, for slot: GymSlot) -> Bool {
+        if slot.options.contains(name) { return true }
+        let muscle = exercise(slot.options.first ?? "").muscle
+        return !muscle.isEmpty && payload.exercises[name]?.muscle == muscle
     }
 
     // The same answers from sessions already worked out. `shownSessions` builds the session
@@ -198,11 +296,11 @@ final class GymStore {
 
     private func chosen(_ slot: GymSlot, in sessions: [LocalGymSession]) -> String {
         // Newer than any session's: a choice sent to a session takes the waiting one away.
-        if let pick = waiting.first(where: { $0.slot == slot.key }), pick.day == today, slot.options.contains(pick.exercise) {
+        if let pick = waiting.first(where: { $0.slot == slot.key }), pick.day == today, isOffered(pick.exercise, for: slot) {
             return pick.exercise
         }
         for past in sessions.reversed() {
-            if let pick = past.choices[slot.key], slot.options.contains(pick) { return pick }
+            if let pick = past.choices[slot.key], isOffered(pick, for: slot) { return pick }
         }
         return slot.options.first ?? slot.key
     }
@@ -252,15 +350,42 @@ final class GymStore {
     /// The set that follows a saved one, with what to load for it: this exercise's first not done,
     /// else the next exercise's.
     func nextSet(after slot: GymSlot, in split: GymSplit) -> GymNextSet? {
-        func open(_ slot: GymSlot) -> GymNextSet? {
-            let name = chosen(slot)
-            let sets = loggedSets(name, split: split.name)
-            guard let setNo = (1...slot.plannedSets).first(where: { n in !sets.contains { $0.setNo == n } }) else { return nil }
-            let first = GymLogSetScreen.firstValues(logged: sets, setNo: setNo, target: target(for: slot, exercise: name))
-            let load = [GymFormat.weight(first.weight, unit: exercise(name).unit), GymFormat.reps(first.reps)].compactMap { $0 }
-            return GymNextSet(split: split.name, slot: slot.key, exercise: name, setNo: setNo, load: load.joined(separator: " × "))
-        }
-        return open(slot) ?? nextSlot(split).flatMap { open($0.slot) }
+        nextSpot(after: GymSpot(slot: slot.key, setNo: 1), in: split).flatMap { nextSet(at: $0, in: split) }
+    }
+
+    func nextSet(at spot: GymSpot, in split: GymSplit) -> GymNextSet? {
+        guard let slot = split.slots.first(where: { $0.key == spot.slot }) else { return nil }
+        let name = chosen(slot)
+        let first = startValues(for: slot, setNo: spot.setNo, split: split.name)
+        let load = [GymFormat.weight(first.weight, unit: exercise(name).unit), GymFormat.reps(first.reps)].compactMap { $0 }
+        return GymNextSet(split: split.name, slot: slot.key, exercise: name, setNo: spot.setNo, load: load.joined(separator: " × "))
+    }
+
+    /// What a set starts on, so that most sets need only Save: the set as logged; else the weight of
+    /// the set just done (he keeps it loaded); else what to lift today. The reps are last time's for the
+    /// same set at the same weight, else the target's.
+    func startValues(for slot: GymSlot, setNo: Int, split: String) -> GymSet {
+        let name = chosen(slot)
+        let logged = loggedSets(name, split: split)
+        if let done = logged.first(where: { $0.setNo == setNo }) { return GymSet(reps: done.reps, weight: done.weight) }
+        let aim = target(for: slot, exercise: name)
+        let weight = logged.last(where: { $0.setNo < setNo }).map(\.weight) ?? aim.weight
+        let before = lastTime(name)?.sets.first { $0.setNo == setNo }
+        if let before, before.weight == weight { return GymSet(reps: before.reps, weight: weight) }
+        return GymSet(reps: aim.reps, weight: weight)
+    }
+
+    /// The weights he has used on it lately, lightest first, and today's: one tap each on the keypad.
+    func recentWeights(_ name: String) -> [Double] {
+        let ex = exercise(name)
+        let used = ex.history.flatMap(\.sets).compactMap(\.weight) + shownSessions.flatMap { $0.sets(of: name) }.compactMap(\.weight)
+        let all = Set(used + [ex.weight, ex.suggestion?.weight].compactMap { $0 })
+        return Array(all.sorted().suffix(4))
+    }
+
+    func isBest(_ set: GymSet, exercise name: String, setNo: Int, split: String) -> Bool {
+        GymPlan.isBest(set, trend: exercise(name).trend, today: session?.day ?? today,
+                       earlier: loggedSets(name, split: split).filter { $0.setNo != setNo })
     }
 
     /// `split` is the one being trained: a set filled in after Finish, or on another split, has no rest.
@@ -268,10 +393,14 @@ final class GymStore {
         session.map { $0.isRunning && $0.split == split.name } ?? false
     }
 
-    /// The target for a set: the accepted or suggested weight and reps.
+    /// What to lift today: the server's answer from his last sessions (a step up counts at once, he
+    /// is not asked), else the note's weight.
     func target(for slot: GymSlot, exercise name: String) -> GymSet {
         let ex = exercise(name)
-        return GymSet(reps: ex.workingReps(in: slot) ?? 8, weight: ex.weight)
+        guard let next = ex.suggestion, next.change != "none" else {
+            return GymSet(reps: ex.workingReps(in: slot) ?? 8, weight: ex.weight)
+        }
+        return GymSet(reps: next.reps ?? slot.repsHigh ?? 8, weight: next.weight ?? (ex.isBodyweight ? nil : ex.weight))
     }
 
     // MARK: - Doing
@@ -329,7 +458,7 @@ final class GymStore {
     /// Picks the exercise for a pick-one slot. Only a choice: it never starts a session, nor ends the
     /// one running on another split.
     func swap(slot: GymSlot, to exercise: String, split: String) {
-        guard slot.options.contains(exercise), chosen(slot) != exercise else { return }
+        guard isOffered(exercise, for: slot), chosen(slot) != exercise else { return }
         if let current = sessionToday(on: split) {
             choose(exercise, slot: slot.key, in: current.id, split: split)
         } else {
@@ -448,10 +577,10 @@ final class GymStore {
 
     private func save() {
         guard let context, let state = try? SyncState.current(in: context) else { return }
-        if local == nil && earlier.isEmpty && waiting.isEmpty {
+        if local == nil && earlier.isEmpty && waiting.isEmpty && marks == nil {
             state.gymLocalJSON = nil
         } else {
-            state.gymLocalJSON = try? JSONEncoder().encode(LocalGymState(current: local, earlier: earlier, waiting: waiting))
+            state.gymLocalJSON = try? JSONEncoder().encode(LocalGymState(current: local, earlier: earlier, waiting: waiting, marks: marks))
         }
         try? context.save()
     }
@@ -505,18 +634,35 @@ extension GymFormat {
         return DayKey.key(day, addingDays: -((DayKey.calendar.component(.weekday, from: noon) + 5) % 7))
     }
 
-    /// "Finish Push with 2 exercises still to do?"
-    static func finishQuestion(_ split: String, left: Int) -> String {
-        "Finish \(split) with \(left == 1 ? "1 Exercise" : "\(left) Exercises") Still to Do?"
+    /// "3 × 8 at 52.5 kg", or without what his note leaves open.
+    static func today(_ slot: GymSlot, _ target: GymSet, unit: String) -> String {
+        "\(slot.plannedSets) × \(target.reps)" + (weight(target.weight, unit: unit).map { " at \($0)" } ?? "")
     }
 
-    /// "2 sessions this week"
+    /// How many times a week he means to train.
+    static let weeklyGoal = 3
+
+    /// "2 of 3 This Week"; past the goal only the number.
     static func week(_ sessions: Int) -> String {
-        switch sessions {
-        case 0: return "No Sessions Yet This Week"
-        case 1: return "1 Session This Week"
-        default: return "\(sessions) Sessions This Week"
-        }
+        sessions > weeklyGoal ? "\(sessions) This Week" : "\(sessions) of \(weeklyGoal) This Week"
+    }
+
+    /// "24 kg", or what no weight means for this exercise.
+    static func load(_ value: Double?, _ exercise: GymExercise) -> String {
+        weight(value, unit: exercise.unit) ?? (exercise.isBodyweight ? "Bodyweight" : "No Weight")
+    }
+
+    /// "8 Reps at 24 kg"
+    static func lift(_ reps: Int, _ weight: Double?, unit: String) -> String {
+        guard let weight = GymFormat.weight(weight, unit: unit) else { return GymFormat.reps(reps) }
+        return "\(GymFormat.reps(reps)) at \(weight)"
+    }
+
+    /// "4:07", and "1:02:30" past the hour.
+    static func clock(_ seconds: TimeInterval) -> String {
+        let all = max(0, Int(seconds))
+        let short = GymRestTimer.clock(all % 3600)
+        return all < 3600 ? short : "\(all / 3600):" + (all % 3600 < 600 ? "0" : "") + short
     }
 
     /// "8, 8, 7 at 28 kg" or "8 at 30 kg, 6 at 27.5 kg" or "4, 3 reps".
@@ -546,13 +692,5 @@ extension GymFormat {
     /// "Sat 19 Dec"
     static func day(_ key: String) -> String {
         DayKey.date(day: key, hour: 12, minute: 0).map { LondonFormat.weekdayAndDay.string(from: $0) } ?? key
-    }
-
-    /// A done exercise as it was lifted: "3 × 6" when every set had the same reps, else "3 sets",
-    /// with the heaviest weight used (nil when none was given).
-    static func lifted(_ sets: [LocalGymSet]) -> (setsReps: String, weight: Double?)? {
-        guard let first = sets.first else { return nil }
-        let same = sets.allSatisfy { $0.reps == first.reps }
-        return (same ? "\(sets.count) × \(first.reps)" : "\(sets.count) Sets", sets.compactMap(\.weight).max())
     }
 }

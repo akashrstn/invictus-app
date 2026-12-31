@@ -62,6 +62,12 @@ final class FixtureGym {
             ["name": "Legs", "slots": [slot(["Trap bar deadlift"], nil, nil), slot(["Machine leg press"], 3, 12)]],
         ]],
         ["id": "arms-and-core", "name": "Arms and core", "groups": [
+            // Done in turns: no rest between the two, 90 seconds after both.
+            ["name": "Pair at the cable", "block": ["title": "Pair at the cable", "kind": "pair", "can_pair": false, "rest": 90, "half": true],
+             "slots": [
+                slot(["Cable curl"], 2, 8).merging(["warmup": true, "cues": ["Pulley at 2"]]) { $1 },
+                slot(["Cable pushdown"], 2, 10).merging(["warmup": false, "cues": ["Pulley at 9"]]) { $1 },
+             ]],
             ["name": "Core", "slots": [slot(["Hanging knee raise"], 3, 10)]],
         ]],
     ]
@@ -131,7 +137,7 @@ final class FixtureGym {
             let past = Array((logged(ex.name) + (history[ex.name] ?? [])).prefix(3))
             var row: [String: Any] = [
                 "name": ex.name, "equipment": ex.equipment, "muscle": ex.muscle, "unit": "kg", "settings": "",
-                "how": "", "step": ex.step, "missing": ex.missing, "history": past,
+                "how": ex.name == "Cable row" ? "Sit tall and pull to the lowest rib. Let the arms go long before each pull." : "", "step": ex.step, "missing": ex.missing, "history": past,
             ]
             if let weight { row["weight"] = weight } else { row["weight"] = NSNull() }
             if !past.isEmpty {
@@ -152,7 +158,7 @@ final class FixtureGym {
             }
             if ex.name == "Cable row" && targets[ex.name] == nil {
                 row["suggestion"] = ["weight": 52.5, "reps": 8, "change": "up",
-                                     "reason": "10 reps on every set at 50 kg, twice in a row."]
+                                     "reason": "10 reps on every set at 50 kg last time."]
             } else if targets.keys.contains(ex.name) {
                 var suggestion: [String: Any] = ["change": "hold", "reason": "The target you set after the last session."]
                 if let weight { suggestion["weight"] = weight }
@@ -173,8 +179,17 @@ final class FixtureGym {
             if let weight { row["warmup"] = ["weight": max(2.5, (weight * 0.6 / 2.5).rounded() * 2.5), "reps": 6] }
             exercises[ex.name] = row
         }
-        var body: [String: Any] = ["splits": FixtureGym.splits, "exercises": exercises,
-                                   "today_split": "Push", "tomorrow_split": NSNull()]
+        let rows = history["Cable row"] ?? []
+        let past: [[String: Any]] = rows.map { row in
+            ["id": row["session_id"] ?? "", "day": row["day"] ?? "", "split": "Pull", "minutes": 42,
+             "exercises": [["name": "Cable row", "sets": row["sets"] ?? []] as [String: Any]]]
+        }
+        let splits = FixtureGym.splits.map { split -> [String: Any] in
+            guard split["name"] as? String == "Pull", let day = rows.first?["day"] else { return split }
+            return split.merging(["last_day": day]) { $1 }
+        }
+        var body: [String: Any] = ["splits": splits, "exercises": exercises, "past": past,
+                                   "today_split": "Push", "tomorrow_split": NSNull(), "next_split": "Legs"]
         if let open = sessions.last(where: { $0["ended_at"] == nil }) ?? sessions.last {
             var session = open
             let id = open["id"] as? String ?? ""

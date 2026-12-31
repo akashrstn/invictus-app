@@ -195,9 +195,9 @@ final class GymTests: XCTestCase {
         let slot = try split(payload, "Pull").slots[0]
 
         let before = gym.target(for: slot, exercise: "Cable row")
-        // 8 reps go with the suggested 52.5 kg; at today's 50 kg the split's 10 count.
-        XCTAssertEqual(before.reps, 10)
-        XCTAssertEqual(before.weight, 50)
+        // Every set was at the top last time: the step up counts at once, he is not asked.
+        XCTAssertEqual(before.reps, 8)
+        XCTAssertEqual(before.weight, 52.5)
 
         gym.acceptTarget(exercise: "Cable row", weight: 52.5, reps: 8)
         XCTAssertEqual(gym.target(for: slot, exercise: "Cable row").weight, 52.5)
@@ -289,7 +289,7 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(GymFormat.monday(of: "2027-01-11"), "2027-01-11")
         XCTAssertEqual(GymFormat.monday(of: "2027-01-17"), "2027-01-11")
         XCTAssertEqual([0, 1, 2].map(GymFormat.week),
-                       ["No Sessions Yet This Week", "1 Session This Week", "2 Sessions This Week"])
+                       ["0 of 3 This Week", "1 of 3 This Week", "2 of 3 This Week"])
     }
 
     func testWhatIsNextAfterASet() throws {
@@ -555,20 +555,6 @@ final class GymTests: XCTestCase {
         XCTAssertFalse(chin.reason.contains("note's weight"), chin.reason)
     }
 
-    func testSuggestionHeadlineNeverShowsAQuestionMarkForReps() throws {
-        let payload = try fixturePayload()
-        let press = try split(payload, "Push").slots[0]
-        let none = GymSuggestion(weight: 60, reps: nil, change: "none", reason: "")
-        // The suggestion has no reps: the split's 3 x 5 stands in.
-        XCTAssertEqual(GymSuggestionCard.headline(slot: press, suggestion: none, unit: "kg"), "3 × 5 at 60 kg Today")
-        let gap = try split(payload, "Legs").slots[0]
-        XCTAssertEqual(GymSuggestionCard.headline(slot: gap, suggestion: none, unit: "kg"), "60 kg Today")
-        XCTAssertNil(GymSuggestionCard.headline(slot: gap, suggestion: GymSuggestion(weight: nil, reps: nil, change: "none", reason: ""), unit: "kg"))
-        let up = GymSuggestion(weight: 52.5, reps: 8, change: "up", reason: "")
-        XCTAssertEqual(GymSuggestionCard.headline(slot: try split(payload, "Pull").slots[0], suggestion: up, unit: "kg"),
-                       "3 × 8 at 52.5 kg Today?")
-    }
-
     func testTheChartSaysWhyThereIsNoLine() {
         func gap(_ all: Int, _ shown: Int) -> String? { GymProgressChart.gap(all: all, shown: shown, range: .weeks4) }
         XCTAssertEqual(gap(0, 0), "No sessions yet. The chart starts after the first.")
@@ -583,32 +569,172 @@ final class GymTests: XCTestCase {
         XCTAssertFalse(GymProgressChart.countsReps([]))
     }
 
-    func testOneRepAndTheFinishQuestion() {
+    func testOneRep() {
         XCTAssertEqual([1, 2].map(GymFormat.reps), ["1 Rep", "2 Reps"])
         XCTAssertEqual(GymFormat.setsLine([GymHistorySet(setNo: 1, reps: 1, weight: nil)], unit: "kg"), "1 Rep")
-        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 1), "Finish Push with 1 Exercise Still to Do?")
-        XCTAssertEqual(GymFormat.finishQuestion("Push", left: 3), "Finish Push with 3 Exercises Still to Do?")
     }
 
-    func testTheNextSetStartsOnTheWeightJustSaved() {
-        let target = GymSet(reps: 5, weight: 60)
-        let saved = LocalGymSet(id: "a", exercise: "Barbell floor press", setNo: 1, reps: 6, weight: 62.5, at: Date())
-        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [], setNo: 1, target: target), target)
-        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [saved], setNo: 2, target: target), GymSet(reps: 5, weight: 62.5))
-        XCTAssertEqual(GymLogSetScreen.firstValues(logged: [saved], setNo: 1, target: target), GymSet(reps: 6, weight: 62.5))
+    /// Most sets should need only Save: the weight stays as he loaded it, the reps follow last time.
+    func testTheNextSetStartsOnTheWeightJustSaved() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        let slot = try split(payload, "Push").slots[0]
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 1, split: "Push"), GymSet(reps: 5, weight: 60))
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 6, weight: 61.25, split: "Push")
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 5, weight: 61.25))
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 1, split: "Push"), GymSet(reps: 6, weight: 61.25))
+        // Without a weight stays without one.
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 6, weight: nil, split: "Push")
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 5, weight: nil))
     }
 
-    func testADoneRowShowsWhatWasLifted() {
-        func set(_ n: Int, _ reps: Int, _ weight: Double?) -> LocalGymSet {
-            LocalGymSet(id: "s\(n)", exercise: "Cable row", setNo: n, reps: reps, weight: weight, at: Date())
+    // MARK: - The order of the day, 31 Dec
+
+    private func pairSplit(kind: GymBlock.Kind, canPair: Bool = false, rest: Int? = 90) -> GymSplit {
+        var pair = GymGroup(name: "Pair", slots: [
+            GymSlot(key: "curl", options: ["curl"], sets: 2, repsLow: 8, repsHigh: 12),
+            GymSlot(key: "press", options: ["press"], sets: 3, repsLow: 8, repsHigh: 12),
+        ])
+        pair.block = GymBlock(title: "Pair", kind: kind, canPair: canPair, rest: rest)
+        let last = GymGroup(name: "Core", slots: [GymSlot(key: "raise", options: ["raise"], sets: 1, repsLow: 8, repsHigh: 12)])
+        return GymSplit(id: "x", name: "X", groups: [pair, last])
+    }
+
+    /// Every set in the order it comes, with the rest before the next one.
+    private func walk(_ split: GymSplit, paired: Bool = false) -> [String] {
+        var done: Set<GymSpot> = []
+        var at = GymPlan.next(after: nil, in: split, paired: { _ in paired }, isDone: { done.contains($0) })
+        var out: [String] = []
+        while let now = at {
+            done.insert(now)
+            at = GymPlan.next(after: now, in: split, paired: { _ in paired }, isDone: { done.contains($0) })
+            let rest = at.map { GymPlan.rest(after: now, before: $0, in: split, paired: { _ in paired }).map(String.init) ?? "?" }
+            out.append("\(now.slot)\(now.setNo)" + (rest.map { " " + $0 } ?? ""))
         }
-        XCTAssertNil(GymFormat.lifted([]))
-        let even = GymFormat.lifted([set(1, 8, 52.5), set(2, 8, 52.5), set(3, 8, 55)])
-        XCTAssertEqual(even?.setsReps, "3 × 8")
-        XCTAssertEqual(even?.weight, 55)
-        let mixed = GymFormat.lifted([set(1, 8, nil), set(2, 7, nil)])
-        XCTAssertEqual(mixed?.setsReps, "2 Sets")
-        XCTAssertNil(mixed?.weight)
+        return out
+    }
+
+    func testAPairGoesInTurnsWithTheRestAfterBoth() {
+        XCTAssertEqual(walk(pairSplit(kind: .pair)), ["curl1 0", "press1 90", "curl2 0", "press2 90", "press3 90", "raise1"])
+        XCTAssertEqual(walk(pairSplit(kind: .alternate)), ["curl1 90", "press1 90", "curl2 90", "press2 90", "press3 90", "raise1"])
+    }
+
+    func testTwoMachinesGoOneAtATimeUntilHePairsThem() {
+        let split = pairSplit(kind: .alone, canPair: true)
+        XCTAssertEqual(walk(split), ["curl1 90", "curl2 90", "press1 90", "press2 90", "press3 90", "raise1"])
+        XCTAssertEqual(walk(split, paired: true).prefix(3), ["curl1 0", "press1 90", "curl2 0"])
+        XCTAssertEqual(walk(pairSplit(kind: .alone, rest: nil)).first, "curl1 ?", "his note gives no rest")
+    }
+
+    func testStartingInTheMiddleStaysThereThenGoesBack() {
+        let split = pairSplit(kind: .alone)
+        var done: Set<GymSpot> = [GymSpot(slot: "press", setNo: 1)]
+        func next(_ slot: String, _ setNo: Int) -> GymSpot? {
+            done.insert(GymSpot(slot: slot, setNo: setNo))
+            return GymPlan.next(after: GymSpot(slot: slot, setNo: setNo), in: split, paired: { _ in false }, isDone: { done.contains($0) })
+        }
+        XCTAssertEqual(next("press", 1), GymSpot(slot: "press", setNo: 2))
+        XCTAssertEqual(next("press", 2), GymSpot(slot: "press", setNo: 3))
+        XCTAssertEqual(next("press", 3), GymSpot(slot: "curl", setNo: 1), "the block's other exercise")
+        XCTAssertEqual(next("raise", 1), GymSpot(slot: "curl", setNo: 1), "round to what was left at the start")
+    }
+
+    func testBlockDataDecodesAndSkippingMovesOn() throws {
+        let container = try makeContainer(inMemory: true)
+        let payload = try fixturePayload()
+        let gym = GymStore(container: container)
+        gym.serverUpdate(payload)
+        let arms = try split(payload, "Arms and core")
+        XCTAssertEqual(arms.groups[0].block, GymBlock(title: "Pair at the cable", kind: .pair, rest: 90, half: true))
+        XCTAssertEqual(arms.slots[0].warmup, true)
+        XCTAssertEqual(arms.slots[0].cues, ["Pulley at 2"])
+        XCTAssertNil(arms.slots[2].warmup)
+        XCTAssertEqual(payload.nextSplit, "Legs")
+        XCTAssertEqual(payload.past.first?.setCount, 3)
+        XCTAssertNotNil(try split(payload, "Pull").lastDay)
+
+        XCTAssertEqual(gym.setCount(arms).all, 7)
+        gym.skip(arms.slots[0], split: arms.name)
+        gym.warmUp(arms.slots[1], split: arms.name)
+        XCTAssertEqual(gym.nextSpot(in: arms), GymSpot(slot: "Cable pushdown", setNo: 1))
+        XCTAssertEqual(gym.setCount(arms).all, 5)
+        // Kept through a relaunch, and only on that split: Cable curl is on Pull too.
+        let again = GymStore(container: container)
+        XCTAssertTrue(again.isSkipped(arms.slots[0], split: arms.name))
+        XCTAssertFalse(again.isSkipped(arms.slots[0], split: "Pull"))
+        XCTAssertTrue(again.isWarmedUp(arms.slots[1], split: arms.name))
+        again.skip(arms.slots[0], split: arms.name, false)
+        XCTAssertEqual(again.nextSpot(in: arms), GymSpot(slot: "Cable curl", setNo: 1))
+    }
+
+    func testATakenMachineSwapsForTheSameMuscle() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        let pull = try split(payload, "Pull")
+        XCTAssertEqual(gym.offers(for: pull.slots[0], in: pull), ["Cable row"], "the other back exercise is on the day already")
+        let legs = try split(payload, "Push").slots[0]
+        XCTAssertEqual(gym.offers(for: legs, in: pull), ["Barbell floor press", "Dumbbell incline press", "Machine incline press"])
+    }
+
+    func testWhatToLiftNextTime() throws {
+        let slot = GymSlot(key: "a", options: ["a"], sets: 2, repsLow: 6, repsHigh: 8)
+        func sets(_ all: (Int, Double?)...) -> [LocalGymSet] {
+            all.enumerated().map { LocalGymSet(id: "\($0.offset)", exercise: "a", setNo: $0.offset + 1, reps: $0.element.0, weight: $0.element.1, at: Date()) }
+        }
+        let press = GymExercise(name: "a", equipment: "Dumbbell", step: 2)
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: press, sets: sets((8, 24), (8, 24))), .init(weight: 26, reps: 6, goesUp: true))
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: press, sets: sets((8, 24), (7, 24))), .init(weight: 24, reps: 8, goesUp: false))
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: press, sets: sets((8, 24))), .init(weight: 24, reps: 8, goesUp: false))
+        XCTAssertNil(GymPlan.nextTime(slot: slot, exercise: press, sets: []))
+        let raise = GymExercise(name: "a", equipment: "Bodyweight")
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: raise, sets: sets((8, nil), (8, nil)))?.goesUp, false)
+    }
+
+    func testABestIsMoreThanEverBefore() {
+        let past = [GymTrendPoint(day: "2027-01-01", top: 24, reps: 8, e1rm: nil), GymTrendPoint(day: "2027-01-04", top: 26, reps: 6, e1rm: nil)]
+        func best(_ reps: Int, _ weight: Double?, trend: [GymTrendPoint]? = nil) -> Bool {
+            GymPlan.isBest(GymSet(reps: reps, weight: weight), trend: trend ?? past, today: "2027-01-08", earlier: [])
+        }
+        XCTAssertTrue(best(3, 28))
+        XCTAssertTrue(best(7, 26))
+        XCTAssertFalse(best(6, 26))
+        XCTAssertFalse(best(12, 24))
+        XCTAssertFalse(best(6, 26, trend: []), "everything is new on the first day")
+    }
+
+    func testAPlannedRestIsForThatRestOnly() {
+        let rest = GymRestTimer(defaults: nil, systemFeatures: false)
+        rest.start(exercise: "Cable row", setNo: 1, next: "Set 2 of Cable row", planned: 90)
+        rest.change(by: 15)
+        XCTAssertEqual(rest.rest?.seconds, 105)
+        XCTAssertEqual(rest.length(for: "Cable row"), 120)
+        rest.start(exercise: "Cable row", setNo: 2, next: "Cable curl", planned: 0)
+        XCTAssertNil(rest.rest, "straight on to the other one of a pair")
+    }
+
+    func testTypingANumber() {
+        func type(_ keys: String, decimals: Bool = true) -> String {
+            keys.reduce("") { GymKeypad.press(String($1), on: $0, decimals: decimals) }
+        }
+        XCTAssertEqual(type("23.75"), "23.75")
+        XCTAssertEqual(type("23.755"), "23.75")
+        XCTAssertEqual(type("2..5"), "2.5")
+        XCTAssertEqual(type(".5"), "0.5")
+        XCTAssertEqual(type("07"), "7")
+        XCTAssertEqual(type("12⌫"), "1")
+        XCTAssertEqual(type("1.2", decimals: false), "12")
+        XCTAssertEqual(type("2000"), "200", "the server takes up to 1000 kg")
+        XCTAssertNil(GymKeypad.number(""))
+    }
+
+    func testClockAndPlanInWords() {
+        XCTAssertEqual([5, 247, 3750].map { GymFormat.clock($0) }, ["0:05", "4:07", "1:02:30"])
+        let slot = GymSlot(key: "a", options: ["a"], sets: 2, repsLow: 6, repsHigh: 8)
+        XCTAssertEqual(slot.range, "6 to 8 Reps")
+        XCTAssertEqual(GymFormat.today(slot, GymSet(reps: 6, weight: 26), unit: "kg"), "2 × 6 at 26 kg")
+        XCTAssertEqual(GymFormat.today(slot, GymSet(reps: 8, weight: nil), unit: "kg"), "2 × 8")
     }
 
     // MARK: - Offline session, synced once

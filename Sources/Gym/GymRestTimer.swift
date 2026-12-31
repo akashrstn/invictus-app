@@ -12,6 +12,8 @@ struct GymRest: Codable, Equatable {
     var seconds: Int
     /// That set, for the card on the Lock Screen (nil in older saves).
     var set: GymNextSet? = nil
+    /// The length his plan gives. Changing it is for this rest only: the plan counts again next time.
+    var isPlanned: Bool? = nil
 
     var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(seconds)) }
 
@@ -70,12 +72,13 @@ final class GymRestTimer {
 
     func length(for exercise: String) -> Int { lengths[exercise] ?? GymRestTimer.usual }
 
-    /// A set was saved. `next` nil: nothing is left to rest for.
-    func start(exercise: String, setNo: Int, next: String?, set: GymNextSet? = nil) {
-        guard let next else { return stop() }
+    /// A set was saved. `next` nil: nothing is left to rest for. `planned` is the rest his plan gives,
+    /// 0 for none; nil when it does not say, and then the length he last gave this exercise counts.
+    func start(exercise: String, setNo: Int, next: String?, set: GymNextSet? = nil, planned: Int? = nil) {
+        guard let next, planned != 0 else { return stop() }
         clearDelivered()
         rest = GymRest(exercise: exercise, setNo: setNo, next: next, startedAt: now(),
-                       seconds: length(for: exercise), set: set)
+                       seconds: planned ?? length(for: exercise), set: set, isPlanned: planned == nil ? nil : true)
         save()
         scheduleEnd()
     }
@@ -86,8 +89,10 @@ final class GymRestTimer {
         let range = GymRestTimer.range
         current.seconds = min(range.upperBound, max(range.lowerBound, current.seconds + seconds))
         rest = current
-        lengths[current.exercise] = current.seconds
-        defaults?.set(lengths, forKey: GymRestTimer.lengthsKey)
+        if current.isPlanned != true {
+            lengths[current.exercise] = current.seconds
+            defaults?.set(lengths, forKey: GymRestTimer.lengthsKey)
+        }
         save()
         scheduleEnd()
     }

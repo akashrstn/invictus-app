@@ -311,6 +311,35 @@ final class EvidenceUITests: XCTestCase {
         }
     }
 
+    /// A workout on the real screen, at the usual and at the largest text size.
+    func testGymWorkout() {
+        for (size, name) in [("UICTContentSizeCategoryL", "usual"), ("UICTContentSizeCategoryAccessibilityXXXL", "largest")] {
+            let app = launch(clock: "16:10", scheme: "dark", extra: ["-UIPreferredContentSizeCategoryName", size])
+            func tap(_ id: String, then name: String? = nil) {
+                let button = app.buttons[id]
+                guard button.waitForExistence(timeout: 10) else { return XCTFail("no \(id)") }
+                button.tap()
+                Thread.sleep(forTimeInterval: 1.5)
+                if let name { shot(name) }
+            }
+            tap("tab.gym", then: "gym-1-day-\(name)")
+            tap("gym.split.Arms and core", then: "gym-2-pair-day-\(name)")
+            tap("gym.start", then: "gym-3-set-\(name)")
+            tap("gym.weight.value", then: "gym-4-keypad-\(name)")
+            tap("gym.keypad.use")
+            tap("gym.log.swap", then: "gym-5-swap-\(name)")
+            app.swipeDown(velocity: .fast)
+            Thread.sleep(forTimeInterval: 1)
+            tap("gym.saveSet", then: "gym-6-second-\(name)")
+            tap("gym.saveSet", then: "gym-7-rest-\(name)")
+            tap("gym.log.rest.skip")
+            tap("gym.log.day", then: "gym-8-list-\(name)")
+            app.swipeUp()
+            tap("gym.sheet.finish", then: "gym-9-recap-\(name)")
+            app.terminate()
+        }
+    }
+
     /// The planner's pages: a birthday on Today, the year ring, the calendar, deadlines, a board and the forms.
     func testPlanPages() {
         for scheme in ["dark", "light"] {

@@ -165,22 +165,37 @@ final class SnapshotTests: XCTestCase {
         assertRendered(Snapshot.write(view, name: "gym"))
     }
 
-    /// Resting after a set: the bar on the exercise and on the set screen, with last time beside each set.
-    func testGymResting() async throws {
+    /// The workout from its first set to the end: the set, a pair, the rest, the recap, the sheets.
+    func testGymWorkout() async throws {
         let model = try await filledModel()
         let pull = try XCTUnwrap(model.gym.payload.split(named: "Pull"))
+        let arms = try XCTUnwrap(model.gym.payload.split(named: "Arms and core"))
         let row = pull.slots[0]
-        model.gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 52.5, split: "Pull")
-        model.rest.start(exercise: "Cable row", setNo: 1, next: model.gym.whatIsNext(after: row, in: pull))
-        let screens: [(String, AnyView)] = [
-            ("gym-exercise", AnyView(GymExerciseScreen(split: pull, slot: row, route: .constant(.exercise(slot: row.key))))),
-            ("gym-log", AnyView(GymLogSetScreen(split: pull, slot: row, setNo: 2, route: .constant(.log(slot: row.key, setNo: 2))))),
-        ]
-        for (name, screen) in screens {
+        func write<V: View>(_ screen: V, _ name: String) {
             let view = screen.background(Tokens.Palette.dark.paper).environment(\.colorScheme, .dark)
                 .environment(model).modelContainer(model.container)
             assertRendered(Snapshot.write(view, name: name))
         }
+        func workout(_ split: GymSplit, _ spot: GymSpot) -> GymWorkoutScreen {
+            GymWorkoutScreen(split: split, spot: .constant(spot), close: {}, finish: {})
+        }
+        write(GymDayScreen(split: arms, picked: .constant(nil), open: { _ in }, train: {}, finish: {}), "gym-day")
+        write(workout(arms, GymSpot(slot: arms.slots[0].key, setNo: 1)), "gym-pair")
+        write(GymExerciseScreen(split: pull, slot: row, back: {}, open: { _ in }), "gym-exercise")
+        write(GymKeypad(field: .weight, start: 52.5, recent: [47.5, 50, 52.5], use: { _ in }), "gym-keypad")
+        write(GymSwapSheet(split: arms, slot: arms.slots[0], pick: { _ in }, skip: {}), "gym-swap")
+
+        model.gym.log(exercise: "Cable row", setNo: 1, reps: 10, weight: 52.5, split: "Pull")
+        let second = GymSpot(slot: row.key, setNo: 2)
+        write(workout(pull, second), "gym-set")
+        let next = try XCTUnwrap(model.gym.nextSet(at: second, in: pull))
+        model.rest.start(exercise: "Cable row", setNo: 1, next: "Set 2 of Cable row", set: next, planned: 90)
+        write(workout(pull, second), "gym-rest")
+        for setNo in 2...3 { model.gym.log(exercise: "Cable row", setNo: setNo, reps: 10, weight: 52.5, split: "Pull") }
+        write(GymDayScreen(split: pull, picked: .constant(nil), open: { _ in }, train: {}, finish: {}), "gym-running")
+        write(GymRecapScreen(split: pull, back: {}, done: {}), "gym-recap-early")
+        for slot in pull.slots.dropFirst() { model.gym.skip(slot, split: "Pull") }
+        write(GymRecapScreen(split: pull, back: {}, done: {}), "gym-recap")
         model.rest.stop()
     }
 
