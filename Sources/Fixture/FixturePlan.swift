@@ -62,6 +62,9 @@ enum FixturePlan {
             guard let base = data["base_version"] as? Int else { return .refused("missing base_version") }
             if base != version { return .refused("stale") }
         }
+        // As the server does: a later tick or untick elsewhere (`ticked_last`) stands.
+        if ["tick_step", "untick_step"].contains(type), (row["done_at"] is String) != (type == "tick_step"),
+           let last = row["ticked_last"] as? String, at < last { return .refused("older than current state") }
         var new: [String: Any]?
         switch type {
         case "wish_event":

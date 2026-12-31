@@ -645,6 +645,12 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(ActionQueue.noticeLine(type: "stop_timer", title: "", reason: "timer not found"),
                        "A timer change didn't count: timer not found")
         XCTAssertFalse(ActionQueue.noticeLine(type: "tick_block", title: "two\nlines", reason: "a\nb").contains("\n"))
+        XCTAssertEqual(ActionQueue.noticeLine(type: "start_timer", title: "Gym", reason: "not open"),
+                       "'Gym' was already ended somewhere else, so no timer is running on it.")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "extend_timer", title: nil, reason: "timer not running"),
+                       "That timer had already stopped somewhere else, so no time was added.")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "start_block", title: "Gym", reason: "older than current state"),
+                       "'Gym' was changed somewhere else after that, so it stays as it is there.")
     }
 
     // MARK: - 4. A relaunch with 3 actions queued

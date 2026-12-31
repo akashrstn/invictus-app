@@ -13,9 +13,9 @@ final class DayActionsUITests: XCTestCase {
         )).firstMatch
     }
 
-    private func wait(_ format: String, _ element: XCUIElement) {
+    private func wait(_ format: String, _ element: XCUIElement, timeout: TimeInterval = 20) {
         expectation(for: NSPredicate(format: format), evaluatedWith: element)
-        waitForExpectations(timeout: 20)
+        waitForExpectations(timeout: timeout)
     }
 
     /// Holds the row's words, not its circle.
@@ -85,10 +85,10 @@ final class DayActionsUITests: XCTestCase {
         delete.tap()
         wait("exists == false", renamed)
 
-        // Ticked and left alone, it goes by itself.
+        // Ticked and left alone, it goes by itself, once its Undo has: 20 seconds on the fixture.
         book.tap()
         wait("value == 'Done'", book)
-        wait("exists == false", book)
+        wait("exists == false", book, timeout: 45)
         TodayUITests.picture("day-actions")
     }
 }

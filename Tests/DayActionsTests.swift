@@ -75,6 +75,21 @@ final class DayActionsTests: XCTestCase {
         XCTAssertEqual(ids(tasks, day: day), ["b"])
     }
 
+    /// A sheet makes the messages wait: the ticked rows wait with their Undo, and then go together.
+    func testTickedRowsStayAsLongAsTheirUndo() {
+        let center = UndoCenter(lasts: .seconds(60))
+        func still(isBusy: Bool = false) -> Set<String> {
+            DayActions.stillHeld(["a", "b"], isBusy: isBusy) { center.toast(about: $0) != nil }
+        }
+        center.show("'a' is done.", about: "a") {}
+        center.cover("today", true)
+        XCTAssertEqual(still(), ["a", "b"])
+        center.clear()
+        XCTAssertEqual(still(isBusy: true), ["a", "b"], "he may be ticking the next")
+        center.show("Gym moved", about: "gym") {}
+        XCTAssertEqual(still(), [], "another thing's Undo holds nothing")
+    }
+
     func testTwoOfTheSameNameAreTwoRows() {
         let day = "2026-12-30"
         let rows = DayActions.rows([task("a", "Call Sam", due: day), task("b", "Call Sam", due: day)], day: day)

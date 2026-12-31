@@ -257,8 +257,8 @@ final class ActionQueue {
     private let context: ModelContext
     private let api: APIClient
     private let now: () -> Date
-    /// Called for each action the server applied (not a duplicate), with its answer: the undo
-    /// toast hangs off an add_capture's route (N6).
+    /// Called for each action the server applied, with its answer: the undo toast hangs off an
+    /// add_capture's route (N6). Of those whose first answer was lost, only the ones in `lateAnswers`.
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
     /// Called when the cached blocks changed here, not through a sync: a tick, a move, a new block or a
     /// day's times were queued, or one was refused and undone. The notifications and the widget hang off it.
@@ -338,6 +338,10 @@ final class ActionQueue {
     func pending() throws -> [QueuedAction] {
         try context.fetch(FetchDescriptor<QueuedAction>()).sorted { $0.order < $1.order }
     }
+
+    /// What their answer says still counts when it comes at the second try: the blocks a late wake sent on,
+    /// and that the server has the timer.
+    private static let lateAnswers: Set<String> = ["set_day_times", "start_timer"]
 
     private static let timerTypes: Set<String> = ["start_timer", "extend_timer", "stop_timer", "start_block", "tick_block",
                                                   "untick_block", "not_needed_block", "undo"]
@@ -559,6 +563,10 @@ final class ActionQueue {
             action.targetId = data["day"] as? String
             action.targetTitle = "your day" // in a sentence
             action.optimisticValue = "moved"
+        case "start_timer":
+            // Changes no row here; only so that a refusal can name its block.
+            action.targetKind = QueuedAction.targetNone
+            action.targetTitle = (data["block_id"] as? String).flatMap { id in (try? block(id))?.title }
         default:
             action.targetKind = QueuedAction.targetNone
         }
@@ -1095,7 +1103,8 @@ final class ActionQueue {
                     }
                     switch outcome {
                     case "applied", "duplicate":
-                        if outcome == "applied", let result = resultById[action.id] {
+                        let isLate = first == "applied" && ActionQueue.lateAnswers.contains(action.type)
+                        if outcome == "applied" || isLate, let result = resultById[action.id] {
                             onApplied?(action, result)
                         } else if first != "applied" {
                             // The first answer was lost, and it may have been a refusal.
@@ -1217,6 +1226,8 @@ final class ActionQueue {
         if type == "set_setting", title == OpenDay.settingKey { return reason == "day is past" }
         // Its undo has nothing to take back when the change itself was refused, which he has been told.
         if type == "undo" { return reason == "no such change" }
+        // More time for a timer whose start was refused, which he has been told.
+        if type == "extend_timer" { return reason == "no such timer" }
         guard type == "stop_timer" || type == "end_gym_session" else { return false }
         return ["older than current state", "no such timer", "no such session"].contains(reason ?? "") // not a label
     }
@@ -1259,15 +1270,26 @@ final class ActionQueue {
             default: break
             }
         }
-        if ["tick_task", "untick_task"].contains(type), reason == "older than current state" { // not a label
+        if type == "start_timer", reason == "not open" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That block" // in a sentence
+            return "\(name) was already ended somewhere else, so no timer is running on it."
+        }
+        if type == "extend_timer", reason == "timer not running" { // not a label
+            return "That timer had already stopped somewhere else, so no time was added."
+        }
+        if ["tick_task", "untick_task", "tick_step", "untick_step"].contains(type), reason == "older than current state" { // not a label
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
-            return type == "tick_task" ? "\(name) was opened again somewhere else after you ticked it, so it's still open."
+            return type.hasPrefix("tick_") ? "\(name) was opened again somewhere else after you ticked it, so it's still open."
                 : "\(name) was ticked somewhere else after you opened it again, so it's done."
         }
         if type == "edit_task" || PlannerRows.covers(type: type, data: [:]) {
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
             if reason == "stale" { return "\(name) had just been changed somewhere else, so it stays as it is there. Try yours again." }
             if reason?.hasPrefix("no such") == true { return "\(name) isn't in the planner any more, so nothing changed." }
+        }
+        if ["tick_block", "untick_block", "not_needed_block", "start_block"].contains(type), reason == "older than current state" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That block" // in a sentence
+            return "\(name) was changed somewhere else after that, so it stays as it is there."
         }
         if type == "untick_block", reason == "overlap" {
             return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was." // in a sentence

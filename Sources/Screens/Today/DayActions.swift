@@ -44,6 +44,12 @@ enum DayActions {
         return left.id < right.id
     }
 
+    /// The ticked rows that keep their place: all of them while he may still be ticking (`isBusy`) or while the
+    /// Undo of one is there, however long a sheet keeps that waiting. Then they go at once.
+    static func stillHeld(_ held: Set<String>, isBusy: Bool, hasUndo: (String) -> Bool) -> Set<String> {
+        isBusy || held.contains(where: hasUndo) ? held : []
+    }
+
     static func tag(_ day: String) -> String {
         guard let date = DayKey.date(day: day, hour: 12, minute: 0) else { return "From " + day }
         return "From " + LondonFormat.shortDay.string(from: date)

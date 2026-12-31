@@ -700,7 +700,10 @@ struct TodayView: View {
 
     /// Every missed block to the time it shows. The phone moves them at once; if the server refuses one, the
     /// queue puts it back and says so.
-    private func keep(_ entries: [ReplanPlanner.Entry], planner: ReplanPlanner) {
+    private func keep(_ offered: [ReplanPlanner.Entry], planner: ReplanPlanner) {
+        // Read fresh: a second tap can come before the page is drawn again.
+        let entries = ReplanPlanner.standing(offered, in: (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks)
+        guard ReplanPlanner.canConfirm(entries) else { return }
         // A time that has gone since the page was drawn: the page draws itself again within the minute.
         let minute = Date(timeIntervalSinceReferenceDate: (currentNow.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
         let isLate = entries.contains { if case let .slot(start, _) = $0.destination { return start < minute } else { return false } }

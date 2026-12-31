@@ -192,6 +192,16 @@ struct ReplanPlanner {
 
     // MARK: - What is sent
 
+    /// Those still true of the day as it is now: the block is planned, at the time it was missed at. A second
+    /// tap on Keep These Times, or one after a change from the laptop, sends nothing for the others.
+    static func standing(_ entries: [Entry], in blocks: [Block]) -> [Entry] {
+        entries.filter { entry in
+            blocks.contains {
+                $0.id == entry.id && $0.state == Block.statePlanned && $0.startAt == entry.item.startText && $0.endAt == entry.item.endText
+            }
+        }
+    }
+
     /// The changes, in the order the server needs them: blocks that go to another day first, so their time
     /// is free for the ones that move within this one.
     func drafts(_ entries: [Entry], newId: () -> String = { UUID().uuidString.lowercased() }) -> [ActionDraft] {

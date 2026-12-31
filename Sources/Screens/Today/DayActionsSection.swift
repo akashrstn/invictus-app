@@ -53,6 +53,7 @@ struct DayActionsSection: View {
         .onChange(of: typing) { old, new in
             if old == .add, new != .add { closeIfLeft() }
         }
+        .onChange(of: model.undo.toasts) { _, _ in letGoIfDone() }
         .onChange(of: day) { _, _ in
             held = []
             fresh = []
@@ -224,16 +225,22 @@ struct DayActionsSection: View {
         letGoLater()
     }
 
-    /// Once he has ticked nothing for as long as an Undo lasts, the ticked ones go, all at once: a row
-    /// never moves up under a finger that is ticking the next.
+    /// Once he has ticked nothing for as long as an Undo lasts, and no Undo of theirs is left, the ticked ones
+    /// go, all at once: a row never moves up under a finger that is ticking the next.
     private func letGoLater() {
         letGo?.cancel()
         let lasts: Duration = UIAccessibility.isVoiceOverRunning ? .seconds(20) : .seconds(6)
         letGo = Task { @MainActor in
             try? await Task.sleep(for: lasts)
             guard !Task.isCancelled else { return }
-            withAnimation(Motion.state(reduceMotion)) { held = [] }
+            letGo = nil
+            letGoIfDone()
         }
+    }
+
+    private func letGoIfDone() {
+        let still = DayActions.stillHeld(held, isBusy: letGo != nil) { model.undo.toast(about: $0) != nil }
+        if still != held { withAnimation(Motion.state(reduceMotion)) { held = still } }
     }
 
     private func startEdit(_ row: DayActionRow) {
