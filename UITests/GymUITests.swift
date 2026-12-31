@@ -161,6 +161,8 @@ final class GymUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertTrue(row.label.contains("Last Time 10, 10, 10 at 50 kg"), row.label)
         press(app.buttons["gym.start"], in: app)
+        // Push is still running: he is asked once.
+        press(app.buttons["Finish and Start"].firstMatch, in: app)
         waitForValue("52.5", of: app.buttons["gym.weight.value"])
         save(in: app)
         press(app.buttons["gym.log.back"], in: app)

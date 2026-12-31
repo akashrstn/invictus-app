@@ -72,7 +72,8 @@ enum GymPlan {
         guard let high = slot.repsHigh, slot.given, atTop.count >= slot.plannedSets, atTop.allSatisfy({ $0.reps >= high }) else {
             return NextTime(weight: top, reps: slot.repsHigh, goesUp: false)
         }
-        if top == nil && !exercise.takesWeight { return NextTime(weight: nil, reps: high, goesUp: false) }
+        // From no weight only a belt lift goes up. A machine logged without one has a weight he did not give.
+        if top == nil && !(exercise.isBodyweight && exercise.takesWeight) { return NextTime(weight: nil, reps: high, goesUp: false) }
         return NextTime(weight: ((top ?? 0) + exercise.step).rounded(toPlaces: 2), reps: slot.repsLow ?? high, goesUp: true)
     }
 

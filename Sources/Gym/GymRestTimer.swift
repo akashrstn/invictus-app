@@ -14,6 +14,8 @@ struct GymRest: Codable, Equatable {
     var set: GymNextSet? = nil
     /// The length his plan gives. Changing it is for this rest only: the plan counts again next time.
     var isPlanned: Bool? = nil
+    /// The set he rests from.
+    var from: GymSpot? = nil
 
     var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(seconds)) }
 
@@ -37,6 +39,7 @@ final class GymRestTimer {
     static let restKey = "gym.rest"
     static let lengthsKey = "gym.rest.lengths"
     nonisolated static let endNotificationId = "gym.rest.end"
+    nonisolated static let opensGym = "gym"
     /// Two minutes until he changes it.
     static let usual = 120
     static let step = 15
@@ -74,11 +77,11 @@ final class GymRestTimer {
 
     /// A set was saved. `next` nil: nothing is left to rest for. `planned` is the rest his plan gives,
     /// 0 for none; nil when it does not say, and then the length he last gave this exercise counts.
-    func start(exercise: String, setNo: Int, next: String?, set: GymNextSet? = nil, planned: Int? = nil) {
+    func start(exercise: String, setNo: Int, next: String?, set: GymNextSet? = nil, planned: Int? = nil, from: GymSpot? = nil) {
         guard let next, planned != 0 else { return stop() }
         clearDelivered()
         rest = GymRest(exercise: exercise, setNo: setNo, next: next, startedAt: now(),
-                       seconds: planned ?? length(for: exercise), set: set, isPlanned: planned == nil ? nil : true)
+                       seconds: planned ?? length(for: exercise), set: set, isPlanned: planned == nil ? nil : true, from: from)
         save()
         scheduleEnd()
     }
@@ -159,6 +162,7 @@ final class GymRestTimer {
         let message = UNMutableNotificationContent()
         message.body = "Rest Is Over. Next: \(rest.next)"
         message.sound = UNNotificationSound.default
+        message.userInfo = ["open": GymRestTimer.opensGym]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: GymRestTimer.endNotificationId, content: message, trigger: trigger)) { _ in }

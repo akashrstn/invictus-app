@@ -41,6 +41,8 @@ struct GymView: View {
     @State private var page: String?
     /// The set the workout is on; nil when it is not open.
     @State private var spot: GymSpot?
+    /// The set he wants to open on this split while another split's workout runs, until he says so.
+    @State private var waiting: GymSpot?
     /// The page that sums the workout up.
     @State private var isSummingUp = false
 
@@ -56,7 +58,7 @@ struct GymView: View {
                     .covered(page != nil || spot != nil || isSummingUp)
                 if let page, let slot = split.slots.first(where: { $0.key == page }) {
                     GymExerciseScreen(split: split, slot: slot, back: { animate { self.page = nil } },
-                                      open: { setNo in animate { spot = GymSpot(slot: slot.key, setNo: setNo) } })
+                                      open: { setNo in open(GymSpot(slot: slot.key, setNo: setNo), on: split) })
                         .pushedScreen(paper: Tokens.Palette.dark.paper, isTop: spot == nil && !isSummingUp) { self.page = nil }
                         .covered(spot != nil || isSummingUp)
                         .id(slot.key)
@@ -100,6 +102,24 @@ struct GymView: View {
         }
         // A tap when the rest ends with the app open; the notification adds its sound, and covers a locked phone.
         .task(id: model.rest.rest?.endsAt) { await restEnds() }
+        // The rest leads to what comes next now: he may have put a set right, swapped, skipped or paired since.
+        .onChange(of: restLeadsTo(gym)) { _, next in
+            guard let rest = model.rest.rest, rest.from != nil else { return }
+            // What was left is now skipped or done: nothing to rest for.
+            guard let next else { return model.rest.stop() }
+            if rest.set == next { return }
+            model.rest.setNext(GymView.words(next, after: model.rest.rest?.exercise), set: next)
+        }
+        .confirmationDialog("Finish \(gym.session?.split ?? "") and Start \(currentSplit(gym)?.name ?? "")?",
+                            isPresented: Binding(get: { waiting != nil }, set: { if !$0 { waiting = nil } }), titleVisibility: .visible,
+                            presenting: waiting) { next in
+            Button("Finish and Start") {
+                model.rest.stop()
+                if let split = currentSplit(gym) { begin(next, on: split) }
+            }
+        } message: { _ in
+            Text("Every set you logged is kept.")
+        }
         // Log Set on the card: straight to that set.
         .onChange(of: model.gymRequest, initial: true) { _, set in
             guard let set else { return }
@@ -134,15 +154,43 @@ struct GymView: View {
             animate { isSummingUp = true }
             return
         }
-        if !gym.isTraining(split) { gym.start(split: split.name) }
+        if gym.isBusyElsewhere(than: split.name) != nil { waiting = next } else { begin(next, on: split) }
+    }
+
+    private func begin(_ next: GymSpot, on split: GymSplit) {
+        if !model.gym.isTraining(split) { model.gym.start(split: split.name) }
         Haptics.play(.start)
         animate { spot = next }
     }
 
+    /// One set from the exercise's page. It starts nothing until it is saved.
+    private func open(_ next: GymSpot, on split: GymSplit) {
+        if model.gym.isBusyElsewhere(than: split.name) != nil, !model.gym.loggedSets(chosen(next, split), split: split.name).contains(where: { $0.setNo == next.setNo }) {
+            waiting = next
+        } else {
+            animate { spot = next }
+        }
+    }
+
+    private func chosen(_ spot: GymSpot, _ split: GymSplit) -> String {
+        split.slots.first { $0.key == spot.slot }.map { model.gym.chosen($0) } ?? ""
+    }
+
+    private func restLeadsTo(_ gym: GymStore) -> GymNextSet? {
+        guard let rest = model.rest.rest, let from = rest.from, let split = gym.payload.split(named: rest.set?.split),
+              let next = gym.nextSpot(after: from, in: split) else { return nil }
+        return gym.nextSet(at: next, in: split)
+    }
+
+    /// "Set 2 of Cable row", or the next exercise's name.
+    static func words(_ set: GymNextSet, after exercise: String?) -> String {
+        set.exercise == exercise ? "Set \(set.setNo) of \(set.exercise)" : set.exercise
+    }
+
     /// The set the rest under way leads to.
     private func resting(in split: GymSplit) -> GymSpot? {
-        guard let set = model.rest.rest?.set, set.split == split.name, split.slots.contains(where: { $0.key == set.slot }) else { return nil }
-        return GymSpot(slot: set.slot, setNo: set.setNo)
+        guard let rest = model.rest.rest, rest.set?.split == split.name, let from = rest.from else { return nil }
+        return model.gym.nextSpot(after: from, in: split)
     }
 
     private func restEnds() async {

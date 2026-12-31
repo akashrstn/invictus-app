@@ -222,6 +222,7 @@ struct TabShell: View {
                 .environment(model)
                 .presentationDragIndicator(.visible)
         }
+        .onChange(of: selection, initial: true) { _, tab in NotificationResponder.shared.isGymInFront = tab == .gym }
         // Log Set on the card. The Gym tab takes the request from there.
         .onChange(of: model.gymRequest != nil, initial: true) { _, asked in
             if asked { selection = .gym }

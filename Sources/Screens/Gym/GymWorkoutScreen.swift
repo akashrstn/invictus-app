@@ -58,7 +58,7 @@ struct GymWorkoutScreen: View {
             VStack(spacing: Tokens.Space.s3) {
                 header(accent: accent)
                 if let rest = restShowing {
-                    GymRestView(rest: rest, saved: saved, accent: accent,
+                    GymRestView(rest: rest, saved: saved ?? lastSaved(rest), accent: accent,
                                 change: { spot = $0 }, skip: { model.rest.stop() })
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 } else {
@@ -74,6 +74,12 @@ struct GymWorkoutScreen: View {
             .animation(Motion.state(reduceMotion), value: restShowing?.startedAt)
             .animation(Motion.state(reduceMotion), value: spot)
             .task(id: model.rest.rest?.endsAt) { await waitForRest() }
+            // The rest now leads to another set: this screen with it, if it was on that rest.
+            .onChange(of: model.rest.rest?.set) { old, new in
+                if let old, let new, new.split == split.name, old.slot == spot.slot, old.setNo == spot.setNo {
+                    spot = GymSpot(slot: new.slot, setNo: new.setNo)
+                }
+            }
             // The phone stays awake: he looks at it between sets, with chalk on his hands.
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
@@ -114,6 +120,16 @@ struct GymWorkoutScreen: View {
         if left > 0 { try? await Task.sleep(for: .seconds(left)) }
         if Task.isCancelled { return }
         endedRest = rest.endsAt
+        if left > 0 { say("Rest over. Set \(spot.setNo) of \(now.exercise).") } // spoken
+    }
+
+    /// The screen has changed by itself: VoiceOver says to what.
+    private func say(_ line: String) { AccessibilityNotification.Announcement(line).post() }
+
+    /// After the screen was closed in the middle of a rest: the set it came from, still to put right.
+    private func lastSaved(_ rest: GymRest) -> GymSaved? {
+        guard let from = rest.from, let set = model.gym.loggedSets(rest.exercise, split: split.name).first(where: { $0.setNo == from.setNo }) else { return nil }
+        return GymSaved(spot: from, line: GymFormat.lift(set.reps, set.weight, unit: model.gym.exercise(rest.exercise).unit), isBest: false)
     }
 
     // MARK: - The top
@@ -133,7 +149,7 @@ struct GymWorkoutScreen: View {
                 .accessibilityLabel("Back to the day")
                 .accessibilityIdentifier("gym.log.back")
                 Spacer()
-                if restShowing == nil, let rest = model.rest.rest, let set = rest.set, !rest.isOver(at: AppClock.now()) {
+                if restShowing == nil, let rest = model.rest.rest, let set = rest.set, set.split == split.name, !rest.isOver(at: AppClock.now()) {
                     Button { spot = GymSpot(slot: set.slot, setNo: set.setNo) } label: {
                         GymRestLeft()
                             .padding(.horizontal, Tokens.Space.s4)
@@ -313,6 +329,8 @@ struct GymWorkoutScreen: View {
         let gym = model.gym
         let set = GymSet(reps: Int(reps), weight: weight > 0 ? weight : nil)
         let corrects = gym.loggedSets(name, split: split.name).contains { $0.setNo == spot.setNo }
+        // Finished a moment ago, and on again: the same workout.
+        if !corrects { gym.reopen(split: split.name) }
         let best = gym.isBest(set, exercise: name, setNo: spot.setNo, split: split.name)
         if gym.isSkipped(slot, split: split.name) { gym.skip(slot, split: split.name, false) }
         gym.log(exercise: name, setNo: spot.setNo, reps: set.reps, weight: set.weight, split: split.name,
@@ -333,13 +351,17 @@ struct GymWorkoutScreen: View {
         }
         guard let next = gym.nextSpot(after: done, in: split) else {
             model.rest.stop()
+            // Nothing is left, so the clock stops here, also if he puts the phone away now. Past midnight an
+            // ended workout belongs to yesterday and would leave the summary empty: there his button ends it.
+            if gym.isTraining(split), gym.session?.day == gym.today { gym.end() }
             finish()
             return
         }
+        say("\(saved?.line ?? "Saved"). Next, set \(next.setNo).") // spoken
         if startsRest, gym.isTraining(split), let set = gym.nextSet(at: next, in: split) {
             model.rest.start(exercise: name, setNo: done.setNo,
-                             next: set.exercise == name ? "Set \(set.setNo) of \(name)" : set.exercise,
-                             set: set, planned: gym.rest(after: done, before: next, in: split))
+                             next: GymView.words(set, after: name),
+                             set: set, planned: gym.rest(after: done, before: next, in: split), from: done)
         }
         spot = next
     }

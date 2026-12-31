@@ -582,11 +582,11 @@ final class GymTests: XCTestCase {
         let slot = try split(payload, "Push").slots[0]
         XCTAssertEqual(gym.startValues(for: slot, setNo: 1, split: "Push"), GymSet(reps: 5, weight: 60))
         gym.log(exercise: "Barbell floor press", setNo: 1, reps: 6, weight: 61.25, split: "Push")
-        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 5, weight: 61.25))
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 6, weight: 61.25), "as the set before, whatever a sync works out")
         XCTAssertEqual(gym.startValues(for: slot, setNo: 1, split: "Push"), GymSet(reps: 6, weight: 61.25))
         // Without a weight stays without one.
         gym.log(exercise: "Barbell floor press", setNo: 1, reps: 6, weight: nil, split: "Push")
-        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 5, weight: nil))
+        XCTAssertEqual(gym.startValues(for: slot, setNo: 2, split: "Push"), GymSet(reps: 6, weight: nil))
     }
 
     // MARK: - The order of the day, 31 Dec
@@ -668,6 +668,59 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(again.nextSpot(in: arms), GymSpot(slot: "Cable curl", setNo: 1))
     }
 
+    /// Finish, then on again: one workout, with its clock and its sets together.
+    func testGoingOnAfterFinishIsTheSameWorkout() throws {
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-13T12:00:00Z"))
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.serverUpdate(payload)
+        var sent: [String] = []
+        gym.perform = { sent.append($0.type) }
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        let id = gym.session?.id
+        gym.end()
+        clock.now = clock.now.addingTimeInterval(600)
+        XCTAssertEqual(gym.start(split: "Push"), id)
+        XCTAssertTrue(gym.isRunning)
+        XCTAssertEqual(sent, ["start_gym_session", "log_set", "end_gym_session"], "the server reopens it with the next set")
+        gym.end()
+        clock.now = clock.now.addingTimeInterval(4 * 3600)
+        XCTAssertNotEqual(gym.start(split: "Push"), id, "hours later is another workout")
+    }
+
+    func testCarryingOnGoesFromTheLastSetAndASwapLosesNothing() throws {
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil)
+        gym.serverUpdate(payload)
+        let push = try split(payload, "Push")
+        gym.log(exercise: "Cable pushdown", setNo: 1, reps: 10, weight: 25, split: "Push")
+        XCTAssertEqual(gym.nextSpot(in: push), GymSpot(slot: "Cable pushdown", setNo: 2), "not back to the top of the day")
+        gym.log(exercise: "Machine incline press", setNo: 1, reps: 10, weight: 45, split: "Push")
+        gym.swap(slot: push.slots[1], to: "Dumbbell incline press", split: "Push")
+        XCTAssertEqual(gym.setCount(push).done, 2)
+        XCTAssertEqual(gym.setCount(push).all, 10)
+        XCTAssertEqual(GymRecapScreen.rows(push, gym: gym).map(\.name), ["Cable pushdown", "Machine incline press"])
+        XCTAssertEqual(gym.isBusyElsewhere(than: "Pull"), "Push")
+        XCTAssertNil(gym.isBusyElsewhere(than: "Push"))
+    }
+
+    func testMarksLastPastMidnightWhileHeTrains() throws {
+        let clock = GymTestClock()
+        clock.now = try XCTUnwrap(ISOTime.parse("2027-01-13T23:50:00Z"))
+        let payload = try fixturePayload()
+        let gym = GymStore(container: nil, now: { clock.now })
+        gym.serverUpdate(payload)
+        let push = try split(payload, "Push")
+        gym.log(exercise: "Barbell floor press", setNo: 1, reps: 5, weight: 60, split: "Push")
+        gym.skip(push.slots[1], split: "Push")
+        clock.now = clock.now.addingTimeInterval(20 * 60)
+        XCTAssertTrue(gym.isSkipped(push.slots[1], split: "Push"))
+        gym.end()
+        clock.now = clock.now.addingTimeInterval(24 * 3600)
+        XCTAssertFalse(gym.isSkipped(push.slots[1], split: "Push"))
+    }
+
     func testATakenMachineSwapsForTheSameMuscle() throws {
         let payload = try fixturePayload()
         let gym = GymStore(container: nil)
@@ -688,6 +741,10 @@ final class GymTests: XCTestCase {
         XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: press, sets: sets((8, 24), (7, 24))), .init(weight: 24, reps: 8, goesUp: false))
         XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: press, sets: sets((8, 24))), .init(weight: 24, reps: 8, goesUp: false))
         XCTAssertNil(GymPlan.nextTime(slot: slot, exercise: press, sets: []))
+        let machine = GymExercise(name: "a", equipment: "Machine")
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: machine, sets: sets((8, nil), (8, nil)))?.goesUp, false, "a weight he did not give")
+        let belt = GymExercise(name: "a", equipment: "Bodyweight + weight", step: 1.25)
+        XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: belt, sets: sets((8, nil), (8, nil)))?.weight, 1.25)
         let raise = GymExercise(name: "a", equipment: "Bodyweight")
         XCTAssertEqual(GymPlan.nextTime(slot: slot, exercise: raise, sets: sets((8, nil), (8, nil)))?.goesUp, false)
     }

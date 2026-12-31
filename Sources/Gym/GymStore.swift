@@ -212,7 +212,7 @@ final class GymStore {
 
     // MARK: - The order of the day
 
-    /// The set to do after `spot`, or the first one left; nil when the day is done.
+    /// The set to do after `spot`, or after the last one he did; nil when the day is done.
     func nextSpot(after spot: GymSpot? = nil, in split: GymSplit) -> GymSpot? {
         let sessions = shownSessions
         var done: Set<GymSpot> = []
@@ -225,7 +225,25 @@ final class GymStore {
                 }
             }
         }
-        return GymPlan.next(after: spot, in: split, paired: { isPaired($0, split: split.name) }, isDone: { done.contains($0) })
+        return GymPlan.next(after: spot ?? lastSpot(in: split, sessions), in: split, paired: { isPaired($0, split: split.name) }, isDone: { done.contains($0) })
+    }
+
+    /// Where he was, so carrying on later goes on from there, whatever order he took the day in.
+    private func lastSpot(in split: GymSplit, _ sessions: [LocalGymSession]) -> GymSpot? {
+        guard let last = sessions.filter({ $0.split == split.name }).flatMap(\.sets).max(by: { $0.at < $1.at }),
+              let slot = split.slots.first(where: { chosen($0, in: sessions) == last.exercise }) else { return nil }
+        return GymSpot(slot: slot.key, setNo: last.setNo)
+    }
+
+    /// Exercises with sets on this split that he has since swapped for another.
+    func swappedAway(_ split: GymSplit) -> [String] {
+        let sessions = shownSessions
+        let shown = Set(split.slots.map { chosen($0, in: sessions) })
+        var names: [String] = []
+        for set in sessions.filter({ $0.split == split.name }).flatMap(\.sets) where !shown.contains(set.exercise) && !names.contains(set.exercise) {
+            names.append(set.exercise)
+        }
+        return names
     }
 
     /// Seconds between two sets by his note: 0 to go straight on, nil when it does not say.
@@ -240,7 +258,11 @@ final class GymStore {
         return GymSpot(slot: slot.key, setNo: (1...slot.plannedSets).first { !done.contains($0) } ?? 1)
     }
 
-    func setCount(_ split: GymSplit) -> (done: Int, all: Int) { setCount(split.slots, split: split.name) }
+    func setCount(_ split: GymSplit) -> (done: Int, all: Int) {
+        let count = setCount(split.slots, split: split.name)
+        let more = swappedAway(split).reduce(0) { $0 + loggedSets($1, split: split.name).count }
+        return (count.done + more, count.all + more)
+    }
 
     func setCount(_ slots: [GymSlot], split: String) -> (done: Int, all: Int) {
         let sessions = shownSessions
@@ -254,12 +276,18 @@ final class GymStore {
     }
 
     private func mark(_ set: KeyPath<GymMarks, Set<String>>, _ key: String) -> Bool {
-        guard let marks, marks.day == today else { return false }
+        guard let marks, marks.day == markDay else { return false }
         return marks[keyPath: set].contains(key)
     }
 
+    /// A workout that runs past midnight keeps its marks.
+    private var markDay: String {
+        if let session, session.isRunning { return session.day }
+        return today
+    }
+
     private func setMark(_ set: WritableKeyPath<GymMarks, Set<String>>, _ key: String, _ on: Bool) {
-        var now = marks?.day == today ? marks! : GymMarks(day: today)
+        var now = marks?.day == markDay ? marks! : GymMarks(day: markDay)
         if on { now[keyPath: set].insert(key) } else { now[keyPath: set].remove(key) }
         marks = now
         save()
@@ -363,16 +391,18 @@ final class GymStore {
 
     /// What a set starts on, so that most sets need only Save: the set as logged; else the weight of
     /// the set just done (he keeps it loaded); else what to lift today. The reps are last time's for the
-    /// same set at the same weight, else the target's.
+    /// same set at the same weight, else those of the set just done, else the target's. Not the target's in
+    /// the middle of an exercise: a sync works them out again from the sets he has done.
     func startValues(for slot: GymSlot, setNo: Int, split: String) -> GymSet {
         let name = chosen(slot)
         let logged = loggedSets(name, split: split)
         if let done = logged.first(where: { $0.setNo == setNo }) { return GymSet(reps: done.reps, weight: done.weight) }
         let aim = target(for: slot, exercise: name)
-        let weight = logged.last(where: { $0.setNo < setNo }).map(\.weight) ?? aim.weight
+        let previous = logged.last { $0.setNo < setNo }
+        let weight = previous.map(\.weight) ?? aim.weight
         let before = lastTime(name)?.sets.first { $0.setNo == setNo }
         if let before, before.weight == weight { return GymSet(reps: before.reps, weight: weight) }
-        return GymSet(reps: aim.reps, weight: weight)
+        return GymSet(reps: previous?.reps ?? aim.reps, weight: weight)
     }
 
     /// The weights he has used on it lately, lightest first, and today's: one tap each on the keypad.
@@ -414,6 +444,7 @@ final class GymStore {
             if running.split == split { return running.id }
             end()
         }
+        if let again = reopen(split: split) { return again }
         // The session this one replaces keeps showing on its own split for the rest of the day.
         if let previous = session {
             earlier.removeAll { $0.id == previous.id }
@@ -425,6 +456,23 @@ final class GymStore {
                                  endedAt: nil, sets: [], choices: [:]))
         perform?(.startGymSession(id: id, split: split))
         return id
+    }
+
+    /// He finished, then went on: the same workout, not a second one. The server does the same when the
+    /// next set reaches it (src/actions/log-set.js), up to three hours later.
+    @discardableResult
+    func reopen(split: String) -> String? {
+        guard var last = session, last.split == split, last.day == today, let ended = last.endedAt,
+              now().timeIntervalSince(ended) < 3 * 3600 else { return nil }
+        last.endedAt = nil
+        setLocal(last)
+        return last.id
+    }
+
+    /// The workout running on another split, with sets in it.
+    func isBusyElsewhere(than split: String) -> String? {
+        guard let session, session.isRunning, session.split != split, !session.sets.isEmpty else { return nil }
+        return session.split
     }
 
     /// Logs (or corrects) set `setNo` of an exercise: in today's session on `split`, also after
