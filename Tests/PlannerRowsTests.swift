@@ -72,6 +72,24 @@ final class PlannerRowsTests: XCTestCase {
         XCTAssertEqual(rows.toWish(on: "2027-12-29").count, 1, "next year it asks again")
     }
 
+    /// 31 Dec 2026, 02:07: a birthday that day was not on Today until 04:00, when his own day turns over.
+    func testABirthdayBeginsAtMidnight() throws {
+        var rows = PlannerRows()
+        rows.events["a"] = event("a", "Maya Hill's Birthday", kind: "special", day: "2000-12-31", recur: "yearly")
+        func names(_ time: String) throws -> [String] {
+            rows.toWish(on: DayKey.dateKey(for: try XCTUnwrap(ISOTime.parse(time)))).map(\.name)
+        }
+        XCTAssertEqual(try names("2026-12-30T23:59:00Z"), [])
+        XCTAssertEqual(try names("2026-12-31T00:00:00Z"), ["Maya Hill"])
+        XCTAssertEqual(try names("2026-12-31T02:07:00Z"), ["Maya Hill"])
+        XCTAssertEqual(try names("2026-12-31T23:59:00Z"), ["Maya Hill"])
+        XCTAssertEqual(try names("2027-01-01T00:00:00Z"), [])
+        let small = try XCTUnwrap(ISOTime.parse("2026-12-31T02:07:00Z"))
+        XCTAssertEqual(DayKey.key(for: small), "2026-12-30", "his own day still runs to 04:00")
+        // Summer time: 23:30 UTC is half past midnight in London.
+        XCTAssertEqual(DayKey.dateKey(for: try XCTUnwrap(ISOTime.parse("2027-06-05T23:30:00Z"))), "2027-06-06")
+    }
+
     func testDotsKeepAWeekApart() {
         let gap = 7.0 / 365
         let placed = SpecialDay.spread([0.5, 0.501, 0.502, 0.9])

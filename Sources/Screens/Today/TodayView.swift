@@ -239,7 +239,7 @@ struct TodayView: View {
                 header(dayKey: dayKey, clockDay: clockDay, warning: model.signatureClock?.isWarning(now: now) ?? false,
                        offersNight: offersNight)
                 status
-                wishes(clockDay)
+                wishes(DayKey.dateKey(for: now))
                 sentOnCard(clockDay)
                 if let banner = bannerText(dayKey: dayKey) {
                     BannerCard(text: banner)
@@ -368,10 +368,10 @@ struct TodayView: View {
         }
     }
 
-    /// A birthday on the day by the clock: one card each, until he swipes it off.
+    /// A birthday, from midnight to midnight: one card each, until he swipes it off.
     @ViewBuilder
-    private func wishes(_ clockDay: String) -> some View {
-        ForEach(model.planner?.rows.toWish(on: clockDay) ?? []) { special in
+    private func wishes(_ date: String) -> some View {
+        ForEach(model.planner?.rows.toWish(on: date) ?? []) { special in
             WishCard(special: special, onOpen: {
                 youStart = .specialDays
                 showingYou = true
@@ -1109,7 +1109,7 @@ struct TodayView: View {
         let key = "banner." + dayKey
         if let value = settings.first(where: { $0.key == key })?.value, !value.isEmpty { return value }
         // A birthday has its own card, and stays gone once he has swiped it off.
-        if dayKey == DayKey.key(for: currentNow), model.planner?.rows.events(on: dayKey).contains(where: \.isSpecial) == true { return nil }
+        if [DayKey.key(for: currentNow), DayKey.dateKey(for: currentNow)].contains(dayKey), model.planner?.rows.events(on: dayKey).contains(where: \.isSpecial) == true { return nil }
         // The engine already holds the decoded night feed; no JSON decode on every render.
         let night = model.engine?.night ?? .empty
         return TodayView.specialBanner(night: night, dayKey: dayKey)

@@ -166,7 +166,13 @@ enum DayKey {
         if calendar.component(.hour, from: date) < 4 {
             moment = calendar.date(byAdding: .day, value: -1, to: date) ?? date
         }
-        let parts = calendar.dateComponents([.year, .month, .day], from: moment)
+        return dateKey(for: moment)
+    }
+
+    /// The date on the London calendar, which turns over at midnight. For birthdays: at 02:00 it is already
+    /// theirs, though his own day still has two hours to go.
+    static func dateKey(for date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return "\(parts.year ?? 0)-\(twoDigits(parts.month ?? 0))-\(twoDigits(parts.day ?? 0))"
     }
 
