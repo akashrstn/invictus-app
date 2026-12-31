@@ -142,6 +142,17 @@ final class ActionOrderTests: XCTestCase {
 
     // MARK: - P1: order
 
+    func testTheUndoOfNotNeededSendsTheTimerWithItsBlock() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.startTimer(id: "t1", blockId: "b1"))
+        try engine.queue.enqueue(.startBlock("b1"))
+        try engine.queue.enqueue(.startTimer(id: "t2", blockId: "b2"))
+        try engine.queue.enqueue(.startBlock("b1"))
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches.first, ["start_timer", "start_block", "start_timer"], "another block's start waits")
+    }
+
     func testALaterActionWaitsWhenTheEarlierOneInTheSameFlushErrors() async throws {
         let engine = try makeEngine()
         await engine.syncNow()

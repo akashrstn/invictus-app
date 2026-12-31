@@ -103,6 +103,8 @@ struct DayActionDraft: Equatable {
 /// The row whose words he is changing.
 struct DayActionEdit: Equatable {
     let id: String
+    /// The words as they were when he opened it.
+    let opened: String
     var words: String
     var problem: String?
 }

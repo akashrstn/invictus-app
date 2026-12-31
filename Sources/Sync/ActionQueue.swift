@@ -1035,7 +1035,11 @@ final class ActionQueue {
         var stuckKeys = Set<String>()
         for action in try pending() {
             let waits = ActionQueue.waitKeys(of: action), holds = ActionQueue.holdKeys(of: action)
-            let mustWait = !heldKeys.isDisjoint(with: waits)
+            // The Undo of Not Needed: the server takes a timer on a block that is off the day only when the
+            // block's own start is in the same request.
+            let isLed = action.type == "start_block" && batch.last?.type == "start_timer"
+                && batch.last?.dataObject["block_id"] as? String == action.dataObject["block_id"] as? String
+            let mustWait = (!isLed && !heldKeys.isDisjoint(with: waits))
                 || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
                 || (roomWaits && ActionQueue.needsRoom.contains(action.type))
             let isStuck = (action.errorAnswers ?? 0) >= ActionQueue.stuckAfter || !stuckKeys.isDisjoint(with: waits)

@@ -22,7 +22,16 @@ final class DayActionsUITests: XCTestCase {
 
     /// Holds the row's words, not its circle.
     private func hold(_ row: XCUIElement) {
-        row.coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.5)).press(forDuration: 1.2)
+        words(of: row).press(forDuration: 1.2)
+    }
+
+    /// The row is one element, its circle at the left end: a plain `tap()` lands on the words.
+    private func press(_ row: XCUIElement) {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 27, dy: 0)).tap()
+    }
+
+    private func words(of row: XCUIElement) -> XCUICoordinate {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     }
 
     func testAddTickUndoEditAndDelete() {
@@ -67,15 +76,13 @@ final class DayActionsUITests: XCTestCase {
         let sam = tick("Call Sam", in: app)
         TodayUITests.scrollTo(sam, in: app)
         TodayUITests.picture("day-actions-open")
-        sam.tap()
+        press(sam)
         wait("value == 'Done'", sam)
+        TodayUITests.picture("day-actions-ticked")
         app.buttons["undo.toast.action"].tap()
         wait("value == 'Not Done'", sam)
 
-        hold(sam)
-        let edit = app.buttons["Edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 20))
-        edit.tap()
+        words(of: sam).tap()
         let name = app.textFields["dayactions.edit.field"]
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         wait("hasKeyboardFocus == true", name)
@@ -90,7 +97,7 @@ final class DayActionsUITests: XCTestCase {
         wait("exists == false", renamed)
 
         // Ticked and left alone, it goes by itself, once its Undo has: 20 seconds on the fixture.
-        book.tap()
+        press(book)
         wait("value == 'Done'", book)
         wait("exists == false", book, timeout: 45)
         TodayUITests.picture("day-actions")

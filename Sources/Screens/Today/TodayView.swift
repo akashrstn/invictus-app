@@ -264,7 +264,8 @@ struct TodayView: View {
                 } else if let back {
                     WelcomeBackCard(back: back, today: clockDay,
                                     onStart: { item in
-                                        guard let engine = model.engine else { return }
+                                        // A second tap before the card has gone would place it twice.
+                                        guard backAwayDay != dayKey, let engine = model.engine else { return }
                                         backAwayDay = dayKey
                                         model.startTimer(blockId: engine.putNow(item, in: back, now: currentNow))
                                     },

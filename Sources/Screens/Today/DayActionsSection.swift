@@ -54,6 +54,9 @@ struct DayActionsSection: View {
             if old == .add, new != .add { closeIfLeft() }
         }
         .onChange(of: model.undo.toasts) { _, _ in letGoIfDone() }
+        .onChange(of: edit.map { edit in all.contains { $0.id == edit.id } }) { _, isThere in
+            if isThere == false { keepWords() }
+        }
         .onChange(of: day) { _, _ in
             held = []
             fresh = []
@@ -246,7 +249,7 @@ struct DayActionsSection: View {
     private func startEdit(_ row: DayActionRow) {
         // The words of the one he was on are kept first.
         if edit != nil, !saveEdit() { return }
-        edit = DayActionEdit(id: row.id, words: row.title)
+        edit = DayActionEdit(id: row.id, opened: row.title, words: row.title)
         focus(.edit)
     }
 
@@ -270,6 +273,17 @@ struct DayActionsSection: View {
         }
         closeEdit()
         return true
+    }
+
+    /// The row he was renaming was deleted or moved off today elsewhere: new words go to the add field.
+    private func keepWords() {
+        guard let gone = edit else { return }
+        let was = tasks.first { $0.id == gone.id }?.title
+        closeEdit()
+        guard gone.words != gone.opened, gone.words != was, !SmallTaskRules.cleanTitle(gone.words).isEmpty else { return }
+        draft.words = SmallTaskRules.limited(draft.isEmpty ? gone.words : draft.words + " " + gone.words)
+        draft.isOpen = true
+        failed("\(PlannerWords.quoted(gone.opened)) was taken off today somewhere else. Your words are under Add to Today.")
     }
 
     private func closeEdit() {
@@ -311,7 +325,7 @@ struct DayActionsSection: View {
     }
 }
 
-/// One row: the circle, the words, and where it is from. VoiceOver reads the circle as the whole row.
+/// One row: the circle ticks, a tap on the words changes them, and a hold gives the rest. VoiceOver reads the circle as the whole row.
 private struct DayActionLine: View {
     let row: DayActionRow
     let onTick: () -> Void
@@ -330,9 +344,14 @@ private struct DayActionLine: View {
     var body: some View {
         HStack(alignment: .center, spacing: Tokens.Space.s3) {
             circle
-            words
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                words
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: Tokens.Size.control)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onEdit)
+            .accessibilityHidden(true)
         }
         .padding(.trailing, Tokens.Space.s4)
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
