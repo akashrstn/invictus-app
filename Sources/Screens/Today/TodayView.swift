@@ -264,7 +264,8 @@ struct TodayView: View {
                 } else if let back {
                     WelcomeBackCard(back: back, today: clockDay,
                                     onStart: { item in
-                                        guard let engine = model.engine else { return }
+                                        // A second tap before the card has gone would place it twice.
+                                        guard backAwayDay != dayKey, let engine = model.engine else { return }
                                         backAwayDay = dayKey
                                         model.startTimer(blockId: engine.putNow(item, in: back, now: currentNow))
                                     },
@@ -275,6 +276,7 @@ struct TodayView: View {
                     // With tomorrow open already, the day after it is not "tomorrow".
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
                 }
+                if syncStates.first?.plannerTasksEnabled == true { DayActionsSection(day: dayKey, tasks: plannerTasks) }
                 // Only of the day by the clock: tomorrow opened early has no "rest of today".
                 if back == nil, freed == nil, dayKey == clockDay,
                    let rest = RestOfDay.make(today, day: dayKey, now: now, summary: summary, routines: model.routines.payload,
@@ -699,7 +701,10 @@ struct TodayView: View {
 
     /// Every missed block to the time it shows. The phone moves them at once; if the server refuses one, the
     /// queue puts it back and says so.
-    private func keep(_ entries: [ReplanPlanner.Entry], planner: ReplanPlanner) {
+    private func keep(_ offered: [ReplanPlanner.Entry], planner: ReplanPlanner) {
+        // Read fresh: a second tap can come before the page is drawn again.
+        let entries = ReplanPlanner.standing(offered, in: (try? model.container.mainContext.fetch(FetchDescriptor<Block>())) ?? blocks)
+        guard ReplanPlanner.canConfirm(entries) else { return }
         // A time that has gone since the page was drawn: the page draws itself again within the minute.
         let minute = Date(timeIntervalSinceReferenceDate: (currentNow.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
         let isLate = entries.contains { if case let .slot(start, _) = $0.destination { return start < minute } else { return false } }

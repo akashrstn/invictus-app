@@ -700,6 +700,63 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertNil(bench.controller.timer)
     }
 
+    /// Begun here, then changed on the laptop: the "Time Is Up" alert goes or moves with it.
+    func testTheEndAlertFollowsTheLaptop() throws {
+        let bench = try makeBench(now: start)
+        let controller = bench.controller
+        func at(_ minute: Int) -> Date { start.addingTimeInterval(TimeInterval(minute * 60)) }
+        controller.start(block: bench.block)
+        let id = try XCTUnwrap(controller.timer?.id)
+        XCTAssertEqual(controller.endAlertAt, at(50))
+        follow(bench, server(id, minutes: 75))
+        XCTAssertEqual(controller.endAlertAt, at(75), "made longer")
+        follow(bench, server(id, minutes: 75, paused: 0))
+        XCTAssertNil(controller.endAlertAt, "paused")
+        follow(bench, server("lap", minutes: 80))
+        XCTAssertNil(controller.endAlertAt, "resumed there: the laptop's own, which may stop while the phone sleeps")
+        follow(bench, nil)
+        XCTAssertNil(controller.timer)
+
+        controller.start(block: bench.block)
+        follow(bench, server(try XCTUnwrap(controller.timer?.id)))
+        XCTAssertEqual(controller.endAlertAt, at(60))
+        follow(bench, nil)
+        XCTAssertNil(controller.endAlertAt, "stopped")
+
+        controller.start(block: bench.block)
+        XCTAssertNotNil(controller.endAlertAt)
+        bench.block.state = Block.stateDone
+        controller.stopIfFinished([bench.block])
+        XCTAssertNil(controller.endAlertAt, "completed")
+    }
+
+    /// The server took the start, the sync after it was lost, and the laptop ended the timer meanwhile.
+    func testATimerTheServerTookGoesWhenItNamesNone() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        bench.controller.startTaken("another")
+        follow(bench, nil)
+        XCTAssertNotNil(bench.controller.timer)
+        bench.controller.startTaken(bench.controller.timer?.id)
+        follow(bench, nil)
+        XCTAssertNil(bench.controller.timer)
+        XCTAssertNil(bench.controller.endAlertAt)
+    }
+
+    /// Its block was ended on the laptop: the timer goes with its alert, and nothing more is sent for it.
+    func testARefusedStartTakesTheTimerAway() throws {
+        let bench = try makeBench(now: start)
+        bench.controller.start(block: bench.block)
+        let id = try XCTUnwrap(bench.controller.timer?.id)
+        bench.controller.refused(.startTimer(id: "older", blockId: "b1"))
+        XCTAssertNotNil(bench.controller.timer, "another one's")
+        bench.controller.refused(.startTimer(id: id, blockId: "b1"))
+        XCTAssertNil(bench.controller.timer)
+        XCTAssertNil(bench.controller.endAlertAt)
+        XCTAssertEqual(try types(bench.queue), ["start_timer"])
+        XCTAssertEqual(try bench.queue.pending().first?.targetTitle, bench.block.title, "so the message can name it")
+    }
+
     func testATimerOnABlockThePhoneDoesNotHaveIsLeftAlone() throws {
         let bench = try makeBench(now: start)
         follow(bench, server("lap", "elsewhere"))

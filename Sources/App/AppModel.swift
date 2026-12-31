@@ -593,6 +593,7 @@ final class AppModel {
         made.queue.onApplied = { [weak self] action, result in
             self?.capture.actionApplied(type: action.type, result: result)
             if action.type == "set_day_times" { SentOn.keep(result.sentOn) }
+            if action.type == "start_timer" { self?.focus.startTaken(action.dataObject["id"] as? String) }
         }
         capture.engine = made
         engine = made

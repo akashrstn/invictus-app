@@ -773,7 +773,12 @@ final class FixtureServer: @unchecked Sendable {
             return ["id": id, "result": "dropped", "reason": reason]
         }
         applied += 1
-        return ["id": id, "result": "applied"]
+        var answer: [String: Any] = ["id": id, "result": "applied"]
+        // As the server does: the next change to this to-do has to name it.
+        if type.hasSuffix("_task"), let key = data["id"] as? String, let task = row(in: "tasks", id: key) {
+            answer["version"] = task["version"]
+        }
+        return answer
     }
 
     /// A change to an event, a deadline, a card or a step (or a to-do's words), checked by version as the
@@ -841,6 +846,7 @@ final class FixtureServer: @unchecked Sendable {
                                         "version": 1, "created_at": at]
             task["area"] = data["area"]
             task["module"] = data["module"]
+            task["due_day"] = data["due_day"]
             put(task, in: "tasks")
         } else {
             guard var task = row(in: "tasks", id: id) else { return "no such task" }
@@ -851,7 +857,10 @@ final class FixtureServer: @unchecked Sendable {
             } else if type == "delete_task" {
                 remove(id: id, from: "tasks")
             } else {
-                task["done_at"] = type == "tick_task" ? (task["done_at"] as? String ?? at) : nil
+                // As the server does: nothing to do, or a later tick or untick elsewhere (`ticked_last`) stands.
+                if (task["done_at"] is String) == (type == "tick_task") { return nil }
+                if let last = task["ticked_last"] as? String, at < last { return "older than current state" }
+                task["done_at"] = type == "tick_task" ? at : nil
                 task["version"] = (task["version"] as? Int ?? 1) + 1
                 put(task, in: "tasks")
             }

@@ -314,6 +314,22 @@ final class PlannerRowsTests: XCTestCase {
         XCTAssertEqual(rig.rows.steps(ofCard: "card-quiz").map(\.title), ["Open it"])
     }
 
+    /// Ticked here, opened again on the laptop later: that stands, the row is put right and he is told.
+    func testAStepTickOlderThanTheLaptopsIsPutRight() async throws {
+        let rig = try await rig()
+        _ = try await rig.send(.planner("add_step", "step-new", ["chunk_id": "card-quiz", "title": "Open it"]))
+        rig.server.changeElsewhere("steps", "step-new", ["ticked_last": "2099-01-01T00:00:00.000Z"])
+        try rig.queue.enqueue(.planner("tick_step", "step-new"))
+        XCTAssertNotNil(rig.rows.steps["step-new"]?.doneAt)
+        await rig.engine.syncNow()
+        XCTAssertNil(rig.rows.steps["step-new"]?.doneAt)
+        XCTAssertEqual(rig.rows.steps["step-new"]?.version, 2, "the server's own row came with it")
+        XCTAssertEqual(rig.queue.pendingCount, 0)
+        XCTAssertEqual(rig.engine.notice, "'Open it' was opened again somewhere else after you ticked it, so it's still open.")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "untick_step", title: "Open it", reason: "older than current state"),
+                       "'Open it' was ticked somewhere else after you opened it again, so it's done.")
+    }
+
     func testATaskIsRenamedAndGivenADay() async throws {
         let rig = try await rig()
         func task() throws -> PlannerTask? {

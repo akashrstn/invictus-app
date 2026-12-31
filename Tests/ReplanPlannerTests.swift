@@ -175,6 +175,18 @@ final class ReplanPlannerTests: XCTestCase {
         XCTAssertEqual(blocks[0].start, time(9), "only for showing")
     }
 
+    /// Keep These Times tapped twice, or after a change from the laptop: each block moves once.
+    func testOnlyBlocksStillAsTheyWereAreMoved() {
+        let blocks = [block("essay", (9, 0), (10, 0)), block("lab", (10, 0), (10, 30)), block("quiz", (10, 30), (11, 0))]
+        let entries = ReplanPlanner.forDay(blocks, day: day, now: time(11, 5)).preview()
+        XCTAssertEqual(ReplanPlanner.standing(entries, in: blocks), entries)
+        blocks[0].startAt = ISOTime.string(from: time(11, 5))
+        blocks[1].state = Block.stateDone
+        XCTAssertEqual(ReplanPlanner.standing(entries, in: blocks).map(\.id), ["quiz"])
+        XCTAssertEqual(ReplanPlanner.standing(entries, in: []), [])
+        XCTAssertFalse(ReplanPlanner.canConfirm([]))
+    }
+
     func testLengths() {
         XCTAssertEqual(ReplanPlanner.lengthText(minutes: 90), "1 Hr 30 Min")
         XCTAssertEqual(ReplanPlanner.lengthText(minutes: 50), "50 Min")

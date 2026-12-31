@@ -69,6 +69,9 @@ final class FocusTimerController {
     /// there, and stays saved until then.
     @ObservationIgnored private var forgotten: FocusTimerState?
 
+    /// When the "Time Is Up" alert that waits will come; nil with none. Also kept where no alert is made.
+    @ObservationIgnored private(set) var endAlertAt: Date?
+
     private let defaults: UserDefaults?
     private let systemFeatures: Bool
     private let now: () -> Date
@@ -206,6 +209,15 @@ final class FocusTimerController {
         if arrives { arrivedId = next.id }
     }
 
+    /// The server took the start of the timer here: it knows the id from now on, so an answer that names
+    /// none means it has ended, also when the sync that would have named it never got through.
+    func startTaken(_ id: String?) {
+        guard var state = timer, state.id == id, state.isKnown != true else { return }
+        state.isKnown = true
+        timer = state
+        save()
+    }
+
     /// +25 min.
     func extend(by minutes: Int = FocusTimerState.extendStep) {
         guard var state = timer, state.pausedAt == nil else { return }
@@ -274,7 +286,13 @@ final class FocusTimerController {
 
     /// The server turned down the block the timer is on (its card was finished on the laptop, say): the
     /// block is gone, so its timer stops. After the refusal is dealt with, since this queues an action.
+    /// Or it turned down the timer itself (its block was ended on the laptop): that one never ran there, so
+    /// it goes from here with its alert, and nothing is sent.
     func refused(_ draft: ActionDraft) {
+        if draft.type == "start_timer" {
+            if let id = timer?.id, draft.data["id"] as? String == id { clear() }
+            return
+        }
         guard draft.type == "place_chunks", let id = timer?.blockId,
               let items = draft.data["items"] as? [[String: Any]], items.contains(where: { $0["block_id"] as? String == id }) else { return }
         Task { @MainActor in
@@ -363,25 +381,31 @@ final class FocusTimerController {
     // MARK: - End notification
 
     private func scheduleEnd(_ state: FocusTimerState) {
+        let moment = now()
+        // The laptop may stop its own while the phone sleeps, and the alert would then be false.
+        endAlertAt = state.pausedAt == nil && state.isFromServer != true && state.endsAt > moment ? state.endsAt : nil
         guard systemFeatures else { return }
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [FocusTimerController.endNotificationId])
-        // The laptop may stop its own while the phone sleeps, and the alert would then be false.
-        guard state.pausedAt == nil, state.isFromServer != true else { return }
-        let seconds = state.endsAt.timeIntervalSince(now())
-        guard seconds > 0 else { return }
+        let ids = [FocusTimerController.endNotificationId]
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        // One that came while the phone slept, for a timer the laptop had paused or made longer, was not true.
+        if !state.isOver(at: moment) { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        guard let endAlertAt else { return }
         let message = UNMutableNotificationContent()
         message.body = FocusTimerController.endBody(title: state.title)
         message.sound = UNNotificationSound.default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, endAlertAt.timeIntervalSince(moment)), repeats: false)
         let request = UNNotificationRequest(identifier: FocusTimerController.endNotificationId,
                                             content: message, trigger: trigger)
         center.add(request) { _ in }
     }
 
     private func cancelEnd() {
+        endAlertAt = nil
         guard systemFeatures else { return }
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [FocusTimerController.endNotificationId])
+        let center = UNUserNotificationCenter.current()
+        let ids = [FocusTimerController.endNotificationId]
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 }

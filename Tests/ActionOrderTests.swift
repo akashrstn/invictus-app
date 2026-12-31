@@ -142,6 +142,17 @@ final class ActionOrderTests: XCTestCase {
 
     // MARK: - P1: order
 
+    func testTheUndoOfNotNeededSendsTheTimerWithItsBlock() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        try engine.queue.enqueue(.startTimer(id: "t1", blockId: "b1"))
+        try engine.queue.enqueue(.startBlock("b1"))
+        try engine.queue.enqueue(.startTimer(id: "t2", blockId: "b2"))
+        try engine.queue.enqueue(.startBlock("b1"))
+        try await engine.queue.flush()
+        XCTAssertEqual(server.batches.first, ["start_timer", "start_block", "start_timer"], "another block's start waits")
+    }
+
     func testALaterActionWaitsWhenTheEarlierOneInTheSameFlushErrors() async throws {
         let engine = try makeEngine()
         await engine.syncNow()
@@ -441,6 +452,29 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertNotNil(engine.notice)
     }
 
+    /// The first answer to a late wake was lost: what it sent on is still said. Other answers are not news twice.
+    func testALateAnswerToTheDaysTimesStillCounts() async throws {
+        let engine = try makeEngine()
+        await engine.syncNow()
+        var heard: [String] = []
+        engine.queue.onApplied = { action, _ in heard.append(action.type) }
+        server.refusedTypes = ["set_day_times", "start_timer", "tick_small_task"]
+        server.refusesAsDuplicate = true
+        server.first = "applied"
+        try engine.queue.enqueue(.setDayTimes([.wake: "10:00"], day: server.fixture.todayKey))
+        try engine.queue.enqueue(.startTimer(id: "t1", minutes: 25))
+        try engine.queue.enqueue(.tickSmallTask("small"))
+        try await engine.queue.flush()
+        XCTAssertEqual(heard, ["set_day_times", "start_timer"])
+        XCTAssertNil(engine.notice)
+
+        server.first = "dropped"
+        try engine.queue.enqueue(.startTimer(id: "t2", minutes: 25))
+        try await engine.queue.flush()
+        XCTAssertEqual(heard.count, 2, "a refusal is none")
+        XCTAssertNotNil(engine.notice)
+    }
+
     /// An answer that cannot be saved changes nothing: the queued tick still shows.
     func testAFailedSaveLeavesTheQueuedChangesOnShow() async throws {
         let container = try makeContainer(inMemory: true)
@@ -616,6 +650,8 @@ final class ActionOrderTests: XCTestCase {
         XCTAssertTrue(ActionQueue.alreadyOver(type: "end_gym_session", reason: "older than current state"))
         XCTAssertFalse(ActionQueue.alreadyOver(type: "tick_block", reason: "older than current state"))
         XCTAssertFalse(ActionQueue.alreadyOver(type: "stop_timer", reason: nil))
+        XCTAssertTrue(ActionQueue.alreadyOver(type: "extend_timer", reason: "no such timer"), "its start was refused, and he was told")
+        XCTAssertFalse(ActionQueue.alreadyOver(type: "extend_timer", reason: "timer not running"))
         XCTAssertTrue(ActionQueue.alreadyOver(type: "undo", reason: "no such change"), "its change was refused, and he was told")
         XCTAssertFalse(ActionQueue.alreadyOver(type: "undo", reason: "older than current state"))
     }

@@ -86,11 +86,13 @@ struct ActionDraft {
     static func tickSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_small_task", data: ["task_id": id]) }
     static func dropSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "drop_small_task", data: ["task_id": id]) }
 
+    /// With `dueDay` it is one of that day's to-dos (DayActions).
     static func addTask(id: String, list: PlannerTaskList, title: String,
-                        area: String? = nil, module: String? = nil) -> ActionDraft {
+                        area: String? = nil, module: String? = nil, dueDay: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "list": list.rawValue, "title": title]
         if let area { data["area"] = area }
         if let module { data["module"] = module }
+        if let dueDay { data["due_day"] = dueDay }
         return ActionDraft(type: "add_task", data: data)
     }
     static func tickTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_task", data: ["id": id]) }
@@ -255,8 +257,8 @@ final class ActionQueue {
     private let context: ModelContext
     private let api: APIClient
     private let now: () -> Date
-    /// Called for each action the server applied (not a duplicate), with its answer: the undo
-    /// toast hangs off an add_capture's route (N6).
+    /// Called for each action the server applied, with its answer: the undo toast hangs off an
+    /// add_capture's route (N6). Of those whose first answer was lost, only the ones in `lateAnswers`.
     @ObservationIgnored var onApplied: (@MainActor (QueuedAction, ActionResult) -> Void)?
     /// Called when the cached blocks changed here, not through a sync: a tick, a move, a new block or a
     /// day's times were queued, or one was refused and undone. The notifications and the widget hang off it.
@@ -337,6 +339,10 @@ final class ActionQueue {
         try context.fetch(FetchDescriptor<QueuedAction>()).sorted { $0.order < $1.order }
     }
 
+    /// What their answer says still counts when it comes at the second try: the blocks a late wake sent on,
+    /// and that the server has the timer.
+    private static let lateAnswers: Set<String> = ["set_day_times", "start_timer"]
+
     private static let timerTypes: Set<String> = ["start_timer", "extend_timer", "stop_timer", "start_block", "tick_block",
                                                   "untick_block", "not_needed_block", "undo"]
 
@@ -397,6 +403,8 @@ final class ActionQueue {
     /// Saves the action and applies its optimistic change to the cache. Nothing is sent here.
     @discardableResult
     func enqueue(_ draft: ActionDraft) throws -> QueuedAction {
+        // What something else changed and has not saved is not this action's to roll back.
+        if context.hasChanges { try context.save() }
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
         let at = nextAt(moment, after: ActionQueue.waitKeys(type: draft.type, data: draft.data),
@@ -406,11 +414,17 @@ final class ActionQueue {
                                   createdAt: moment, order: nextOrder)
         nextOrder += 1
         describeTarget(of: action, data: draft.data)
-        context.insert(action)
-        try applyOptimistic(action)
+        do {
+            context.insert(action)
+            try applyOptimistic(action)
+            try SyncState.current(in: context).actionTimesJSON = try? JSONEncoder().encode(newestAt)
+            try context.save()
+        } catch {
+            // Not left behind: the next save would keep it after all, beside the one he then tries again.
+            context.rollback()
+            throw error
+        }
         if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
-        try SyncState.current(in: context).actionTimesJSON = try? JSONEncoder().encode(newestAt)
-        try context.save()
         pendingCount += 1
         trackPlacing(action)
         if ActionQueue.changesBlocks(action) { onBlocksChanged?() }
@@ -486,12 +500,12 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetSmallTask
             action.targetId = data["task_id"] as? String
             action.optimisticValue = action.type == "tick_small_task" ? SmallTask.stateDone : SmallTask.stateDropped
-        case "add_task", "tick_task", "untick_task", "delete_task":
+        case "add_task", "tick_task", "untick_task", "delete_task", "restore_task":
             action.targetKind = QueuedAction.targetPlannerTask
             action.targetId = data["id"] as? String
             action.targetTitle = data["title"] as? String
             action.createdTarget = action.type == "add_task"
-            action.optimisticValue = action.type == "untick_task" ? "" : action.atISO
+            action.optimisticValue = ["untick_task", "restore_task"].contains(action.type) ? "" : action.atISO
         case "edit_task":
             action.targetKind = QueuedAction.targetTaskEdit
             action.targetId = data["id"] as? String
@@ -549,6 +563,10 @@ final class ActionQueue {
             action.targetId = data["day"] as? String
             action.targetTitle = "your day" // in a sentence
             action.optimisticValue = "moved"
+        case "start_timer":
+            // Changes no row here; only so that a refusal can name its block.
+            action.targetKind = QueuedAction.targetNone
+            action.targetTitle = (data["block_id"] as? String).flatMap { id in (try? block(id))?.title }
         default:
             action.targetKind = QueuedAction.targetNone
         }
@@ -625,12 +643,13 @@ final class ActionQueue {
                 let data = action.dataObject
                 guard let list = data["list"] as? String, let title = data["title"] as? String else { return }
                 context.insert(PlannerTask(id: id, list: list, title: title, area: data["area"] as? String,
-                                           module: data["module"] as? String, changedAt: action.atISO))
+                                           module: data["module"] as? String, dueDay: data["due_day"] as? String,
+                                           changedAt: action.atISO))
             } else if let row = try plannerTask(id) {
                 action.targetTitle = row.title
-                if action.type == "delete_task" {
+                if ["delete_task", "restore_task"].contains(action.type) {
                     action.previousValue = row.deletedAt
-                    row.deletedAt = value
+                    row.deletedAt = value.isEmpty ? nil : value
                 } else {
                     action.previousValue = row.doneAt
                     row.doneAt = value.isEmpty ? nil : value
@@ -726,8 +745,8 @@ final class ActionQueue {
             guard let row = try plannerTask(id) else { return }
             if action.createdTarget {
                 if row.version == nil { context.delete(row) }
-            } else if action.type == "delete_task" {
-                if row.deletedAt == value { row.deletedAt = action.previousValue }
+            } else if ["delete_task", "restore_task"].contains(action.type) {
+                if (row.deletedAt ?? "") == value { row.deletedAt = action.previousValue }
             } else if (row.doneAt ?? "") == value {
                 row.doneAt = action.previousValue
             }
@@ -1016,7 +1035,11 @@ final class ActionQueue {
         var stuckKeys = Set<String>()
         for action in try pending() {
             let waits = ActionQueue.waitKeys(of: action), holds = ActionQueue.holdKeys(of: action)
-            let mustWait = !heldKeys.isDisjoint(with: waits)
+            // The Undo of Not Needed: the server takes a timer on a block that is off the day only when the
+            // block's own start is in the same request.
+            let isLed = action.type == "start_block" && batch.last?.type == "start_timer"
+                && batch.last?.dataObject["block_id"] as? String == action.dataObject["block_id"] as? String
+            let mustWait = (!isLed && !heldKeys.isDisjoint(with: waits))
                 || !heldTypes.isDisjoint(with: ActionQueue.mustFollow(action.type))
                 || (roomWaits && ActionQueue.needsRoom.contains(action.type))
             let isStuck = (action.errorAnswers ?? 0) >= ActionQueue.stuckAfter || !stuckKeys.isDisjoint(with: waits)
@@ -1084,7 +1107,8 @@ final class ActionQueue {
                     }
                     switch outcome {
                     case "applied", "duplicate":
-                        if outcome == "applied", let result = resultById[action.id] {
+                        let isLate = first == "applied" && ActionQueue.lateAnswers.contains(action.type)
+                        if outcome == "applied" || isLate, let result = resultById[action.id] {
                             onApplied?(action, result)
                         } else if first != "applied" {
                             // The first answer was lost, and it may have been a refusal.
@@ -1206,6 +1230,8 @@ final class ActionQueue {
         if type == "set_setting", title == OpenDay.settingKey { return reason == "day is past" }
         // Its undo has nothing to take back when the change itself was refused, which he has been told.
         if type == "undo" { return reason == "no such change" }
+        // More time for a timer whose start was refused, which he has been told.
+        if type == "extend_timer" { return reason == "no such timer" }
         guard type == "stop_timer" || type == "end_gym_session" else { return false }
         return ["older than current state", "no such timer", "no such session"].contains(reason ?? "") // not a label
     }
@@ -1248,10 +1274,26 @@ final class ActionQueue {
             default: break
             }
         }
+        if type == "start_timer", reason == "not open" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That block" // in a sentence
+            return "\(name) was already ended somewhere else, so no timer is running on it."
+        }
+        if type == "extend_timer", reason == "timer not running" { // not a label
+            return "That timer had already stopped somewhere else, so no time was added."
+        }
+        if ["tick_task", "untick_task", "tick_step", "untick_step"].contains(type), reason == "older than current state" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
+            return type.hasPrefix("tick_") ? "\(name) was opened again somewhere else after you ticked it, so it's still open."
+                : "\(name) was ticked somewhere else after you opened it again, so it's done."
+        }
         if type == "edit_task" || PlannerRows.covers(type: type, data: [:]) {
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
             if reason == "stale" { return "\(name) had just been changed somewhere else, so it stays as it is there. Try yours again." }
             if reason?.hasPrefix("no such") == true { return "\(name) isn't in the planner any more, so nothing changed." }
+        }
+        if ["tick_block", "untick_block", "not_needed_block", "start_block"].contains(type), reason == "older than current state" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That block" // in a sentence
+            return "\(name) was changed somewhere else after that, so it stays as it is there."
         }
         if type == "untick_block", reason == "overlap" {
             return "Something else has that time now, so \(title.map { "'\($0)'" } ?? "the block") stays as it was." // in a sentence
