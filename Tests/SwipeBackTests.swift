@@ -18,14 +18,6 @@ final class SwipeBackTests: XCTestCase {
         XCTAssertFalse(SwipeBackRule.goesBack(distance: 0, velocity: 5000, width: 400))
     }
 
-    func testRouteKnowsItsExerciseAndSet() {
-        XCTAssertNil(GymRoute.split.slotKey)
-        XCTAssertEqual(GymRoute.exercise(slot: "a").slotKey, "a")
-        XCTAssertNil(GymRoute.exercise(slot: "a").setNo)
-        XCTAssertEqual(GymRoute.log(slot: "a", setNo: 2).slotKey, "a")
-        XCTAssertEqual(GymRoute.log(slot: "a", setNo: 2).setNo, 2)
-    }
-
     /// Read twice, the second time from what was kept: the same text and the same links.
     func testReaderTextIsTheSameWhenReadAgain() {
         let text = "**bold** and [x](invictus-note:X)"

@@ -298,15 +298,19 @@ final class AppModel {
             if focus.timer != nil { focus.isPresented = true }
             timerAskedAt = Date()
             Task { await engine?.syncNow(force: true) }
-        case .log:
-            focus.close()
-            gymRequest = rest.rest?.set
+        case .log: openGymSet()
         case .add: CaptureIntentBridge.requestOpen()
         case .gym:
             focus.close()
             wantsGym = true
         case nil: break
         }
+    }
+
+    /// The set the rest leads to; the Gym tab when there is none any more.
+    func openGymSet() {
+        focus.close()
+        if let set = rest.rest?.set { gymRequest = set } else { wantsGym = true }
     }
 
     @ObservationIgnored private var cardWaits = false

@@ -40,6 +40,7 @@ struct InvictusApp: App {
         if options.isUnitTestHost { return }
         let responder = NotificationResponder.shared
         responder.onStartTimer = { [weak model] blockId in model?.startTimer(blockId: blockId) }
+        responder.onOpenGym = { [weak model] in model?.openGymSet() }
         responder.onOpenNight = { [weak model] in model?.requestPlanTomorrow() }
         UNUserNotificationCenter.current().delegate = responder
         CardButtons.pressed = { [weak model] press, blockId, step in

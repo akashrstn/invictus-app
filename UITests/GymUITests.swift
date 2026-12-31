@@ -1,7 +1,6 @@
 import XCTest
 
-/// Night 10: the Gym tab against the fixture server's invented splits. Start the next exercise,
-/// log a set with the thumb columns, see it ticked, then take a suggested target.
+/// The Gym tab against the fixture server's invented splits: a workout from Start to Finish.
 final class GymUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -48,131 +47,173 @@ final class GymUITests: XCTestCase {
         waitForExpectations(timeout: 20)
     }
 
-    func testStartLogASetAndSeeItTicked() {
-        let app = launch()
-        let next = app.staticTexts["gym.next.name"]
-        XCTAssertTrue(next.waitForExistence(timeout: 20))
-        XCTAssertEqual(next.label, "Barbell floor press")
-
-        press(app.buttons["gym.next.start"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        let first = app.buttons["gym.set.1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 20))
-        XCTAssertEqual(first.value as? String, "to do")
-        press(first, in: app)
-
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
-        let reps = app.staticTexts["gym.reps.value"]
-        XCTAssertEqual(reps.label, "5")
-        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "60")
-        press(app.buttons["gym.reps.plus"], in: app)
-        waitForLabel("6", of: reps)
-        press(app.buttons["gym.weight.plus"], in: app)
-        let weight = app.staticTexts["gym.weight.value"]
-        waitForLabel("62.5", of: weight)
-        press(app.buttons["gym.saveSet"], in: app)
-
-        // Saving moves on to set 2; back on the exercise, set 1 is ticked.
-        let title = app.staticTexts["screen.gym.log"]
-        let moved = expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)
-        wait(for: [moved], timeout: 20)
-        press(app.buttons["gym.log.back"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
-        XCTAssertEqual(app.buttons["gym.set.2"].value as? String, "to do")
-
-        // Opened again it has what was saved; the minus buttons go down a step, and Clear takes it off.
-        press(app.buttons["gym.set.1"], in: app)
-        XCTAssertTrue(appears(title, in: app))
-        waitForLabel("6", of: reps)
-        waitForLabel("62.5", of: weight)
-        press(app.buttons["gym.reps.minus"], in: app)
-        waitForLabel("5", of: reps)
-        press(app.buttons["gym.weight.minus"], in: app)
-        waitForLabel("60", of: weight)
-        press(app.buttons["gym.clearSet"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        expectation(for: NSPredicate(format: "value == 'to do'"), evaluatedWith: app.buttons["gym.set.1"])
+    private func waitForValue(_ value: String, of element: XCUIElement) {
+        expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
         waitForExpectations(timeout: 20)
     }
 
-    /// Last time's sets on the list and by each set, and the rest that a saved set starts.
-    func testLastTimeShowsAndSavingASetStartsTheRest() {
-        let app = launch()
-        XCTAssertTrue(app.staticTexts["gym.week"].exists)
-        press(app.buttons["gym.split.Pull"], in: app)
-        let row = app.buttons["gym.row.Cable row"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
-        XCTAssertTrue(row.label.contains("Last Time 10, 10, 10 at 50 kg"), row.label)
-        press(row, in: app)
-        let first = app.buttons["gym.set.1"]
-        XCTAssertTrue(appears(first, in: app))
-        XCTAssertTrue(first.label.contains("Last Time 10 at 50 kg"), first.label)
-        press(first, in: app)
-
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
-        let any = app.descendants(matching: .any)
-        let rest = any["gym.log.rest.time"]
-        XCTAssertFalse(rest.exists)
+    /// Saves the set showing and, when a rest follows, ends it.
+    private func save(in app: XCUIApplication, rests: Bool = true) {
         press(app.buttons["gym.saveSet"], in: app)
+        if rests { press(app.buttons["gym.log.rest.skip"], in: app) }
+    }
+
+    /// One workout from Start to the first rest: buttons, any weight typed, saved, put right, cleared.
+    func testStartLogASetAndPutItRight() {
+        let app = launch()
+        let next = app.staticTexts["gym.next.name"]
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        XCTAssertEqual(next.label, "First: Barbell floor press")
+        press(app.buttons["gym.start"], in: app)
+
+        let title = app.staticTexts["screen.gym.log"]
+        XCTAssertTrue(appears(title, in: app))
+        XCTAssertEqual(title.label, "Set 1 of 3")
+        XCTAssertTrue(app.staticTexts["gym.clock"].exists, "the workout's own clock runs")
+        XCTAssertFalse(app.buttons["plus"].isHittable, "the + leaves the corner to Save Set")
+        let reps = app.buttons["gym.reps.value"], weight = app.buttons["gym.weight.value"]
+        waitForValue("5", of: reps)
+        waitForValue("60", of: weight)
+        press(app.buttons["gym.reps.plus"], in: app)
+        waitForValue("6", of: reps)
+        press(app.buttons["gym.weight.plus"], in: app)
+        waitForValue("62.5", of: weight)
+        press(app.buttons["gym.weight.minus"], in: app)
+        waitForValue("60", of: weight)
+
+        // Any weight at all, typed.
+        press(weight, in: app)
+        for key in ["6", "1", ".", "2", "5"] { press(app.buttons["gym.key.\(key)"], in: app) }
+        press(app.buttons["gym.keypad.use"], in: app)
+        waitForValue("61.25", of: weight)
+        press(app.buttons["gym.saveSet"], in: app)
+
+        // The rest comes by itself and leads to set 2, on the weight just lifted.
+        let rest = app.descendants(matching: .any)["gym.log.rest.time"]
         XCTAssertTrue(appears(rest, in: app))
-        XCTAssertTrue(rest.label.contains("Next: Set 2 of Cable row"), rest.label)
-        XCTAssertTrue(app.buttons["gym.saveSet"].isHittable, "the rest leaves room for Save set")
+        XCTAssertTrue(rest.label.contains("Next: Set 2 of Barbell floor press"), rest.label)
+        press(app.buttons["gym.log.change"], in: app)
+        waitForLabel("Set 1 of 3", of: title)
+        waitForValue("6", of: reps)
+        press(app.buttons["gym.reps.minus"], in: app)
+        waitForValue("5", of: reps)
+        press(app.buttons["gym.saveSet"], in: app)
+        XCTAssertTrue(appears(rest, in: app), "back to the rest under way")
         press(app.buttons["gym.log.rest.skip"], in: app)
-        XCTAssertTrue(rest.waitForNonExistence(timeout: 20))
+        waitForLabel("Set 2 of 3", of: title)
+        waitForValue("61.25", of: weight)
+
+        // Any set is one tap away, and shows what was lifted.
+        XCTAssertTrue(app.buttons["gym.chip.1"].label.contains("5 × 61.25"), app.buttons["gym.chip.1"].label)
+        press(app.buttons["gym.chip.3"], in: app)
+        waitForLabel("Set 3 of 3", of: title)
+
+        press(app.buttons["gym.log.back"], in: app)
+        let progress = app.staticTexts["gym.progress"]
+        XCTAssertTrue(appears(progress, in: app))
+        waitForLabel("1 of 9 Sets Done", of: progress)
+        press(app.buttons["gym.row.Barbell floor press"], in: app)
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
+        let first = app.buttons["gym.set.1"]
+        XCTAssertEqual(first.value as? String, "done")
+        XCTAssertTrue(first.label.contains("5 Reps at 61.25 kg"), first.label)
+        press(first, in: app)
+        XCTAssertTrue(appears(title, in: app))
+        press(app.buttons["gym.clearSet"], in: app)
+        XCTAssertTrue(app.buttons["gym.log.swap"].waitForExistence(timeout: 20), "a set to do again")
+        press(app.buttons["gym.log.back"], in: app)
+        waitForValue("to do", of: first)
+    }
+
+    /// A pair goes in turns: straight to the other exercise, then the rest his plan gives.
+    func testAPairGoesInTurns() {
+        let app = launch()
+        press(app.buttons["gym.split.Arms and core"], in: app)
+        press(app.buttons["gym.start"], in: app)
+        let name = app.buttons["gym.log.name"]
+        XCTAssertTrue(appears(name, in: app))
+        XCTAssertTrue(name.label.contains("Cable curl"), name.label)
+        XCTAssertTrue(app.staticTexts["gym.log.cues"].label.contains("Half Reps · Pulley at 2"))
+        press(app.buttons["gym.warmup"], in: app)
+        waitForValue("done", of: app.buttons["gym.warmup"])
+        save(in: app, rests: false)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Cable pushdown'"), evaluatedWith: name)
+        waitForExpectations(timeout: 20)
+        XCTAssertFalse(app.buttons["gym.log.rest.skip"].exists, "no rest inside the pair")
+        save(in: app)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Cable curl'"), evaluatedWith: name)
+        waitForExpectations(timeout: 20)
+        XCTAssertEqual(app.staticTexts["screen.gym.log"].label, "Set 2 of 2")
     }
 
     /// Testers, 5 Dec: sets saved on Push vanished once a set was logged on Pull.
     func testSetsStayAfterLoggingOnAnotherSplit() {
         let app = launch()
-        press(app.buttons["gym.next.start"], in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
-        press(app.buttons["gym.set.1"], in: app)
-        let title = app.staticTexts["screen.gym.log"]
-        XCTAssertTrue(appears(title, in: app))
-        // Three sets of Barbell floor press; the third save returns to the exercise.
-        for next in ["Set 2 of 3", "Set 3 of 3"] {
-            press(app.buttons["gym.saveSet"], in: app)
-            wait(for: [expectation(for: NSPredicate(format: "label == %@", next), evaluatedWith: title)], timeout: 20)
-        }
-        press(app.buttons["gym.saveSet"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
-        press(app.buttons["gym.back"], in: app)
+        press(app.buttons["gym.start"], in: app)
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
+        for _ in 1...3 { save(in: app) }
+        press(app.buttons["gym.log.back"], in: app)
         let progress = app.staticTexts["gym.progress"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 20))
-        XCTAssertEqual(progress.label, "1 of 3 Done")
+        waitForLabel("3 of 9 Sets Done", of: progress)
 
-        // One set of Cable row on Pull.
         press(app.buttons["gym.split.Pull"], in: app)
         let row = app.buttons["gym.row.Cable row"]
         XCTAssertTrue(row.waitForExistence(timeout: 20))
-        press(row, in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
-        press(app.buttons["gym.set.1"], in: app)
-        XCTAssertTrue(appears(title, in: app))
-        press(app.buttons["gym.saveSet"], in: app)
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Set 2 of 3"), evaluatedWith: title)], timeout: 20)
+        XCTAssertTrue(row.label.contains("Last Time 10, 10, 10 at 50 kg"), row.label)
+        press(app.buttons["gym.start"], in: app)
+        // Push is still running: he is asked once.
+        press(app.buttons["Finish and Start"].firstMatch, in: app)
+        waitForValue("52.5", of: app.buttons["gym.weight.value"])
+        save(in: app)
         press(app.buttons["gym.log.back"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        press(app.buttons["gym.back"], in: app)
 
-        // Back on Push: the exercise is still done, its sets still saved.
         press(app.buttons["gym.split.Push"], in: app)
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "1 of 3 Done"), evaluatedWith: progress)], timeout: 20)
-        let press1 = app.buttons["gym.row.Barbell floor press"]
-        XCTAssertTrue(press1.waitForExistence(timeout: 20))
-        XCTAssertEqual(press1.value as? String, "done")
-        press(press1, in: app)
-        XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.buttons["gym.set.1"].value as? String, "done")
-        XCTAssertEqual(app.buttons["gym.set.3"].value as? String, "done")
+        waitForLabel("3 of 9 Sets Done", of: progress)
+        waitForValue("done", of: app.buttons["gym.row.Barbell floor press"])
+    }
+
+    /// Finishing early from the list: what is left is said, and the next weight is saved on the way out.
+    func testFinishSavesTheNextWeight() {
+        let app = launch()
+        press(app.buttons["gym.start"], in: app)
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
+        for _ in 1...3 { save(in: app) }
+        press(app.buttons["gym.log.day"], in: app)
+        XCTAssertTrue(appears(app.staticTexts["gym.day.sheet"], in: app))
+        let end = app.buttons["gym.sheet.finish"]
+        app.swipeUp()
+        press(end, in: app)
+        XCTAssertTrue(appears(app.staticTexts["screen.gym.recap"], in: app))
+        XCTAssertTrue(app.staticTexts["gym.recap.left"].label.contains("Cable pushdown"))
+        let next = app.buttons["gym.recap.next.Barbell floor press"]
+        XCTAssertTrue(next.label.contains("62.5 kg"), next.label)
+        press(app.buttons["gym.recap.finish"], in: app)
+        XCTAssertTrue(app.staticTexts["screen.gym.recap"].waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["gym.finish"].exists, "the workout is over")
+    }
+
+    /// The machine is taken: another exercise for the same muscle, or none.
+    func testSwapAndSkip() {
+        let app = launch()
+        press(app.buttons["gym.start"], in: app)
+        let name = app.buttons["gym.log.name"]
+        XCTAssertTrue(appears(name, in: app))
+        press(app.buttons["gym.log.swap"], in: app)
+        press(app.buttons["gym.skip"], in: app)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Machine incline press'"), evaluatedWith: name)
+        waitForExpectations(timeout: 20)
+        press(app.buttons["gym.log.swap"], in: app)
+        press(app.buttons["gym.swap.Dumbbell incline press"], in: app)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Dumbbell incline press'"), evaluatedWith: name)
+        waitForExpectations(timeout: 20)
+        waitForValue("22.5", of: app.buttons["gym.weight.value"])
     }
 
     /// A swipe from the left edge goes back one screen at a time; a short one stays.
     func testSwipeFromTheEdgeGoesBack() {
         let app = launch()
-        press(app.buttons["gym.next.start"], in: app)
+        press(app.buttons["gym.row.Barbell floor press"], in: app)
         XCTAssertTrue(app.buttons["gym.set.1"].waitForExistence(timeout: 20))
         press(app.buttons["gym.set.1"], in: app)
         let log = app.staticTexts["screen.gym.log"]
@@ -195,25 +236,5 @@ final class GymUITests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.45))
         // Held at the end, so only the distance counts.
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
-    }
-
-    func testUseTheSuggestedTarget() {
-        let app = launch()
-        press(app.buttons["gym.split.Pull"], in: app)
-        let row = app.buttons["gym.row.Cable row"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
-        press(row, in: app)
-
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.exercise"], in: app))
-        XCTAssertTrue(app.staticTexts["gym.suggestion"].waitForExistence(timeout: 20))
-        let use = app.buttons["gym.useTarget"]
-        XCTAssertTrue(use.exists)
-        press(use, in: app)
-        XCTAssertTrue(use.waitForNonExistence(timeout: 20))
-
-        press(app.buttons["gym.set.1"], in: app)
-        XCTAssertTrue(appears(app.staticTexts["screen.gym.log"], in: app))
-        XCTAssertEqual(app.staticTexts["gym.weight.value"].label, "52.5")
-        XCTAssertEqual(app.staticTexts["gym.reps.value"].label, "8")
     }
 }

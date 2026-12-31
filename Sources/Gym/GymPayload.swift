@@ -12,6 +12,10 @@ struct GymPayload: Codable, Equatable {
     var exercises: [String: GymExercise]
     var todaySplit: String?
     var tomorrowSplit: String?
+    /// The split after the last one he trained (nil: none yet, or an older server).
+    var nextSplit: String? = nil
+    /// His last sessions, newest first.
+    var past: [GymPastSession] = []
     var session: GymServerSession?
 
     static let empty = GymPayload(splits: [], exercises: [:], todaySplit: nil, tomorrowSplit: nil, session: nil)
@@ -25,7 +29,7 @@ struct GymPayload: Codable, Equatable {
         self.session = session
     }
 
-    enum CodingKeys: String, CodingKey { case splits, exercises, todaySplit, tomorrowSplit, session }
+    enum CodingKeys: String, CodingKey { case splits, exercises, todaySplit, tomorrowSplit, nextSplit, past, session }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,6 +45,8 @@ struct GymPayload: Codable, Equatable {
         exercises = byName
         todaySplit = try? c.decodeIfPresent(String.self, forKey: .todaySplit)
         tomorrowSplit = try? c.decodeIfPresent(String.self, forKey: .tomorrowSplit)
+        nextSplit = try? c.decodeIfPresent(String.self, forKey: .nextSplit)
+        past = GymPayload.list(c, .past)
         session = try? c.decodeIfPresent(GymServerSession.self, forKey: .session)
     }
 
@@ -77,6 +83,8 @@ struct GymSplit: Codable, Equatable, Identifiable {
     var id: String
     var name: String
     var groups: [GymGroup]
+    /// The last day he trained it.
+    var lastDay: String? = nil
 
     init(id: String, name: String, groups: [GymGroup]) {
         self.id = id
@@ -84,21 +92,66 @@ struct GymSplit: Codable, Equatable, Identifiable {
         self.groups = groups
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, groups }
+    enum CodingKeys: String, CodingKey { case id, name, groups, lastDay }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name)
         id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? name
         groups = GymPayload.list(c, .groups)
+        lastDay = try? c.decodeIfPresent(String.self, forKey: .lastDay)
     }
 
     var slots: [GymSlot] { groups.flatMap { $0.slots } }
 }
 
+/// How a block of the day is done, read by the server from its heading in his note.
+struct GymBlock: Codable, Equatable {
+    enum Kind: String, Codable {
+        /// Straight sets, with a rest after each.
+        case alone
+        /// A set of each with no rest between, then the rest.
+        case pair
+        /// A set of each, with a rest after every set.
+        case alternate
+    }
+
+    /// "Pair at the bench"
+    var title: String
+    var kind: Kind
+    /// Two machines he does as a pair when both are free.
+    var canPair: Bool
+    /// Seconds; nil when the note gives none.
+    var rest: Int?
+    /// Half reps, in the stretched half.
+    var half: Bool
+
+    init(title: String, kind: Kind = .alone, canPair: Bool = false, rest: Int? = nil, half: Bool = false) {
+        self.title = title
+        self.kind = kind
+        self.canPair = canPair
+        self.rest = rest
+        self.half = half
+    }
+
+    enum CodingKeys: String, CodingKey { case title, kind, canPair, rest, half }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .alone
+        canPair = (try? c.decodeIfPresent(Bool.self, forKey: .canPair)) ?? false
+        let seconds = try? c.decodeIfPresent(Int.self, forKey: .rest)
+        rest = seconds.flatMap { $0 > 0 ? $0 : nil }
+        half = (try? c.decodeIfPresent(Bool.self, forKey: .half)) ?? false
+    }
+}
+
 struct GymGroup: Codable, Equatable, Identifiable {
     var name: String
     var slots: [GymSlot]
+    /// Nil when the heading is only a muscle, or from an older server.
+    var block: GymBlock? = nil
     var id: String { name }
 
     init(name: String, slots: [GymSlot]) {
@@ -106,12 +159,13 @@ struct GymGroup: Codable, Equatable, Identifiable {
         self.slots = slots
     }
 
-    enum CodingKeys: String, CodingKey { case name, slots }
+    enum CodingKeys: String, CodingKey { case name, slots, block }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         slots = GymPayload.list(c, .slots)
+        block = try? c.decodeIfPresent(GymBlock.self, forKey: .block)
     }
 }
 
@@ -124,6 +178,10 @@ struct GymSlot: Codable, Equatable, Identifiable {
     var repsLow: Int?
     var repsHigh: Int?
     var given: Bool
+    /// His note asks for a warm-up set before this one. Nil: the note does not say.
+    var warmup: Bool? = nil
+    /// What to set up: "Pulley at 6".
+    var cues: [String] = []
     var id: String { key }
 
     init(key: String, options: [String], sets: Int?, repsLow: Int?, repsHigh: Int?, given: Bool = true) {
@@ -135,7 +193,7 @@ struct GymSlot: Codable, Equatable, Identifiable {
         self.given = given
     }
 
-    enum CodingKeys: String, CodingKey { case key, options, sets, repsLow, repsHigh, given }
+    enum CodingKeys: String, CodingKey { case key, options, sets, repsLow, repsHigh, given, warmup, cues }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -145,6 +203,8 @@ struct GymSlot: Codable, Equatable, Identifiable {
         repsLow = try? c.decodeIfPresent(Int.self, forKey: .repsLow)
         repsHigh = try? c.decodeIfPresent(Int.self, forKey: .repsHigh)
         given = (try? c.decodeIfPresent(Bool.self, forKey: .given)) ?? (sets != nil)
+        warmup = try? c.decodeIfPresent(Bool.self, forKey: .warmup)
+        cues = (try? c.decodeIfPresent([String].self, forKey: .cues)) ?? []
         if options.isEmpty { throw DecodingError.dataCorruptedError(forKey: .options, in: c, debugDescription: "no options") }
     }
 
@@ -152,11 +212,36 @@ struct GymSlot: Codable, Equatable, Identifiable {
     /// Sets to show: the split's number, or 3 for a gap (a placeholder until he fills it in).
     var plannedSets: Int { max(1, sets ?? 3) }
 
+    /// "6 to 8 Reps", "5 Reps", or nil for a gap.
+    var range: String? {
+        guard let high = repsHigh else { return nil }
+        guard let low = repsLow, low < high else { return GymFormat.reps(high) }
+        return "\(low) to \(high) Reps"
+    }
+
     /// "3 × 8", "3 × 6-8", or "Sets not set yet" for a gap.
     var setsReps: String {
         guard let sets, let high = repsHigh else { return "Sets Not Set Yet" }
-        return "\(sets) × \(high)"
+        guard let low = repsLow, low < high else { return "\(sets) × \(high)" }
+        return "\(sets) × \(low)-\(high)"
     }
+}
+
+/// One session he has done, for the list at the foot of the Gym tab.
+struct GymPastSession: Codable, Equatable, Identifiable {
+    struct Exercise: Codable, Equatable {
+        var name: String
+        var sets: [GymHistorySet]
+    }
+
+    var id: String
+    var day: String
+    var split: String
+    /// How long it took; nil when he never finished it.
+    var minutes: Int?
+    var exercises: [Exercise]
+
+    var setCount: Int { exercises.reduce(0) { $0 + $1.sets.count } }
 }
 
 /// One exercise: its note, working weight and history.
@@ -167,6 +252,8 @@ struct GymExercise: Codable, Equatable {
     var unit: String
     var settings: String
     var how: String
+    /// What to mind on the plan he follows now.
+    var focus: String = ""
     var step: Double
     /// The note does not exist yet (a placeholder).
     var missing: Bool
@@ -200,7 +287,7 @@ struct GymExercise: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, equipment, muscle, unit, settings, how, step, missing, weight, history, best, trend, suggestion, warmup
+        case name, equipment, muscle, unit, settings, how, focus, step, missing, weight, history, best, trend, suggestion, warmup
     }
 
     init(from decoder: Decoder) throws {
@@ -211,6 +298,7 @@ struct GymExercise: Codable, Equatable {
         unit = (try? c.decodeIfPresent(String.self, forKey: .unit)) ?? "kg"
         settings = (try? c.decodeIfPresent(String.self, forKey: .settings)) ?? ""
         how = (try? c.decodeIfPresent(String.self, forKey: .how)) ?? ""
+        focus = (try? c.decodeIfPresent(String.self, forKey: .focus)) ?? ""
         let rawStep = (try? c.decodeIfPresent(Double.self, forKey: .step)) ?? 2.5
         step = rawStep > 0 ? rawStep : 2.5
         missing = (try? c.decodeIfPresent(Bool.self, forKey: .missing)) ?? false
@@ -227,6 +315,18 @@ struct GymExercise: Codable, Equatable {
     func workingReps(in slot: GymSlot) -> Int? {
         if let suggestion, suggestion.asksForDecision { return slot.repsHigh ?? suggestion.reps }
         return suggestion?.reps ?? slot.repsHigh
+    }
+
+    /// Done with his own weight, with or without more on a belt.
+    var isBodyweight: Bool { equipment.lowercased().hasPrefix("bodyweight") }
+
+    /// Bodyweight that takes added weight: a pull-up with a belt, not a leg raise.
+    var takesWeight: Bool { !isBodyweight || equipment.lowercased().contains(" weight") } // not a label
+
+    /// Each arm or side does the set on its own.
+    var isOneSided: Bool {
+        let words = (how + " " + focus).lowercased()
+        return ["per arm", "per side", "each arm", "each side", "switch arms", "switch sides"].contains { words.contains($0) } // not a label
     }
 
     /// "Chest, dumbbells, bench on notch 3" style detail line.

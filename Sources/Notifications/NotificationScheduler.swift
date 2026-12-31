@@ -100,6 +100,10 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
 
     @MainActor var onStartTimer: ((String) -> Void)?
     @MainActor var onOpenNight: (() -> Void)?
+    /// "Rest Is Over" was tapped.
+    @MainActor var onOpenGym: (() -> Void)?
+    /// The Gym tab is the one in front.
+    @MainActor var isGymInFront = false
 
     /// The block to start a timer for, when the response is the "Start timer" button.
     static func startTimerBlockId(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> String? {
@@ -122,6 +126,10 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
             await openNight()
             return
         }
+        if action == UNNotificationDefaultActionIdentifier, userInfo["open"] as? String == GymRestTimer.opensGym {
+            await openGym()
+            return
+        }
         let blockId = NotificationResponder.startTimerBlockId(actionIdentifier: action, userInfo: userInfo)
         guard let blockId else { return }
         await deliver(blockId)
@@ -129,12 +137,17 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        // The gym's own bar shows the rest; a banner would cover the way back.
-        notification.request.identifier == GymRestTimer.endNotificationId ? [.sound] : [.banner, .sound]
+        // The Gym tab shows the rest itself; a banner there would cover the way back.
+        let inGym = await isGymInFront
+        return notification.request.identifier == GymRestTimer.endNotificationId && inGym ? [.sound] : [.banner, .sound]
     }
 
     @MainActor private func openNight() {
         onOpenNight?()
+    }
+
+    @MainActor private func openGym() {
+        onOpenGym?()
     }
 
     @MainActor private func deliver(_ blockId: String) {

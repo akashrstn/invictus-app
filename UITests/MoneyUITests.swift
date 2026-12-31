@@ -62,7 +62,7 @@ final class MoneyUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 20))
 
         app.buttons["tab.gym"].tap()
-        let start = app.buttons["gym.next.start"]
+        let start = app.buttons["gym.row.Barbell floor press"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         start.tap()
         let exercise = app.staticTexts["screen.gym.exercise"]
