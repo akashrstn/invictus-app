@@ -14,8 +14,10 @@ final class DayActionsUITests: XCTestCase {
     }
 
     private func wait(_ format: String, _ element: XCUIElement, timeout: TimeInterval = 20) {
-        expectation(for: NSPredicate(format: format), evaluatedWith: element)
-        waitForExpectations(timeout: timeout)
+        let met = expectation(for: NSPredicate(format: format), evaluatedWith: element)
+        if XCTWaiter().wait(for: [met], timeout: timeout) == .completed { return }
+        TodayUITests.report(format, in: XCUIApplication())
+        XCTFail("not in \(Int(timeout)) seconds: \(format)")
     }
 
     /// Holds the row's words, not its circle.
@@ -63,6 +65,8 @@ final class DayActionsUITests: XCTestCase {
         wait("label == 'Show Less'", more)
 
         let sam = tick("Call Sam", in: app)
+        TodayUITests.scrollTo(sam, in: app)
+        TodayUITests.picture("day-actions-open")
         sam.tap()
         wait("value == 'Done'", sam)
         app.buttons["undo.toast.action"].tap()
