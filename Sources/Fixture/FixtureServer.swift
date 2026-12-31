@@ -857,7 +857,10 @@ final class FixtureServer: @unchecked Sendable {
             } else if type == "delete_task" {
                 remove(id: id, from: "tasks")
             } else {
-                task["done_at"] = type == "tick_task" ? (task["done_at"] as? String ?? at) : nil
+                // As the server does: nothing to do, or a later tick or untick elsewhere (`ticked_last`) stands.
+                if (task["done_at"] is String) == (type == "tick_task") { return nil }
+                if let last = task["ticked_last"] as? String, at < last { return "older than current state" }
+                task["done_at"] = type == "tick_task" ? at : nil
                 task["version"] = (task["version"] as? Int ?? 1) + 1
                 put(task, in: "tasks")
             }

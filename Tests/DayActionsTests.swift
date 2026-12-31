@@ -193,6 +193,22 @@ final class DayActionsTests: XCTestCase {
         XCTAssertNotNil(rig.queue.notice)
     }
 
+    /// Ticked here with no signal, opened again on the laptop later: that stands, and he is told in words.
+    func testATickOlderThanTheLaptopsIsPutRight() async throws {
+        let rig = try await rig()
+        rig.server.changeElsewhere("tasks", "planner-book", ["ticked_last": "2099-01-01T00:00:00.000Z"])
+        try rig.queue.enqueue(.tickTask("planner-book"))
+        XCTAssertNotNil(try rig.task("planner-book")?.doneAt)
+        await rig.engine.syncNow()
+        XCTAssertNil(try rig.task("planner-book")?.doneAt)
+        XCTAssertEqual(try rig.task("planner-book")?.version, 2, "the server's own row came with it")
+        XCTAssertEqual(rig.queue.pendingCount, 0)
+        XCTAssertEqual(rig.queue.notice,
+                       "'Return the library book' was opened again somewhere else after you ticked it, so it's still open.")
+        XCTAssertEqual(ActionQueue.noticeLine(type: "untick_task", title: nil, reason: "older than current state"),
+                       "That was ticked somewhere else after you opened it again, so it's done.")
+    }
+
     /// Added, ticked and renamed with no signal, then the app is closed: a full sync before they are sent
     /// drops nothing, and each lands once.
     func testOfflineChangesOutliveARelaunchAndAFullSync() async throws {

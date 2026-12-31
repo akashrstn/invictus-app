@@ -19,8 +19,8 @@ struct DayActionsSection: View {
     @State private var fresh: Set<String> = []
     @State private var letGo: Task<Void, Never>?
     @State private var focusing: Task<Void, Never>?
-    /// Goes up each time the field has to come back into sight.
-    @State private var sightTurn = 0
+    /// Goes up each time a field has to come back into sight: only that one, as both can be open.
+    @State private var sightTurns: [DayActionField.Place: Int] = [:]
     @FocusState private var typing: DayActionField.Place?
 
     init(day: String, tasks: [PlannerTask]) {
@@ -127,13 +127,14 @@ struct DayActionsSection: View {
 
     private var addField: some View {
         DayActionField(words: $draft.words, place: .add, problem: draft.problem, saveTitle: "Add",
-                       typing: $typing, sightTurn: sightTurn, onSave: add, onCancel: cancelAdd)
+                       typing: $typing, sightTurn: sightTurns[.add, default: 0], onSave: add, onCancel: cancelAdd)
     }
 
     private var editField: some View {
         let words = Binding(get: { edit?.words ?? "" }, set: { edit?.words = $0 })
         return DayActionField(words: words, place: .edit, problem: edit?.problem, saveTitle: "Save",
-                              typing: $typing, sightTurn: sightTurn, onSave: { _ = saveEdit() }, onCancel: closeEdit)
+                              typing: $typing, sightTurn: sightTurns[.edit, default: 0],
+                              onSave: { _ = saveEdit() }, onCancel: closeEdit)
             .padding(Tokens.Space.s2)
     }
 
@@ -196,7 +197,7 @@ struct DayActionsSection: View {
     /// closing menu and Return itself each let go of it.
     private func focus(_ place: DayActionField.Place) {
         typing = place
-        sightTurn += 1
+        sightTurns[place, default: 0] += 1
         focusing?.cancel()
         focusing = Task { @MainActor in
             for wait in [60, 440] {

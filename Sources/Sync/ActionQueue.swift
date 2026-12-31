@@ -399,6 +399,8 @@ final class ActionQueue {
     /// Saves the action and applies its optimistic change to the cache. Nothing is sent here.
     @discardableResult
     func enqueue(_ draft: ActionDraft) throws -> QueuedAction {
+        // What something else changed and has not saved is not this action's to roll back.
+        if context.hasChanges { try context.save() }
         let moment = now()
         let json = try JSONSerialization.data(withJSONObject: draft.data)
         let at = nextAt(moment, after: ActionQueue.waitKeys(type: draft.type, data: draft.data),
@@ -1256,6 +1258,11 @@ final class ActionQueue {
             case "stale", "block replaced", "not planned": return "\(name) had changed meanwhile, so it stays as it is."
             default: break
             }
+        }
+        if ["tick_task", "untick_task"].contains(type), reason == "older than current state" { // not a label
+            let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
+            return type == "tick_task" ? "\(name) was opened again somewhere else after you ticked it, so it's still open."
+                : "\(name) was ticked somewhere else after you opened it again, so it's done."
         }
         if type == "edit_task" || PlannerRows.covers(type: type, data: [:]) {
             let name = title.flatMap { $0.isEmpty ? nil : "'\($0)'" } ?? "That" // in a sentence
