@@ -12,7 +12,7 @@ enum SpecialDays {
 /// The year as a ring with a dot for everyone, who is next in the middle, and below it everyone by month.
 struct SpecialDaysPage: View {
     let planner: PlannerStore
-    var today = DayKey.key(for: AppClock.now())
+    var today = DayKey.dateKey(for: AppClock.now())
 
     @Environment(AppModel.self) private var model
     @State private var chosen: String?
