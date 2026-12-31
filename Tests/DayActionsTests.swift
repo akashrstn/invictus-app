@@ -116,6 +116,7 @@ final class DayActionsTests: XCTestCase {
 
     // MARK: - Sync
 
+    @MainActor
     private struct Rig {
         let server: FixtureServer
         let container: ModelContainer
@@ -123,7 +124,6 @@ final class DayActionsTests: XCTestCase {
         var queue: ActionQueue { engine.queue }
         var today: String { server.todayKey }
 
-        @MainActor
         func task(_ id: String) throws -> PlannerTask? {
             try container.mainContext.fetch(FetchDescriptor<PlannerTask>()).first { $0.id == id }
         }
