@@ -27,6 +27,8 @@ final class TabBarState {
     var hidesTabs: Bool { isHidden || isUnderTimer }
     /// The + is away while a screen scrolls down (HidesPlusWhileScrolling).
     var plusHidden = false
+    /// A gym workout is open: the + is away until it closes. Kept apart from scrolling, which brings it back.
+    var isPlusAway = false
 }
 
 /// The app once paired: the current screen, and one floating row 16 off the bottom: the pill tab
@@ -173,7 +175,7 @@ struct TabShell: View {
                         .opacity(hideTabs ? 0 : 1)
                         .allowsHitTesting(!hideTabs && !showingAdd)
                         .accessibilityHidden(hideTabs || showingAdd)
-                    PlusButton(hidden: tabBar.plusHidden, captureRequested: showingCapture, isOpen: showingAdd) {
+                    PlusButton(hidden: tabBar.plusHidden || tabBar.isPlusAway, captureRequested: showingCapture, isOpen: showingAdd) {
                         if showingAdd {
                             closeAdd()
                         } else {
@@ -220,6 +222,7 @@ struct TabShell: View {
                 .environment(model)
                 .presentationDragIndicator(.visible)
         }
+        .onChange(of: selection, initial: true) { _, tab in NotificationResponder.shared.isGymInFront = tab == .gym }
         // Log Set on the card. The Gym tab takes the request from there.
         .onChange(of: model.gymRequest != nil, initial: true) { _, asked in
             if asked { selection = .gym }

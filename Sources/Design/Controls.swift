@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The three controls he moves with a finger: a wheel that spins and settles, a ruler he drags a time
-// along, and a slide that confirms. All three follow the finger, tick once a step and land on a step.
+// The controls he moves with a finger: a wheel that spins and settles, a ruler he drags a time or a
+// number along, and a slide that confirms. All of them follow the finger, tick once a step and land on a step.
 
 /// A drag along a row of steps: the position under the finger, and where it lands when let go.
 enum StepDrag {
@@ -298,6 +298,165 @@ private struct RulerFace: View, Animatable {
                 }
             }
             let needle = CGRect(x: middle - 1.5, y: 0, width: 3, height: 44)
+            context.fill(Path(needle.insetBy(dx: -2, dy: 0)), with: .color(palette.paper3))
+            context.fill(Path(roundedRect: needle, cornerRadius: 1.5), with: .color(palette.ink))
+        }
+        .onChange(of: Int(position.rounded())) { if ticks { Haptics.play(.drop) } }
+    }
+}
+
+/// A row of marks under a fixed needle, for a number: reps or a weight. Drag it, or throw it and it
+/// coasts, ticking once a step. A number between two marks (typed in) is shown where it is; the next
+/// drag lands on a mark again.
+struct NumberRuler: View {
+    let title: String
+    @Binding var value: Double
+    /// What one mark is worth.
+    var step: Double = 1
+    /// The last mark, counted in steps from zero.
+    let last: Int
+    var gap: CGFloat = 11
+    /// Every so many marks: a taller one, and the tallest with its number.
+    var middle: Int = 5
+    var big: Int = 10
+    /// The part he is aiming for, in the accent.
+    var lit: ClosedRange<Double>? = nil
+    var accent: Color = .clear
+    let id: String
+
+    @State private var position: Double
+    @State private var from: Double?
+    @State private var coasting: Int?
+    @State private var spins = 0
+    @State private var shown = Shown()
+    @GestureState private var isHeld = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(title: String, value: Binding<Double>, step: Double = 1, last: Int, gap: CGFloat = 11, middle: Int = 5, big: Int = 10,
+         lit: ClosedRange<Double>? = nil, accent: Color = .clear, id: String) {
+        self.title = title
+        _value = value
+        self.step = step
+        self.last = last
+        self.gap = gap
+        self.middle = middle
+        self.big = big
+        self.lit = lit
+        self.accent = accent
+        self.id = id
+        _position = State(initialValue: value.wrappedValue / step)
+    }
+
+    var body: some View {
+        NumberRulerFace(position: position, step: step, last: last, gap: gap, middle: middle, big: big, lit: lit, accent: accent,
+                        shown: shown, ticks: coasting != nil && from == nil && !reduceMotion)
+            .frame(height: 50)
+            .contentShape(Rectangle())
+            .highPriorityGesture(drag)
+            .onChange(of: value) { _, new in
+                guard from == nil, abs(new / step - position) > 0.001 else { return }
+                coasting = nil
+                withAnimation(Motion.settle(reduceMotion)) { position = new / step }
+            }
+            .onChange(of: isHeld) { _, held in
+                // The drag was taken away (a call, Control Centre): it settles on what is set.
+                if !held, from != nil {
+                    from = nil
+                    withAnimation(Motion.settle(reduceMotion)) { position = value / step }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(GymFormat.number(value))
+            .accessibilityIdentifier(id)
+            .accessibilityAdjustableAction { direction in
+                set(StepDrag.landing(position + (direction == .increment ? 1 : -1), last: last))
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 3)
+            .updating($isHeld) { _, held, _ in held = true }
+            .onChanged { touch in
+                let begun = from ?? caught()
+                from = begun
+                let next = StepDrag.position(begun - Double(touch.translation.width / gap), last: last)
+                if next.rounded() != position.rounded() { Haptics.play(.drop) }
+                position = next
+                set(StepDrag.landing(next, last: last))
+            }
+            .onEnded { touch in
+                let begun = from ?? position
+                let target = StepDrag.landing(begun - Double(touch.predictedEndTranslation.width / gap), last: last)
+                from = nil
+                spins += 1
+                let spin = spins
+                coasting = spin
+                withAnimation(reduceMotion ? Motion.fade : .spring(duration: StepDrag.coast(steps: Double(target) - position), bounce: 0.1)) {
+                    position = Double(target)
+                } completion: {
+                    if coasting == spin { coasting = nil }
+                }
+                set(target)
+            }
+    }
+
+    private func caught() -> Double {
+        let at = coasting == nil ? position : shown.position ?? position
+        coasting = nil
+        return at
+    }
+
+    private func set(_ index: Int) {
+        let number = (Double(index) * step).rounded(toPlaces: 2)
+        if number != value { value = number }
+    }
+}
+
+private struct NumberRulerFace: View, Animatable {
+    var position: Double
+    let step: Double
+    let last: Int
+    let gap: CGFloat
+    let middle: Int
+    let big: Int
+    let lit: ClosedRange<Double>?
+    let accent: Color
+    let shown: Shown
+    let ticks: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let _ = { shown.position = position }()
+        let palette = Tokens.Palette.for(scheme)
+        Canvas { context, size in
+            let centre = size.width / 2
+            let reach = Int(centre / gap) + 6
+            let near = min(max(Int(position.rounded()), 0), last)
+            let first = max(0, near - reach), end = min(last, near + reach)
+            for index in first...max(first, end) {
+                let away: Double = Double(index) - position
+                let x: CGFloat = centre + CGFloat(away) * gap
+                let isBig = index % big == 0
+                let base: Double = isBig ? 18 : index % middle == 0 ? 13 : 8
+                // Marks stand up as they pass the needle, and fade towards the edges.
+                let height = CGFloat(base * (1 + 0.6 * exp(-away * away / 3.2)))
+                let edge: Double = min(1, (1 - min(Double(abs(x - centre) / centre), 1)) * 2.5)
+                let isLit = lit?.contains(Double(index) * step) ?? false
+                let mark = CGRect(x: x - 1, y: 16 - height / 2, width: 2, height: height)
+                let colour: Color = isLit ? accent : palette.ink.opacity(isBig ? 0.85 : 0.4)
+                context.fill(Path(roundedRect: mark, cornerRadius: 1), with: .color(colour.opacity(edge)))
+                if isBig {
+                    context.draw(Text(GymFormat.number(Double(index) * step)).font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(palette.muted.opacity(edge)), at: CGPoint(x: x, y: 42))
+                }
+            }
+            let needle = CGRect(x: centre - 1.5, y: 0, width: 3, height: 32)
             context.fill(Path(needle.insetBy(dx: -2, dy: 0)), with: .color(palette.paper3))
             context.fill(Path(roundedRect: needle, cornerRadius: 1.5), with: .color(palette.ink))
         }

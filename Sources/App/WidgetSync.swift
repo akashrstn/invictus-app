@@ -99,10 +99,10 @@ enum WidgetSync {
         return more
     }
 
-    /// Today's split, else tomorrow's, else the first one with no day.
+    /// Today's split, else tomorrow's, else the one after the last he trained, with no day.
     private static func nextGym(_ gym: GymPayload, now: Date) -> WidgetSnapshot.Gym? {
         let today = WidgetDay.start(of: now), days = WidgetDay.calendar
-        let choices: [(GymSplit?, Date?)] = [(gym.split(named: gym.todaySplit), today), (gym.split(named: gym.tomorrowSplit), days.date(byAdding: .day, value: 1, to: today)), (gym.splits.first, nil)]
+        let choices: [(GymSplit?, Date?)] = [(gym.split(named: gym.todaySplit), today), (gym.split(named: gym.tomorrowSplit), days.date(byAdding: .day, value: 1, to: today)), (gym.split(named: gym.nextSplit) ?? gym.splits.first, nil)]
         guard let (split, day) = choices.first(where: { $0.0 != nil }), let split else { return nil }
         let slots = split.slots
         return WidgetSnapshot.Gym(name: split.name, day: day, first: slots.first?.options.first ?? "Your First Lift", sets: slots.first?.setsReps ?? "", others: max(0, slots.count - 1))
