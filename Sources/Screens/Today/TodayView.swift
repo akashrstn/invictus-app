@@ -275,6 +275,7 @@ struct TodayView: View {
                     // With tomorrow open already, the day after it is not "tomorrow".
                     lead(summary, blocks: today, now: now, tomorrowPlanned: nextPlanned && dayKey <= clockDay, offersNight: offersNight)
                 }
+                if syncStates.first?.plannerTasksEnabled == true { DayActionsSection(day: dayKey, tasks: plannerTasks) }
                 // Only of the day by the clock: tomorrow opened early has no "rest of today".
                 if back == nil, freed == nil, dayKey == clockDay,
                    let rest = RestOfDay.make(today, day: dayKey, now: now, summary: summary, routines: model.routines.payload,

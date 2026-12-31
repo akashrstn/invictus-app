@@ -1,0 +1,94 @@
+import XCTest
+
+/// To-dos with no time on Today, on the fixture: add two without leaving the field, tick one and take it
+/// back, open "N More", rename and delete.
+final class DayActionsUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func tick(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'dayaction.' AND identifier ENDSWITH '.tick' AND label == %@", title
+        )).firstMatch
+    }
+
+    private func wait(_ format: String, _ element: XCUIElement) {
+        expectation(for: NSPredicate(format: format), evaluatedWith: element)
+        waitForExpectations(timeout: 20)
+    }
+
+    /// Holds the row's words, not its circle.
+    private func hold(_ row: XCUIElement) {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.5)).press(forDuration: 1.2)
+    }
+
+    func testAddTickUndoEditAndDelete() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixtureServer", "-fixturePlannerTasks", "-fixturePlan", "-resetState", "-fixtureClock", "11:00"]
+        app.launch()
+
+        // The fixture's library book is due today.
+        let book = tick("Return the library book", in: app)
+        XCTAssertTrue(book.waitForExistence(timeout: 20))
+        XCTAssertEqual(book.value as? String, "Not Done")
+        XCTAssertFalse(app.buttons["dayactions.more"].exists)
+
+        let addLine = app.buttons["dayactions.add"]
+        TodayUITests.scrollTo(addLine, in: app)
+        addLine.tap()
+        let field = app.textFields["dayactions.add.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        wait("hasKeyboardFocus == true", field)
+        app.typeText("Call Sam\n")
+        XCTAssertTrue(tick("Call Sam", in: app).waitForExistence(timeout: 20))
+        // The field stays, empty, for the next one.
+        wait("hasKeyboardFocus == true", field)
+        Thread.sleep(forTimeInterval: 1.0)
+        app.typeText("Post a parcel")
+        let save = app.buttons["dayactions.add.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        XCTAssertTrue(save.isHittable, "Add sits above the keyboard")
+        save.tap()
+        XCTAssertTrue(tick("Post a parcel", in: app).waitForExistence(timeout: 20), "one just added shows, past the first two")
+        TodayUITests.picture("day-actions-adding")
+        app.buttons["dayactions.add.cancel"].tap()
+        wait("exists == false", field)
+
+        // Two and the rest.
+        let more = app.buttons["dayactions.more"]
+        wait("exists == true AND label == '1 More'", more)
+        TodayUITests.scrollTo(more, in: app)
+        more.tap()
+        wait("label == 'Show Less'", more)
+
+        let sam = tick("Call Sam", in: app)
+        sam.tap()
+        wait("value == 'Done'", sam)
+        app.buttons["undo.toast.action"].tap()
+        wait("value == 'Not Done'", sam)
+
+        hold(sam)
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 20))
+        edit.tap()
+        let name = app.textFields["dayactions.edit.field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        wait("hasKeyboardFocus == true", name)
+        app.typeText(" Today\n")
+        let renamed = tick("Call Sam Today", in: app)
+        XCTAssertTrue(renamed.waitForExistence(timeout: 20))
+
+        hold(renamed)
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 20))
+        delete.tap()
+        wait("exists == false", renamed)
+
+        // Ticked and left alone, it goes by itself.
+        book.tap()
+        wait("value == 'Done'", book)
+        wait("exists == false", book)
+        TodayUITests.picture("day-actions")
+    }
+}

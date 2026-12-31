@@ -86,11 +86,13 @@ struct ActionDraft {
     static func tickSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_small_task", data: ["task_id": id]) }
     static func dropSmallTask(_ id: String) -> ActionDraft { ActionDraft(type: "drop_small_task", data: ["task_id": id]) }
 
+    /// With `dueDay` it is one of that day's to-dos (DayActions).
     static func addTask(id: String, list: PlannerTaskList, title: String,
-                        area: String? = nil, module: String? = nil) -> ActionDraft {
+                        area: String? = nil, module: String? = nil, dueDay: String? = nil) -> ActionDraft {
         var data: [String: Any] = ["id": id, "list": list.rawValue, "title": title]
         if let area { data["area"] = area }
         if let module { data["module"] = module }
+        if let dueDay { data["due_day"] = dueDay }
         return ActionDraft(type: "add_task", data: data)
     }
     static func tickTask(_ id: String) -> ActionDraft { ActionDraft(type: "tick_task", data: ["id": id]) }
@@ -406,11 +408,17 @@ final class ActionQueue {
                                   createdAt: moment, order: nextOrder)
         nextOrder += 1
         describeTarget(of: action, data: draft.data)
-        context.insert(action)
-        try applyOptimistic(action)
+        do {
+            context.insert(action)
+            try applyOptimistic(action)
+            try SyncState.current(in: context).actionTimesJSON = try? JSONEncoder().encode(newestAt)
+            try context.save()
+        } catch {
+            // Not left behind: the next save would keep it after all, beside the one he then tries again.
+            context.rollback()
+            throw error
+        }
         if ["tick_block", "not_needed_block"].contains(action.type), let id = action.targetId { endedHere.insert(id) }
-        try SyncState.current(in: context).actionTimesJSON = try? JSONEncoder().encode(newestAt)
-        try context.save()
         pendingCount += 1
         trackPlacing(action)
         if ActionQueue.changesBlocks(action) { onBlocksChanged?() }
@@ -486,12 +494,12 @@ final class ActionQueue {
             action.targetKind = QueuedAction.targetSmallTask
             action.targetId = data["task_id"] as? String
             action.optimisticValue = action.type == "tick_small_task" ? SmallTask.stateDone : SmallTask.stateDropped
-        case "add_task", "tick_task", "untick_task", "delete_task":
+        case "add_task", "tick_task", "untick_task", "delete_task", "restore_task":
             action.targetKind = QueuedAction.targetPlannerTask
             action.targetId = data["id"] as? String
             action.targetTitle = data["title"] as? String
             action.createdTarget = action.type == "add_task"
-            action.optimisticValue = action.type == "untick_task" ? "" : action.atISO
+            action.optimisticValue = ["untick_task", "restore_task"].contains(action.type) ? "" : action.atISO
         case "edit_task":
             action.targetKind = QueuedAction.targetTaskEdit
             action.targetId = data["id"] as? String
@@ -625,12 +633,13 @@ final class ActionQueue {
                 let data = action.dataObject
                 guard let list = data["list"] as? String, let title = data["title"] as? String else { return }
                 context.insert(PlannerTask(id: id, list: list, title: title, area: data["area"] as? String,
-                                           module: data["module"] as? String, changedAt: action.atISO))
+                                           module: data["module"] as? String, dueDay: data["due_day"] as? String,
+                                           changedAt: action.atISO))
             } else if let row = try plannerTask(id) {
                 action.targetTitle = row.title
-                if action.type == "delete_task" {
+                if ["delete_task", "restore_task"].contains(action.type) {
                     action.previousValue = row.deletedAt
-                    row.deletedAt = value
+                    row.deletedAt = value.isEmpty ? nil : value
                 } else {
                     action.previousValue = row.doneAt
                     row.doneAt = value.isEmpty ? nil : value
@@ -726,8 +735,8 @@ final class ActionQueue {
             guard let row = try plannerTask(id) else { return }
             if action.createdTarget {
                 if row.version == nil { context.delete(row) }
-            } else if action.type == "delete_task" {
-                if row.deletedAt == value { row.deletedAt = action.previousValue }
+            } else if ["delete_task", "restore_task"].contains(action.type) {
+                if (row.deletedAt ?? "") == value { row.deletedAt = action.previousValue }
             } else if (row.doneAt ?? "") == value {
                 row.doneAt = action.previousValue
             }
