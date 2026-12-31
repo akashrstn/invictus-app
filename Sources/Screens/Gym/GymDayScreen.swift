@@ -17,27 +17,19 @@ struct GymDayScreen: View {
         let palette = Tokens.Palette.dark
         let index = splits.firstIndex(of: split) ?? 0
         let accent = GymAccent.color(for: split.name, index: index)
-        let week = gym.sessionsThisWeek
         ScreenScroll {
             VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(split.name)
-                        .scaledDisplay(Tokens.Text.xxxl, digits: false)
-                        .foregroundStyle(palette.ink)
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("screen.gym")
-                    Spacer()
-                    HStack(spacing: Tokens.Space.s1) {
-                        ForEach(0..<GymFormat.weeklyGoal, id: \.self) { n in
-                            Circle().fill(n < week ? accent : palette.neutral).frame(width: 9, height: 9)
-                        }
+                // The week goes under the name when the two do not fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        title.lineLimit(1).fixedSize()
+                        Spacer(minLength: Tokens.Space.s3)
+                        weekLine(accent).fixedSize()
                     }
-                    .accessibilityHidden(true)
-                    Text(GymFormat.week(week))
-                        .scaledFont(Tokens.Text.sm, digits: true)
-                        .foregroundStyle(palette.muted)
-                        .accessibilityIdentifier("gym.week")
+                    VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                        title
+                        weekLine(accent)
+                    }
                 }
 
                 GymDayStrip(splits: splits, current: split.name) { name in
@@ -59,6 +51,31 @@ struct GymDayScreen: View {
             .padding(.bottom, Tokens.Size.tabbar + Tokens.Space.s7 * 2)
         }
         .statusBarPaper(palette.paper)
+    }
+
+    private var title: some View {
+        Text(split.name)
+            .scaledDisplay(Tokens.Text.xxxl, digits: false)
+            .foregroundStyle(Tokens.Palette.dark.ink)
+            .contentTransition(reduceMotion ? .opacity : .numericText())
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("screen.gym")
+    }
+
+    private func weekLine(_ accent: Color) -> some View {
+        let week = model.gym.sessionsThisWeek
+        return HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
+            HStack(spacing: Tokens.Space.s1) {
+                ForEach(0..<GymFormat.weeklyGoal, id: \.self) { n in
+                    Circle().fill(n < week ? accent : Tokens.Palette.dark.ink.opacity(0.2)).frame(width: 9, height: 9)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(GymFormat.week(week))
+                .scaledFont(Tokens.Text.sm, digits: true)
+                .foregroundStyle(Tokens.Palette.dark.muted)
+                .accessibilityIdentifier("gym.week")
+        }
     }
 }
 
@@ -245,6 +262,8 @@ struct GymBlockList: View {
                             if slot != group.slots.last { RowDivider() }
                         }
                     }
+                    // The lit row keeps to the card's corners.
+                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
                     .card(fill: Tokens.Palette.dark.paper3)
                 }
             }
@@ -358,13 +377,12 @@ struct GymSetDots: View {
     let done: Set<Int>
     let count: Int
     let accent: Color
-    var current: Int? = nil
 
     var body: some View {
         HStack(spacing: 5) {
             ForEach(1...max(count, done.max() ?? 1), id: \.self) { n in
                 Capsule()
-                    .fill(done.contains(n) ? accent : n == current ? Tokens.Palette.dark.ink : Tokens.Palette.dark.neutral)
+                    .fill(done.contains(n) ? accent : Tokens.Palette.dark.ink.opacity(0.2))
                     .frame(width: 14, height: 6)
             }
         }

@@ -279,7 +279,7 @@ final class GymStore {
     func offers(for slot: GymSlot, in split: GymSplit) -> [String] {
         let muscle = exercise(slot.options.first ?? "").muscle
         guard !muscle.isEmpty else { return slot.options }
-        let used = Set(split.slots.flatMap(\.options))
+        let used = Set(split.slots.flatMap(\.options) + slot.options)
         let others = payload.exercises.values.filter { $0.muscle == muscle && !$0.missing && !used.contains($0.name) }
         // The ones he has done come first: he knows them.
         return slot.options + others.sorted { ($0.trend.isEmpty ? 1 : 0, $0.name) < ($1.trend.isEmpty ? 1 : 0, $1.name) }.map(\.name)

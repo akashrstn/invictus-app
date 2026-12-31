@@ -88,7 +88,6 @@ struct GymRecapScreen: View {
             }
             Text(GymFormat.week(model.gym.sessionsThisWeek))
                 .scaledFont(15, relativeTo: .subheadline, digits: true)
-                .foregroundStyle(Tokens.Palette.dark.muted)
         }
         .foregroundStyle(Tokens.Palette.dark.ink)
         .padding(18)

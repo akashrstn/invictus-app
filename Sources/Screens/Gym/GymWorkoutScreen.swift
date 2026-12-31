@@ -12,9 +12,8 @@ struct GymWorkoutScreen: View {
     let close: () -> Void
     let finish: () -> Void
 
-    @State private var reps: Double = 0
-    /// 0 is no weight.
-    @State private var weight: Double = 0
+    /// What he has changed on a set and not saved yet. Until then a set shows what the store starts it on.
+    @State private var changed: Changed?
     @State private var typing: GymTyping?
     @State private var showsDay = false
     @State private var showsSwap = false
@@ -24,6 +23,33 @@ struct GymWorkoutScreen: View {
     @State private var saved: GymSaved?
     /// The rest that ended while he looked at it: the screen goes on to the set.
     @State private var endedRest: Date?
+
+    private struct Changed: Equatable {
+        var spot: GymSpot
+        var exercise: String
+        var reps: Double
+        /// 0 is no weight.
+        var weight: Double
+    }
+
+    private var now: Changed {
+        guard let slot = split.slots.first(where: { $0.key == spot.slot }) else { return Changed(spot: spot, exercise: "", reps: 0, weight: 0) }
+        let name = model.gym.chosen(slot)
+        if let changed, changed.spot == spot, changed.exercise == name { return changed }
+        let first = model.gym.startValues(for: slot, setNo: spot.setNo, split: split.name)
+        return Changed(spot: spot, exercise: name, reps: Double(first.reps), weight: first.weight ?? 0)
+    }
+
+    private func number(_ path: WritableKeyPath<Changed, Double>) -> Binding<Double> {
+        Binding(get: { now[keyPath: path] }, set: { value in
+            var next = now
+            next[keyPath: path] = value
+            changed = next
+        })
+    }
+
+    private var reps: Double { now.reps }
+    private var weight: Double { now.weight }
 
     var body: some View {
         let palette = Tokens.Palette.dark
@@ -47,16 +73,14 @@ struct GymWorkoutScreen: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .animation(Motion.state(reduceMotion), value: restShowing?.startedAt)
             .animation(Motion.state(reduceMotion), value: spot)
-            .onChange(of: spot, initial: true) { _, _ in fill() }
-            .onChange(of: model.gym.chosen(slot)) { _, _ in fill() }
             .task(id: model.rest.rest?.endsAt) { await waitForRest() }
             // The phone stays awake: he looks at it between sets, with chalk on his hands.
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .sheet(item: $typing) { field in
                 GymKeypad(field: field, start: field == .reps ? reps : weight,
-                          recent: field == .reps ? [] : model.gym.recentWeights(model.gym.chosen(slot))) { number in
-                    if field == .reps { reps = number } else { weight = number }
+                          recent: field == .reps ? [] : model.gym.recentWeights(model.gym.chosen(slot)).filter { $0 != weight }) { typed in
+                    number(field == .reps ? \.reps : \.weight).wrappedValue = typed
                 }
             }
             .sheet(isPresented: $showsDay) { daySheet(accent: accent) }
@@ -181,7 +205,6 @@ struct GymWorkoutScreen: View {
                             .scaledFont(Tokens.Text.md, weight: .semibold, digits: true)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("screen.gym.log")
-                        GymSetDots(done: Set(logged.map(\.setNo)), count: slot.plannedSets, accent: accent, current: spot.setNo)
                         if let range = slot.range {
                             Text(range).scaledFont(Tokens.Text.md, digits: true).foregroundStyle(palette.muted)
                         }
@@ -206,9 +229,10 @@ struct GymWorkoutScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: Tokens.Space.s3) {
-                GymNumberCard(field: .weight, value: $weight, shown: GymWorkoutScreen.shown(weight, ex), unit: weight > 0 ? ex.unit : nil,
+                GymSetChips(slot: slot, logged: logged, current: spot.setNo, accent: accent) { spot = GymSpot(slot: slot.key, setNo: $0) }
+                GymNumberCard(field: .weight, value: number(\.weight), shown: GymWorkoutScreen.shown(weight, ex), unit: weight > 0 ? ex.unit : nil,
                               step: ex.step, mark: 0.5, last: 600, gap: 11, middle: 2, big: 10, lit: nil, accent: accent) { typing = .weight }
-                GymNumberCard(field: .reps, value: $reps, shown: GymFormat.number(reps), unit: reps == 1 ? "Rep" : "Reps",
+                GymNumberCard(field: .reps, value: number(\.reps), shown: GymFormat.number(reps), unit: reps == 1 ? "Rep" : "Reps",
                               step: 1, mark: 1, last: 100, gap: 26, middle: 5, big: 5,
                               lit: slot.repsHigh.map { Double(min(slot.repsLow ?? $0, $0))...Double($0) }, accent: accent) { typing = .reps }
                 HStack(spacing: Tokens.Space.s3) {
@@ -261,7 +285,7 @@ struct GymWorkoutScreen: View {
     /// "Last Time 7 at 24 kg", or why there is more on the bar today.
     private func lastLine(_ ex: GymExercise, setNo: Int, slot: GymSlot) -> String {
         guard let last = GymFormat.lastTime(model.gym.lastTime(ex.name), setNo: setNo, unit: ex.unit)
-                ?? GymFormat.lastTime(model.gym.lastTime(ex.name), unit: ex.unit) else { return "First Time" }
+                ?? GymFormat.lastTime(model.gym.lastTime(ex.name), unit: ex.unit) else { return "Your First Time" }
         guard ex.suggestion?.change == "up", model.gym.loggedSets(ex.name, split: split.name).isEmpty else { return last }
         return last + ", So One Step Up"
     }
@@ -282,13 +306,6 @@ struct GymWorkoutScreen: View {
 
     // MARK: - Doing
 
-    private func fill() {
-        guard let slot = split.slots.first(where: { $0.key == spot.slot }) else { return }
-        let first = model.gym.startValues(for: slot, setNo: spot.setNo, split: split.name)
-        reps = Double(first.reps)
-        weight = first.weight ?? 0
-    }
-
     private func save(slot: GymSlot, name: String) {
         // The next set comes up under the same finger: a double tap saves one.
         guard Date().timeIntervalSince(savedAt) > 0.6 else { return }
@@ -300,6 +317,7 @@ struct GymWorkoutScreen: View {
         if gym.isSkipped(slot, split: split.name) { gym.skip(slot, split: split.name, false) }
         gym.log(exercise: name, setNo: spot.setNo, reps: set.reps, weight: set.weight, split: split.name,
                 target: gym.target(for: slot, exercise: name))
+        changed = nil
         Haptics.play(.done)
         saved = GymSaved(spot: spot, line: GymFormat.lift(set.reps, set.weight, unit: gym.exercise(name).unit), isBest: best)
         goOn(from: spot, name: name, startsRest: !corrects)
@@ -331,7 +349,7 @@ struct GymWorkoutScreen: View {
         model.rest.setCleared(exercise: name, setNo: spot.setNo)
         saved = nil
         Haptics.play(.undo)
-        fill()
+        changed = nil
     }
 
     private func swap(_ slot: GymSlot, to name: String) {
@@ -371,6 +389,52 @@ struct GymWorkoutScreen: View {
         .environment(model)
         .environment(\.colorScheme, .dark)
         .presentationDragIndicator(.visible)
+    }
+}
+
+/// The sets of the exercise side by side: what was lifted on those done, and a tap to any of them.
+struct GymSetChips: View {
+    let slot: GymSlot
+    let logged: [LocalGymSet]
+    let current: Int
+    let accent: Color
+    let open: (Int) -> Void
+
+    var body: some View {
+        let palette = Tokens.Palette.dark
+        let count = max(slot.plannedSets, logged.map(\.setNo).max() ?? 1, current)
+        HStack(spacing: Tokens.Space.s2) {
+            ForEach(1...count, id: \.self) { setNo in
+                let done = logged.first { $0.setNo == setNo }
+                let on = setNo == current
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                Button { open(setNo) } label: {
+                    VStack(spacing: 0) {
+                        Text("Set \(setNo)")
+                            .scaledFont(Tokens.Text.xs, weight: .medium, digits: true)
+                            .foregroundStyle(on || done != nil ? palette.ink : palette.muted)
+                        Text(done.map(GymSetChips.line) ?? (on ? "Now" : "To Do"))
+                            .scaledFont(15, weight: .semibold, relativeTo: .subheadline, digits: true)
+                            .foregroundStyle(done != nil ? accent : on ? palette.ink : palette.muted)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, Tokens.Space.s1)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(shape.fill(done != nil ? accent.opacity(Tokens.Alpha.tag) : palette.paper3))
+                    .overlay(shape.strokeBorder(on ? palette.ink : palette.ink.opacity(Tokens.Alpha.rule), lineWidth: on ? 1.5 : 1))
+                    .contentShape(shape)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("gym.chip.\(setNo)")
+            }
+        }
+    }
+
+    /// "8 × 24", or only the reps with no weight.
+    static func line(_ set: LocalGymSet) -> String {
+        set.weight.map { "\(set.reps) × \(GymFormat.number($0))" } ?? GymFormat.reps(set.reps)
     }
 }
 
@@ -485,7 +549,7 @@ struct GymNumberCard: View {
                 Button(action: type) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(shown)
-                            .scaledDisplay(value > 0 || field == .reps ? 46 : Tokens.Text.xl)
+                            .scaledDisplay(value > 0 || field == .reps ? 56 : Tokens.Text.xxl)
                             .contentTransition(reduceMotion ? .opacity : .numericText(value: value))
                             .animation(Motion.state(reduceMotion), value: value)
                         if let unit {
@@ -495,7 +559,7 @@ struct GymNumberCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(palette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 68)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
@@ -524,7 +588,7 @@ struct GymNumberCard: View {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Tokens.Palette.dark.ink)
-                .frame(width: 56, height: 56)
+                .frame(width: 60, height: 60)
                 .background(Circle().fill(Tokens.Palette.dark.ink.opacity(Tokens.Alpha.wash)))
                 .contentShape(Rectangle())
         }

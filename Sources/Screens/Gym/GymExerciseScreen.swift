@@ -263,7 +263,7 @@ struct GymSetRows: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.vertical, Tokens.Space.s1)
+                    .padding(.vertical, Tokens.Space.s2)
                     .frame(minHeight: Tokens.Size.target)
                     .contentShape(Rectangle())
                 }

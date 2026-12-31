@@ -103,6 +103,11 @@ final class GymUITests: XCTestCase {
         waitForLabel("Set 2 of 3", of: title)
         waitForValue("61.25", of: weight)
 
+        // Any set is one tap away, and shows what was lifted.
+        XCTAssertTrue(app.buttons["gym.chip.1"].label.contains("5 × 61.25"), app.buttons["gym.chip.1"].label)
+        press(app.buttons["gym.chip.3"], in: app)
+        waitForLabel("Set 3 of 3", of: title)
+
         press(app.buttons["gym.log.back"], in: app)
         let progress = app.staticTexts["gym.progress"]
         XCTAssertTrue(appears(progress, in: app))
